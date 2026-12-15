@@ -33517,6 +33517,151 @@
         }
       }
     },
+    "settings.whatsNew.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What’s New"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novedades"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新機能と改善点"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新内容"
+          }
+        }
+      }
+    },
+    "settings.whatsNew.ios" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice retries stay with the chat you chose. Late replies on Apple Watch or in Shortcuts no longer change where your next message goes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los reintentos de voz respetan el chat que elegiste. Las respuestas tardías en el Apple Watch o en Atajos ya no cambian el destino del siguiente mensaje."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声メッセージを再送するときは、選択したチャットが使われます。Apple Watch やショートカットで返信が遅れても、次のメッセージの送信先は変わりません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试语音消息时会保留你选择的对话。Apple Watch 或快捷指令中延迟到达的回复不会再改变下一条消息的发送目标。"
+          }
+        }
+      }
+    },
+    "settings.whatsNew.mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If a chat disappears while you’re replying from the menu bar, you can retry in a new chat with the same gateway."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si un chat desaparece mientras respondes desde la barra de menús, puedes volver a intentarlo en un chat nuevo con la misma pasarela."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メニューバーから返信中にチャットが削除された場合、同じゲートウェイで新しいチャットを開始して再送できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果你从菜单栏回复时对话被删除，可以使用同一网关在新对话中重试。"
+          }
+        }
+      }
+    },
+    "settings.whatsNew.recovery" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduck recovers more recordings and Work attachments after a restart and avoids sending interrupted shares twice."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduck recupera más grabaciones y archivos adjuntos de Trabajo tras un reinicio y evita enviar dos veces el contenido compartido si se interrumpe el envío."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再起動後に復元できる録音と「ワークスペース」の添付ファイルが増えました。共有が中断されたときの二重送信も防ぎます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启后可恢复更多录音和工作台附件。共享中断后，Conduck 会避免重复发送。"
+          }
+        }
+      }
+    },
+    "settings.whatsNew.connection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing and file server checks now handle changes to addresses and credentials more safely."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El enlace y las comprobaciones del servidor de archivos ahora gestionan los cambios de dirección y credenciales de forma más segura."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペアリング時やファイルサーバーの接続テスト時に、アドレスや認証情報の変更をより安全に処理します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对和文件服务器连接测试现在能更安全地处理地址和凭据变更。"
+          }
+        }
+      }
+    },
     "settings.about.licenses.conduck.subtitle" : {
       "extractionState" : "manual",
       "localizations" : {

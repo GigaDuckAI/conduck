@@ -133,7 +133,7 @@ func appIconUIImage() -> UIImage? {
 /// iPhone (Support footer) never drift again. The only platform-split is icon
 /// loading — macOS via `highResAppIcon`, UIKit via `appIconUIImage` (+ display
 /// rounding, since the iOS asset is an un-rounded square). The version string
-/// is `Constants.fullVersion`, read live from the bundle's Info.plist
+/// is `Constants.appVersion`, read live from the bundle's Info.plist
 /// (`CFBundleShortVersionString` + `CFBundleVersion`) — it tracks the shipped
 /// build automatically.
 struct AppIdentityHeader: View {
@@ -144,7 +144,43 @@ struct AppIdentityHeader: View {
     var layout: Layout = .row
     var iconSize: CGFloat = 56
 
+    @State private var showsChanges = false
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            identity
+            DisclosureGroup(isExpanded: $showsChanges) {
+                VStack(alignment: .leading, spacing: 10) {
+                    #if os(macOS)
+                    Text(LocalizedStringResource("settings.whatsNew.mac",
+                    defaultValue: "If a chat disappears while you’re replying from the menu bar, you can retry in a new chat with the same gateway.",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    #else
+                    Text(LocalizedStringResource("settings.whatsNew.ios",
+                    defaultValue: "Voice retries stay with the chat you chose. Late replies on Apple Watch or in Shortcuts no longer change where your next message goes.",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    #endif
+                    Text(LocalizedStringResource("settings.whatsNew.recovery",
+                    defaultValue: "Conduck recovers more recordings and Work attachments after a restart and avoids sending interrupted shares twice.",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    Text(LocalizedStringResource("settings.whatsNew.connection",
+                    defaultValue: "Pairing and file server checks now handle changes to addresses and credentials more safely.",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                }
+                .font(.subheadline)
+                .foregroundStyle(AppColors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+            } label: {
+                Text(LocalizedStringResource("settings.whatsNew.title",
+                    defaultValue: "What’s New",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    .tappableDisclosureLabel($showsChanges)
+            }
+        }
+    }
+
+    @ViewBuilder private var identity: some View {
         switch layout {
         case .row:
             HStack(spacing: 12) {

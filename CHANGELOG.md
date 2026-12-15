@@ -7,6 +7,31 @@ and build number Apple shows — and matches `v<version>-<build>` in this
 repository. Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
+## [1.7.1-20] — safer retries and more reliable connections
+
+### Fixed
+
+- Pairing now rejects a blank replacement token. File server connection tests
+  and saves check that the settings still match the server you tested.
+- Retrying a recording on iPhone or iPad keeps it tied to the chat you chose.
+  A late Shortcut or Apple Watch reply no longer changes your next destination.
+- Mac menu bar replies stay with the original gateway if the chat disappears.
+  You can choose whether to retry in a new chat.
+- Interrupted shares and failed database writes no longer trigger an automatic
+  second send. Check the original chat for a Retry button if delivery is uncertain.
+- Improved recovery of pending recordings, screenshots and incomplete Work
+  attachments after a restart.
+- Apple Watch remembers your OpenRouter model after a restart and handles
+  gateway changes from the paired iPhone more reliably.
+- CarPlay releases the audio session when a reply cannot be saved.
+- Fixed startup timing that could hide a Pro user's gateways or discard a share
+  while Conduck was checking subscription access.
+
+### Added
+
+- Open Settings → About to read What's New in English, Spanish, Simplified
+  Chinese or Japanese.
+
 ## [1.7-19] — clearer Japanese input settings
 
 ### Fixed
