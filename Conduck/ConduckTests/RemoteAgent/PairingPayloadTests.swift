@@ -206,6 +206,9 @@ final class PairingPayloadTests: XCTestCase {
         ]
         assertFails(pairingString(dict), with: .malformed,
                     "empty-string token must reject — no empty-string sentinel auth")
+
+        dict["gateway"] = ["kind": "openclaw", "url": "https://gw.example.com", "token": " \t\n"]
+        assertFails(pairingString(dict), with: .malformed, "Implicit bearer requires a usable token too")
     }
 
     func testAbsentAuthDefaultsToBearer() {

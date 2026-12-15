@@ -4831,10 +4831,13 @@ actor SettingsManager {
         }
         let effectiveToken = token?.trimmingCharacters(in: .whitespacesAndNewlines)
         if authScheme.requiresToken {
-            if let effectiveToken, !effectiveToken.isEmpty {
+            // nil means keep the saved credential. A supplied replacement
+            // that trims to empty must never turn into permission to reuse it.
+            if let effectiveToken {
+                guard !effectiveToken.isEmpty else { return .missingToken }
                 do { try setRemoteAgentToken(effectiveToken, for: ref) }
                 catch { return .credentialWriteFailed }
-            } else if getRemoteAgentToken(for: ref)?.isEmpty != false {
+            } else if getRemoteAgentToken(for: ref)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
                 return .missingToken
             }
         }
@@ -5714,6 +5717,15 @@ actor SettingsManager {
     /// `resolveActiveConversationID(now:)`.
     func recordActiveConversation(_ conversationID: UUID, now: Date = Date()) {
         defaults.set(conversationID.uuidString, forKey: Constants.remoteAgentActiveConversationIDKey)
+        defaults.set(now.timeIntervalSinceReferenceDate, forKey: Constants.remoteAgentActiveConversationActivityKey)
+        postSettingsDidChangeRemotely()
+    }
+
+    /// A background reply can arrive after another capture chose a new thread
+    /// or the user cleared the pointer. Refresh only the matching thread's
+    /// activity, checking and writing in the same actor turn.
+    func refreshActiveConversationIfCurrent(_ conversationID: UUID, now: Date = Date()) {
+        guard currentActiveConversationID() == conversationID else { return }
         defaults.set(now.timeIntervalSinceReferenceDate, forKey: Constants.remoteAgentActiveConversationActivityKey)
         postSettingsDidChangeRemotely()
     }

@@ -1042,6 +1042,82 @@ final class SharedInboxDrainerTests: XCTestCase {
             atPath: publishedRoot.appendingPathComponent(id.uuidString).path))
     }
 
+    // MARK: - State write and recovery failures
+
+    func testFailedSubmissionMarkNeverDispatchesAndLeavesRetryOnOriginalTurn() async throws {
+        let store = makeStore()
+        let dispatcher = MockConverseDispatcher(reply: "unexpected")
+        let convo = try await store.createConversation(backend: RemoteAgentBackend.openclaw.rawValue)
+        let route = resolved(conversationID: convo.id)
+        let id = try writePublishedEnvelope(caption: "one request")
+        let mark = processingDir.appendingPathComponent(id.uuidString).appendingPathComponent("state.json")
+        let drainer = SharedInboxDrainer(
+            inboxBase: inboxBase, dispatcher: dispatcher, uploader: MockFileUploader(), store: store,
+            router: { _, _, _, _, _ in route },
+            fileTransferSnapshotProvider: { _, _ in
+                // Block only the second atomic write, after routing succeeded.
+                do {
+                    try FileManager.default.removeItem(at: mark)
+                    try FileManager.default.createDirectory(at: mark, withIntermediateDirectories: false)
+                    try Data().write(to: mark.appendingPathComponent("occupied"))
+                } catch { XCTFail("Could not simulate failed submission mark: \(error)") }
+                return nil
+            }
+        )
+
+        await drainer.drain()
+        await drainer.drain()
+
+        XCTAssertEqual(dispatcher.dispatchCount, 0)
+        let saved = try await store.fetchMessage(id: id, in: convo.id)
+        XCTAssertEqual(saved?.status, "failed")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mark.path))
+    }
+
+    func testRecoveryNeverReplaysSavedTurnsWithMissingOrStaleMarks() async throws {
+        let store = makeStore()
+        let dispatcher = MockConverseDispatcher(reply: "unexpected")
+        let drainer = makeDrainer(store: store, dispatcher: dispatcher)
+        let convo = try await store.createConversation(backend: RemoteAgentBackend.openclaw.rawValue)
+        let missing = try writeProcessingEnvelope(state: nil)
+        let stale = try writeProcessingEnvelope(state: .init(conversationID: convo.id, submitted: false))
+        let marked = try writeProcessingEnvelope(state: .init(conversationID: convo.id, submitted: true))
+        for id in [missing, stale, marked] {
+            _ = try await store.appendMessage(id: id, role: "user", text: "pending",
+                conversationID: convo.id, sourceDevice: "iphone", status: "sending")
+        }
+        _ = try await store.appendMessage(role: "agent", text: "unrelated reply",
+            conversationID: convo.id, sourceDevice: "iphone")
+
+        await drainer.drain()
+
+        XCTAssertEqual(dispatcher.dispatchCount, 0)
+        for id in [missing, stale, marked] {
+            let saved = try await store.fetchMessage(id: id, in: convo.id)
+            XCTAssertEqual(saved?.status, "failed")
+        }
+    }
+
+    func testRecoveryResumesOnlyUnsentSharesAndKeepsRoutedConversation() async throws {
+        let store = makeStore()
+        let dispatcher = MockConverseDispatcher(reply: "ok")
+        let drainer = makeDrainer(store: store, dispatcher: dispatcher)
+        let convo = try await store.createConversation(backend: RemoteAgentBackend.openclaw.rawValue)
+        let resumable = try writeProcessingEnvelope(caption: "unfinished",
+            state: .init(conversationID: convo.id, submitted: false))
+        let corrupt = try writeProcessingEnvelope(caption: "ambiguous", state: nil)
+        let dir = processingDir.appendingPathComponent(corrupt.uuidString)
+        try Data("{".utf8).write(to: dir.appendingPathComponent("state.json"))
+
+        await drainer.drain()
+
+        XCTAssertEqual(dispatcher.dispatchCount, 1)
+        XCTAssertEqual(dispatcher.lastConversationID, convo.id)
+        let saved = try await store.fetchMessage(id: resumable, in: convo.id)
+        XCTAssertEqual(saved?.text, "unfinished")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+    }
+
     // MARK: - Reconcile: submitted + live task → left in place
 
     func testReconcileSubmittedWithLiveTaskLeavesEnvelope() async throws {

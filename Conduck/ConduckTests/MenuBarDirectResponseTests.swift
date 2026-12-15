@@ -6,7 +6,7 @@
 // The popover's "a response continues the visible reply" rule
 // (`MenuBarCoordinator.armQuickCapture`'s direct-response freeze) and the
 // header "New chat" reset (`startNewQuickChat`):
-//   - an in-popover response FREEZES `.automatic(existing: visibleThread)`
+//   - an in-popover response FREEZES `.visibleReply(visibleThread, gateway:)`
 //     synchronously — no TTL re-resolve — so words land in the reply on screen,
 //   - a CLOSED popover (retained reply, but not visible) falls back to the cold
 //     TTL policy — no force-continue,
@@ -46,9 +46,9 @@ final class MenuBarDirectResponseTests: XCTestCase {
 
     /// Put the popover in the "open, idle, showing THIS quick thread's settled
     /// reply" state the direct-response freeze keys on.
-    private func showReply(_ coordinator: MenuBarCoordinator, on id: UUID) {
+    private func showReply(_ coordinator: MenuBarCoordinator, on id: UUID, gateway: RemoteAgentRef = .builtin(.openclaw)) {
         coordinator.bindQuickViewModel(to: id)
-        coordinator.quickViewModel?.lastPopoverReply = agentReply()
+        coordinator.quickViewModel?.recordPopoverReplyIfNeeded(agentReply: agentReply(), surfaces: true, gateway: gateway)
         coordinator.setPopoverVisibleConversation(id)
     }
 
@@ -65,12 +65,55 @@ final class MenuBarDirectResponseTests: XCTestCase {
         // and would hold even if the TTL pointer had lapsed to "new chat".
         XCTAssertTrue(coordinator.quickDestinationLatched,
                       "Arming freezes the destination for the capture.")
-        guard case .automatic(existing: .some(let id)) =
+        guard case .visibleReply(let id, _) =
                 coordinator.quickDestination?.destination else {
-            return XCTFail("A popover response must freeze .automatic(existing:) on the visible thread.")
+            return XCTFail("A popover response must freeze the visible thread.")
         }
         XCTAssertEqual(id, convo.id,
                        "The response continues the thread whose reply is on screen.")
+        XCTAssertEqual(coordinator.quickDestination?.stampsQuickPointer, true)
+    }
+
+    func testVisibleReplyDeletedAfterCaptureRequiresRetryOnOriginalAI() async throws {
+        let (coordinator, store) = makeCoordinator()
+        let convo = try await store.createConversation(backend: "hermes")
+        showReply(coordinator, on: convo.id, gateway: .builtin(.hermes))
+        coordinator.armQuickCapture()
+
+        try await store.deleteConversation(id: convo.id)
+        await coordinator.handleTranscript("Continue", sendGeneration: coordinator.quickSendGeneration)
+
+        let remaining = try await store.fetchConversations()
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertTrue(coordinator.hasPendingFailedTurn)
+        XCTAssertTrue(coordinator.quickDestinationLatched)
+        XCTAssertEqual(coordinator.quickDestination?.destination, .explicitNew(.builtin(.hermes)))
+    }
+
+    func testRetainedReplyKeepsGatewayEvenIfThreadDisappearedBeforeCapture() async throws {
+        let (coordinator, store) = makeCoordinator()
+        let id = UUID()
+        showReply(coordinator, on: id, gateway: .builtin(.hermes))
+        XCTAssertNil(coordinator.quickViewModel?.boundRef)
+        coordinator.armQuickCapture()
+        await coordinator.handleTranscript("Continue", sendGeneration: coordinator.quickSendGeneration)
+
+        let remaining = try await store.fetchConversations()
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertTrue(coordinator.hasPendingFailedTurn)
+        XCTAssertEqual(coordinator.quickDestination?.destination, .explicitNew(.builtin(.hermes)))
+    }
+
+    func testFailedConversationReadKeepsRetryOnVisibleThread() async {
+        let unavailable = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)/sub/store.sqlite")
+        let coordinator = MenuBarCoordinator(conversationStore: ConversationStore(storeURL: unavailable))
+        let id = UUID()
+        showReply(coordinator, on: id, gateway: .builtin(.hermes))
+        coordinator.armQuickCapture()
+        await coordinator.handleTranscript("Continue", sendGeneration: coordinator.quickSendGeneration)
+
+        XCTAssertTrue(coordinator.hasPendingFailedTurn)
+        XCTAssertEqual(coordinator.quickDestination?.destination, .visibleReply(id, gateway: .builtin(.hermes)))
     }
 
     // MARK: - A closed popover follows the cold TTL policy
@@ -79,7 +122,7 @@ final class MenuBarDirectResponseTests: XCTestCase {
         let (coordinator, store) = makeCoordinator()
         let convo = try await store.createConversation(backend: "openclaw")
         coordinator.bindQuickViewModel(to: convo.id)
-        coordinator.quickViewModel?.lastPopoverReply = agentReply()
+        coordinator.quickViewModel?.recordPopoverReplyIfNeeded(agentReply: agentReply(), surfaces: true, gateway: .builtin(.openclaw))
         // Popover CLOSED — the reply is retained on the VM, but nothing visible.
         coordinator.setPopoverVisibleConversation(nil)
 
@@ -88,7 +131,7 @@ final class MenuBarDirectResponseTests: XCTestCase {
         // The guard must NOT fire: a cold capture re-resolves the TTL policy
         // ASYNC, so there is no SYNCHRONOUS freeze onto the retained thread. (The
         // direct-response freeze is the only synchronous force-continue path.)
-        if case .automatic(existing: .some(let id)) =
+        if case .visibleReply(let id, _) =
             coordinator.quickDestination?.destination, id == convo.id {
             XCTFail("A closed popover must not force-continue the retained reply's thread.")
         }
@@ -108,7 +151,7 @@ final class MenuBarDirectResponseTests: XCTestCase {
 
         // The override makes this NOT an in-popover response to the quick thread,
         // so the guard must not force-continue it.
-        if case .automatic(existing: .some(let id)) =
+        if case .visibleReply(let id, _) =
             coordinator.quickDestination?.destination, id == quickConvo.id {
             XCTFail("An override glance must not force-continue the quick lane's thread.")
         }
@@ -131,10 +174,10 @@ final class MenuBarDirectResponseTests: XCTestCase {
         let background = Task { await coordinator.refreshQuickDestination() }
         await Task.yield()   // let it enter the resolve and suspend mid-flight
 
-        // The direct-response arm freezes `.automatic(existing: convo)` and bumps
+        // The direct-response arm freezes the visible thread and bumps
         // the generation — making the in-flight resolve stale.
         coordinator.armQuickCapture()
-        guard case .automatic(existing: .some(let armedID)) =
+        guard case .visibleReply(let armedID, _) =
                 coordinator.quickDestination?.destination, armedID == convo.id else {
             return XCTFail("Precondition: the arm must freeze the visible thread.")
         }
@@ -142,7 +185,7 @@ final class MenuBarDirectResponseTests: XCTestCase {
         // Let the stale resolve run to completion — its generation-guarded write
         // must be rejected, so the freeze survives.
         await background.value
-        guard case .automatic(existing: .some(let id)) =
+        guard case .visibleReply(let id, _) =
                 coordinator.quickDestination?.destination else {
             return XCTFail("A stale resolver clobbered the freeze (lost the continuation).")
         }

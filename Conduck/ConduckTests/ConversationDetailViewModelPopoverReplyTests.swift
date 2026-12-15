@@ -8,7 +8,7 @@
 // popover's reply slot). We bypass the full converse round-trip (which would
 // require a live gateway + configured Keychain token + real STT keys) and drive
 // the extracted internal helper `recordPopoverReplyIfNeeded(agentReply:
-// surfaces:)` directly. The helper is the EXACT code path `sendUserTurn` +
+// surfaces:gateway:)` directly. The helper is the EXACT code path `sendUserTurn` +
 // `retry` execute on the macOS success branch, so asserting on it is equivalent
 // to asserting on the production gate without the network seam — mirrors
 // `ConversationDetailViewModelMacReplySpeakTests` exactly.
@@ -41,7 +41,7 @@ final class ConversationDetailViewModelPopoverReplyTests: XCTestCase {
 
     func testSurfacesFalseLeavesReplyNil() {
         let vm = ConversationDetailViewModel(conversationID: UUID())
-        vm.recordPopoverReplyIfNeeded(agentReply: agentReply(), surfaces: false)
+        vm.recordPopoverReplyIfNeeded(agentReply: agentReply(), surfaces: false, gateway: .builtin(.openclaw))
         XCTAssertNil(vm.lastPopoverReply,
                      "surfaces=false (window/in-app/synced reply) must NOT claim "
                      + "the popover reply slot.")
@@ -50,7 +50,7 @@ final class ConversationDetailViewModelPopoverReplyTests: XCTestCase {
     func testSurfacesTrueSetsReply() {
         let vm = ConversationDetailViewModel(conversationID: UUID())
         let reply = agentReply("quick answer")
-        vm.recordPopoverReplyIfNeeded(agentReply: reply, surfaces: true)
+        vm.recordPopoverReplyIfNeeded(agentReply: reply, surfaces: true, gateway: .builtin(.hermes))
         XCTAssertEqual(vm.lastPopoverReply, reply,
                        "A quick/hotkey-lane reply must be retained as the "
                        + "popover reply.")
@@ -61,10 +61,10 @@ final class ConversationDetailViewModelPopoverReplyTests: XCTestCase {
     func testNilReplyLeavesPriorReplyUntouched() {
         let vm = ConversationDetailViewModel(conversationID: UUID())
         let first = agentReply("first")
-        vm.recordPopoverReplyIfNeeded(agentReply: first, surfaces: true)
+        vm.recordPopoverReplyIfNeeded(agentReply: first, surfaces: true, gateway: .builtin(.hermes))
         // A later quick send whose `completeAgentTurn` returned nil (store
         // failure) must not wipe the last genuine quick reply.
-        vm.recordPopoverReplyIfNeeded(agentReply: nil, surfaces: true)
+        vm.recordPopoverReplyIfNeeded(agentReply: nil, surfaces: true, gateway: .builtin(.hermes))
         XCTAssertEqual(vm.lastPopoverReply, first,
                        "A nil reply (store failure) must leave the retained "
                        + "reply in place, not clear it.")
@@ -76,8 +76,8 @@ final class ConversationDetailViewModelPopoverReplyTests: XCTestCase {
         let vm = ConversationDetailViewModel(conversationID: UUID())
         let first = agentReply("first")
         let second = agentReply("second")
-        vm.recordPopoverReplyIfNeeded(agentReply: first, surfaces: true)
-        vm.recordPopoverReplyIfNeeded(agentReply: second, surfaces: true)
+        vm.recordPopoverReplyIfNeeded(agentReply: first, surfaces: true, gateway: .builtin(.hermes))
+        vm.recordPopoverReplyIfNeeded(agentReply: second, surfaces: true, gateway: .builtin(.hermes))
         XCTAssertEqual(vm.lastPopoverReply, second,
                        "Each successful quick-lane reply replaces the retained "
                        + "popover reply.")
@@ -91,8 +91,9 @@ final class ConversationDetailViewModelPopoverReplyTests: XCTestCase {
         // landing between two quick replies must not touch the retained reply.
         let vm = ConversationDetailViewModel(conversationID: UUID())
         let quickReply = agentReply("quick")
-        vm.recordPopoverReplyIfNeeded(agentReply: quickReply, surfaces: true)
-        vm.recordPopoverReplyIfNeeded(agentReply: agentReply("window"), surfaces: false)
+        vm.recordPopoverReplyIfNeeded(agentReply: quickReply, surfaces: true, gateway: .builtin(.hermes))
+        vm.recordPopoverReplyIfNeeded(agentReply: agentReply("window"), surfaces: false, gateway: .builtin(.openclaw))
+        XCTAssertEqual(vm.retainedPopoverReply?.gateway, .builtin(.hermes))
         XCTAssertEqual(vm.lastPopoverReply, quickReply,
                        "A window-lane reply on the shared VM must not overwrite "
                        + "the quick-lane popover reply.")

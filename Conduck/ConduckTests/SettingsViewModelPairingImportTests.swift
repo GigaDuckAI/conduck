@@ -431,6 +431,41 @@ final class SettingsViewModelPairingImportTests: XCTestCase {
         XCTAssertNil(token, "No token may be written for a keyless import.")
     }
 
+    func testBearerReplacementCannotInheritSavedCredential() async throws {
+        let oldURL = try XCTUnwrap(URL(string: "https://old.example.test"))
+        let newURL = try XCTUnwrap(URL(string: "https://new.example.test"))
+        let settings = SettingsManager.shared
+        await settings.setRemoteAgentURL(oldURL, for: openclaw)
+        try await settings.setRemoteAgentToken("original-test-value", for: openclaw)
+        let vm = await makeVM()
+
+        // Bypass the parser to exercise the persistence guard independently.
+        for value in [nil, "", " \t\n"] as [String?] {
+            let payload = PairingPayload(kind: .builtin(.openclaw), url: newURL,
+                                         authScheme: .bearer, token: value, model: nil,
+                                         fileServer: nil, transport: nil)
+            let outcome = await vm.executePairingImportWithResolvedTrust(payload, target: openclaw)
+            XCTAssertEqual(outcome, .failed)
+            let saved = await settings.remoteAgentConfigurationSnapshot(for: openclaw)
+            XCTAssertEqual(saved?.url, oldURL)
+            XCTAssertTrue(saved?.token == "original-test-value")
+        }
+
+        let replacement = try makePayload(kind: "openclaw", url: newURL.absoluteString,
+                                          token: "  replacement-test-value  ")
+        let outcome = await vm.executePairingImportWithResolvedTrust(replacement, target: openclaw)
+        XCTAssertEqual(outcome, .committed)
+        let saved = await settings.remoteAgentConfigurationSnapshot(for: openclaw)
+        XCTAssertEqual(saved?.url, newURL)
+        XCTAssertTrue(saved?.token == "replacement-test-value")
+
+        // The editor can still deliberately keep its saved token.
+        let kept = await vm.saveRemoteAgent(ref: openclaw, name: nil, stagedToken: .stored)
+        XCTAssertTrue(kept)
+        let retained = await settings.getRemoteAgentToken(for: openclaw)
+        XCTAssertTrue(retained == "replacement-test-value")
+    }
+
     /// Overwrite-execute semantics: importing over an already-configured ref
     /// must REPLACE the URL and clear the pin the user had typed in manually for
     /// the OLD certificate (the riskier half of the explicit-overwrite

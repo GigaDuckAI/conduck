@@ -459,7 +459,75 @@ final class WatchSettingsApplyAndQueueTests: XCTestCase {
         reader.clearActiveConversation()
     }
 
+    func testRepointingOrLosingTheDefaultAddressBreaksContinuationOnlyForTheDefault() {
+        let settings = WatchSettingsReader(dependencies: .inMemory())
+        let first = URL(string: "https://first.example.test")!
+        let replacement = URL(string: "https://second.example.test")!
+        let thread = UUID()
+        func legacy(_ url: URL, at timestamp: TimeInterval) {
+            XCTAssertTrue(settings.updateRemoteAgent(
+                backend: .openclaw, url: url, fingerprint: nil, authScheme: .none,
+                sessionID: nil, timestamp: timestamp
+            ))
+        }
+        func multi(_ primary: URL?, other: URL, at timestamp: TimeInterval) {
+            func gateway(_ ref: String, _ url: URL) -> RemoteAgentBroadcastEnvelope {
+                RemoteAgentBroadcastEnvelope(
+                    backendRef: ref, url: url, name: nil, model: nil, colorID: nil, monogram: nil,
+                    token: nil, authScheme: .none, certFingerprintHex: nil, activeSessionID: nil,
+                    timestamp: timestamp
+                )
+            }
+            var gateways = [gateway("hermes", other)]
+            if let primary { gateways.append(gateway("openclaw", primary)) }
+            XCTAssertTrue(settings.updateRemoteAgents(multi: RemoteAgentMultiBroadcastEnvelope(
+                backends: gateways, defaultBackendRef: "openclaw", timestamp: timestamp, sessionPolicy: nil
+            )))
+        }
+
+        legacy(first, at: 1)
+        settings.recordActiveConversation(thread)
+        legacy(first, at: 2)
+        XCTAssertEqual(settings.resolveActiveConversationID(), thread)
+        legacy(replacement, at: 3)
+        XCTAssertNil(settings.resolveActiveConversationID())
+
+        settings.recordActiveConversation(thread)
+        multi(replacement, other: first, at: 4)
+        multi(replacement, other: replacement, at: 5)
+        XCTAssertEqual(settings.resolveActiveConversationID(), thread)
+        multi(first, other: replacement, at: 6)
+        XCTAssertNil(settings.resolveActiveConversationID())
+
+        settings.recordActiveConversation(thread)
+        multi(nil, other: replacement, at: 7)
+        XCTAssertNil(settings.resolveActiveConversationID())
+        multi(replacement, other: replacement, at: 8)
+        XCTAssertNil(settings.resolveActiveConversationID())
+    }
+
     // MARK: - Teardown (`clearAll`)
+
+    func testReplyCanExtendOnlyItsOwnCurrentCaptureWindow() {
+        let stores = SettingsDependencies.inMemory()
+        stores.defaults.set(SessionContinuationPolicy.minutes15.rawValue, forKey: Constants.sessionContinuationPolicyKey)
+        let settings = WatchSettingsReader(dependencies: stores)
+        let start = Date()
+        let first = UUID()
+        let second = UUID()
+        settings.recordActiveConversation(first, now: start)
+        settings.refreshActiveConversationIfCurrent(first, now: start.addingTimeInterval(600))
+        XCTAssertEqual(settings.resolveActiveConversationID(now: start.addingTimeInterval(1200)), first)
+
+        settings.recordActiveConversation(second, now: start)
+        settings.refreshActiveConversationIfCurrent(first, now: start.addingTimeInterval(600))
+        XCTAssertEqual(settings.resolveActiveConversationID(now: start.addingTimeInterval(601)), second)
+        XCTAssertNil(settings.resolveActiveConversationID(now: start.addingTimeInterval(1200)))
+
+        settings.clearActiveConversation()
+        settings.refreshActiveConversationIfCurrent(second)
+        XCTAssertNil(settings.resolveActiveConversationID())
+    }
 
     /// A teardown envelope is what "the user forgot their last gateway on the
     /// iPhone" looks like on the wire. Before it existed the iPhone sent NOTHING

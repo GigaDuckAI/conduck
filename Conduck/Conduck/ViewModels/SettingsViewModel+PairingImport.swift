@@ -302,12 +302,10 @@ extension SettingsViewModel {
 
         // Shared commit point — live allowance check and the complete gateway
         // tuple in one storage-actor turn, then session/pointer hygiene.
-        // A payload token stages as `.typed`; none stages `.stored` (keeps any
-        // already-saved token — e.g. re-importing a keyless payload's URL tweak).
-        let stagedToken: StagedRemoteAgentToken = {
-            guard let token = payload.token, !token.isEmpty else { return .stored }
-            return .typed(token)
-        }()
+        // A replacement may never inherit the old destination's bearer.
+        // Missing or blank input must fail the save even for an occupied slot.
+        // Keyless imports clear the credential through the explicit auth scheme.
+        let stagedToken = StagedRemoteAgentToken.typed(payload.token ?? "")
         guard await saveRemoteAgent(ref: target, name: customName, stagedToken: stagedToken) else {
             return gatewayLimitBlockedRefs.contains(target) ? .upgradeRequired : .failed
         }
@@ -319,28 +317,10 @@ extension SettingsViewModel {
         // Optional file-server block.
         var outcome: PairingImportOutcome = .committed
         if let fileServer = payload.fileServer {
-            // Fail-closed order: the import REPLACES the file-server tuple, so
-            // an already-earned Ready drops BEFORE any tuple write — locally
-            // AND in iCloud KVS, so neither this device nor a peer can pair
-            // the incoming server with a verdict the OLD server earned. Then
-            // the CREDENTIAL lands first — if that Keychain write fails,
-            // nothing else was touched and the old URL/pin/credential stay a
-            // complete, consistent tuple (no half-state to roll back; local
-            // test proof still describes that intact old tuple, so it is
-            // deliberately NOT forfeited on that path). Only after the
-            // credential proves out does ONE actor hop commit URL + pin —
-            // which also forfeits the old lane's local test proof and
-            // silent-probe markers (identity changed; see
-            // `commitFileTransferConfig`).
+            // Drop readiness even when the new credential cannot be saved.
+            // Write the credential and its address together below.
             await dropFileTransferAvailability(for: target)
             do {
-                try await SettingsManager.shared.setFileServerCredential(fileServer.credential, for: target)
-            } catch {
-                // File-server half skipped entirely; the gateway half is
-                // already committed and stays (see `PairingImportOutcome`).
-                outcome = .committedGatewayOnly
-            }
-            if outcome == .committed {
                 // File-server pin: the DECIDED value, which `resolvePairingTrust`
                 // only ever resolves to nil. Still routed through the SAME
                 // normalization the save path uses, so a future decision that
@@ -406,14 +386,12 @@ extension SettingsViewModel {
                 // (the exporter emits nil for the default) while quietly turning a
                 // two-valued measurement channel into a one-valued one — a trap for
                 // the day a `conduck-connect` has reason to state the positive.
-                await SettingsManager.shared.commitFileTransferConfig(
-                    url: fileServer.url,
-                    pin: pin,
-                    folderCapable: fileServer.folderCapable,
-                    available: false,
-                    autoDeliver: grantedAutoDeliver,
-                    filenamePolicy: fileServer.filenamePolicy,
-                    for: target
+                guard EndpointURLPolicy.isAdmissible(fileServer.url),
+                      pin == nil || !EndpointURLPolicy.pinCannotApply(to: fileServer.url) else {
+                    return .committedGatewayOnly
+                }
+                try await SettingsManager.shared.commitPairedFileServer(
+                    fileServer, pin: pin, autoDeliver: grantedAutoDeliver, for: target
                 )
 
                 // Refresh the VM's file-server buffers + persisted mirrors the
@@ -448,6 +426,8 @@ extension SettingsViewModel {
                 // actor, and unknown resolves to CAPABLE — the direction that
                 // claims no limitation nobody has measured.
                 fileTransferUploadOnlyRefSet.remove(target)
+            } catch {
+                outcome = .committedGatewayOnly
             }
         }
 
@@ -477,14 +457,6 @@ extension SettingsViewModel {
     /// Privacy: the token never leaves this method — no log, no retention,
     /// and failure copy is the existing secret-free `AppError` recovery text.
     func runPairingGatewayTest(_ payload: PairingPayload, target: RemoteAgentRef) async -> PairingGatewayTestOutcome {
-        // Status-map carrier — identical mapping to `validateRemoteAgent`:
-        // a custom rides `.openclaw` (the unified map applies to all).
-        let carrierBackend: RemoteAgentBackend = {
-            if case .builtin(let backend) = target { return backend }
-            return .openclaw
-        }()
-
-        let authScheme = await SettingsManager.shared.getRemoteAgentAuthScheme(for: target)
         // Terminal, not retryable: `retryStages()` re-runs the connectivity
         // stages but never Stage 1, so a re-probe reads the same short storage
         // and reaches the same verdict. The remedy is re-running the import,
@@ -494,28 +466,19 @@ extension SettingsViewModel {
                             defaultValue: "This gateway didn't save completely. Re-run the import to set it up again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
             error: .remoteAgentNotConfigured
         )
-        guard let url = await SettingsManager.shared.getRemoteAgentURL(for: target) else {
+        // A concurrent edit must not split the address, credential and pin
+        // across two configurations. A locked Keychain cannot authorize a probe.
+        guard let snapshot = await SettingsManager.shared.remoteAgentConfigurationSnapshot(for: target),
+              !snapshot.authScheme.requiresToken || snapshot.token?.isEmpty == false else {
             return storageIncomplete
         }
-        let token: String
-        if authScheme.requiresToken {
-            guard let stored = await SettingsManager.shared.getRemoteAgentToken(for: target),
-                  !stored.isEmpty else {
-                return storageIncomplete
-            }
-            token = stored
-        } else {
-            token = ""
-        }
-        let fingerprint = await SettingsManager.shared.getRemoteAgentCertFingerprint(for: target)
-
         do {
             let outcome = try await RemoteAgentClient.shared.testConnection(
-                backend: carrierBackend,
-                url: url,
-                token: token,
-                authScheme: authScheme,
-                fingerprint: fingerprint
+                backend: snapshot.backend,
+                url: snapshot.url,
+                token: snapshot.authScheme.requiresToken ? (snapshot.token ?? "") : "",
+                authScheme: snapshot.authScheme,
+                fingerprint: snapshot.certFingerprintHex
             )
             if case .untrustedCert = outcome {
                 // Terminal, not an offer. A pin cannot rescue a chain the system
@@ -565,5 +528,19 @@ extension SettingsViewModel {
             return .failed(message: String(localized: "Unexpected error. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
                            error: nil)
         }
+    }
+}
+
+extension SettingsManager {
+    /// An export or probe reading between two separate saves could send the
+    /// incoming credential to the old server. Keep both writes for the
+    /// validated destination in a single settings actor turn.
+    fileprivate func commitPairedFileServer(
+        _ server: PairingPayload.FileServer, pin: String?, autoDeliver: Bool?, for ref: RemoteAgentRef
+    ) throws {
+        try setFileServerCredential(server.credential, for: ref)
+        commitFileTransferConfig(url: server.url, pin: pin, folderCapable: server.folderCapable,
+                                 available: false, autoDeliver: autoDeliver,
+                                 filenamePolicy: server.filenamePolicy, for: ref)
     }
 }

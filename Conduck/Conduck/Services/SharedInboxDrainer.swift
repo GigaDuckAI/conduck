@@ -666,8 +666,7 @@ actor SharedInboxDrainer {
     /// Order is load-bearing:
     ///   1. RECONCILE leftovers in `processing/` FIRST (a prior process that
     ///      died mid-drain) — so a `submitted` envelope is resolved BEFORE any
-    ///      fresh claim, and a `submitted==false` leftover re-runs Process
-    ///      (idempotent).
+    ///      fresh claim. A leftover resumes only before its turn is saved.
     ///   2. CLAIM each PUBLISHED envelope (atomic move → `processing/`) and
     ///      process it.
     ///   3. JANITOR — sweep abandoned `tmp/`.
@@ -793,7 +792,7 @@ actor SharedInboxDrainer {
         let delayNanos: UInt64 = 150 * 1_000_000
         for attempt in 0..<attempts {
             // (i) durable state.json — written right after routing succeeds.
-            if let id = readState(from: dir)?.conversationID {
+            if let id = try? readState(from: dir)?.conversationID {
                 return id
             }
             // (ii) durable message — the shared turn's id IS the envelope uuid.
@@ -851,18 +850,15 @@ actor SharedInboxDrainer {
     /// thread the user's turn landed in.
     @discardableResult
     private func process(_ envelopeID: UUID, dir: URL, existingState: EnvelopeState?) async -> UUID? {
-        // Own this envelope for the lifetime of the call so a concurrent
-        // reconcile / drain never re-processes it (double-dispatch guard). Insert
-        // is idempotent on the Set — the claim sites (`claimAndProcess` /
-        // `drainAndResolve`) already inserted before calling; the
-        // `reconcileProcessing` re-run path reaches here WITHOUT a prior claim, so
-        // this insert also covers it. Cleared on EVERY exit via `defer`.
+        // Every caller has claimed the envelope before its first suspension.
+        // Set insertion and removal are idempotent, including on recovery.
         inFlightEnvelopes.insert(envelopeID.uuidString)
         defer { inFlightEnvelopes.remove(envelopeID.uuidString) }
 
         let manifestURL = dir.appendingPathComponent("manifest.json")
         guard let manifestData = try? Data(contentsOf: manifestURL),
-              let manifest = try? SharedInboxManifest.decode(manifestData) else {
+              let manifest = try? SharedInboxManifest.decode(manifestData),
+              manifest.uuid == envelopeID else {
             // An envelope without a decodable manifest can never be routed —
             // fail it (notify "couldn't send" + delete) rather than loop on it
             // forever. No turn was appended → no inline bubble.
@@ -877,8 +873,10 @@ actor SharedInboxDrainer {
         // fallback hint (`selectedBackendRef`).
         let routed: SharedInboxRouting.Resolved
         do {
+            // A restart during an attachment upload must keep the original
+            // thread, including a new chat minted by the first drain.
             routed = try await router(
-                manifest.conversationID,
+                existingState?.conversationID ?? manifest.conversationID,
                 manifest.newConversationGatewayRef,
                 manifest.selectedBackendRef,
                 settings,
@@ -900,12 +898,14 @@ actor SharedInboxDrainer {
         // THIS call is still mid-upload (binary shares upload before the append) —
         // without that, the tap raced ahead of the later pre-dispatch
         // `submitted: true` write and resolved nil → no navigation (founder Phase-D
-        // bug). `submitted: false` is consistent with crash-reconcile semantics: a
-        // crash before dispatch → submitted==false → re-process on relaunch (the
-        // in-flight guard prevents live double-processing). The pre-dispatch
-        // `submitted: true` write below still seals the at-most-once dispatch
-        // window.
-        writeState(EnvelopeState(conversationID: routed.conversationID, submitted: false), into: dir)
+        // bug). A crash before the append can resume on this same thread.
+        // Once a message exists, the conversation owns recovery.
+        do {
+            try writeState(EnvelopeState(conversationID: routed.conversationID, submitted: false), into: dir)
+        } catch {
+            failNoTurn(envelopeID, dir: dir, reason: .couldNotSend)
+            return nil
+        }
 
         // Capture one READY lane for the whole envelope. Every upload, storedKey
         // owner marker, history splice, request instruction, and output scan
@@ -1367,7 +1367,14 @@ actor SharedInboxDrainer {
         // before/within dispatch, the relaunch reconcile sees `submitted==true`
         // and resolves at-most-once (leave / delete / fail-the-turn — never
         // resend).
-        writeState(EnvelopeState(conversationID: routed.conversationID, submitted: true), into: dir)
+        do {
+            try writeState(EnvelopeState(conversationID: landedConversationID, submitted: true), into: dir)
+        } catch {
+            // A failed mark would make a dispatched share look safe to
+            // replay. Leave recovery to the saved turn's explicit Retry.
+            await failWithTurn(envelopeID, dir: dir, conversationID: landedConversationID)
+            return landedConversationID
+        }
         // Explicit surface — a share deliberately does NOT stamp the per-device
         // quick-capture pointer: routing above may passively LAND the share in
         // the quick thread (it reads the pointer), but a share never EXTENDS
@@ -1534,8 +1541,9 @@ actor SharedInboxDrainer {
     ///         auto-resend; a resend would double-hit the user's gateway). The
     ///         user turn EXISTS (`submitted` is written AFTER the append), so flip
     ///         that exact turn `failed` + notify (deep-link) + delete the dir.
-    ///   - `submitted == false` / no state:  re-run Process (idempotent — dedupe
-    ///     append + idempotent re-PUT + the upload reconcile defers a live upload).
+    ///   - `submitted == false` / no state: resume only if no turn exists.
+    ///     Previous versions ignored failed writes, so a saved turn can
+    ///     already have dispatched even without a submission mark.
     private func reconcileProcessing(_ envelopeID: UUID) async {
         // A LIVE `process(...)` call in THIS run already owns this dir (e.g. a
         // notification-tap `drainAndResolve` claimed it and is mid-`await` before
@@ -1543,56 +1551,49 @@ actor SharedInboxDrainer {
         // dispatch — double-hitting the user's gateway. The `moveItem` claim only
         // guards the INITIAL claim; this set guards the reconcile-vs-live window.
         // Checked SYNCHRONOUSLY before any `await` so the decision can't tear.
-        if inFlightEnvelopes.contains(envelopeID.uuidString) {
-            return
-        }
-
         let dir = processingDir.appendingPathComponent(envelopeID.uuidString, isDirectory: true)
-        let state = readState(from: dir)
+        guard FileManager.default.fileExists(atPath: dir.path),
+              inFlightEnvelopes.insert(envelopeID.uuidString).inserted else { return }
+        defer { inFlightEnvelopes.remove(envelopeID.uuidString) }
 
-        guard let state, state.submitted else {
-            // submitted==false OR no state → re-run Process from scratch.
-            await process(envelopeID, dir: dir, existingState: state)
-            return
-        }
-
-        // submitted==true → at-most-once reconcile.
         if await dispatcher.hasLiveConverseTask(shareEnvelopeID: envelopeID) {
             // Still in flight (the prior process's background task survived) —
             // leave it; the delegate lands the reply + notification.
             return
         }
 
-        // No live task. Did THIS share's reply land? Success iff an assistant
-        // turn exists STRICTLY AFTER this share's user turn (id == envelopeID).
-        // Checking "any agent message exists" would false-positive when the share
-        // CONTINUED an existing thread that already held prior assistant turns —
-        // we'd delete the envelope before this turn's reply arrived, silently
-        // losing it. Comparing against the user turn's `createdAt` is
-        // order-independent: a prior reply predates this user turn; this turn's
-        // reply is appended after it. (A missing user turn — append never ran —
-        // also correctly falls through to the failure path below.)
-        if let conversationID = state.conversationID {
-            let messages = (try? await store.fetchMessages(for: conversationID)) ?? []
-            if let userTurn = messages.first(where: { $0.id == envelopeID }),
-               messages.contains(where: { $0.role == "agent" && $0.createdAt > userTurn.createdAt }) {
-                try? FileManager.default.removeItem(at: dir)
-                return
-            }
+        let state: EnvelopeState?
+        do {
+            state = try readState(from: dir)
+        } catch is DecodingError {
+            // A damaged mark cannot prove that the share never dispatched.
+            state = EnvelopeState(conversationID: nil, submitted: true)
+        } catch {
+            // Protected data may be temporarily inaccessible. Try next drain.
+            return
         }
 
-        // Submitted, no live task, no landed reply → ambiguous → FAIL the turn
-        // (at-most-once: never auto-resend). `submitted` is written AFTER the
-        // append, so the user turn (id == envelopeID) exists → flip THAT exact
-        // turn `failed` (inline failed bubble + Retry, which re-sends from Core
-        // Data), raise the menu-bar red dot, notify (deep-link to the thread),
-        // delete the envelope. If the conversationID is somehow absent there's no
-        // thread to surface — still notify (don't drop the share silently), then
-        // delete the dir.
-        if let conversationID = state.conversationID {
-            await failWithTurn(envelopeID, dir: dir, conversationID: conversationID)
-        } else {
+        do {
+            if let conversationID = try await store.conversationID(forMessageID: envelopeID) {
+                // Both transports save this exact user's sent status with
+                // the reply. A sibling's later reply proves nothing here.
+                let turn = try await store.fetchMessage(id: envelopeID, in: conversationID)
+                if turn?.status == "sent" || turn?.status == "failed" {
+                    try? FileManager.default.removeItem(at: dir)
+                } else {
+                    await failWithTurn(envelopeID, dir: dir, conversationID: conversationID)
+                }
+                return
+            }
+        } catch {
+            // A failed read cannot establish that no prior turn exists.
+            return
+        }
+
+        if state?.submitted == true {
             failNoTurn(envelopeID, dir: dir, reason: .couldNotSend)
+        } else {
+            await process(envelopeID, dir: dir, existingState: state)
         }
     }
 
@@ -1672,15 +1673,18 @@ actor SharedInboxDrainer {
 
     /// Write `state.json` DURABLY (atomic + complete file protection — matches
     /// `PendingRetryStore`'s posture; flagged for the deferred BG-drain path).
-    private func writeState(_ state: EnvelopeState, into dir: URL) {
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        try? data.write(to: stateURL(in: dir), options: [.atomic, .completeFileProtection])
+    private func writeState(_ state: EnvelopeState, into dir: URL) throws {
+        let data = try JSONEncoder().encode(state)
+        try data.write(to: stateURL(in: dir), options: [.atomic, .completeFileProtection])
     }
 
-    private func readState(from dir: URL) -> EnvelopeState? {
-        // (state file lives alongside the manifest in the same envelope dir)
-        guard let data = try? Data(contentsOf: stateURL(in: dir)) else { return nil }
-        return try? JSONDecoder().decode(EnvelopeState.self, from: data)
+    private func readState(from dir: URL) throws -> EnvelopeState? {
+        do {
+            let data = try Data(contentsOf: stateURL(in: dir))
+            return try JSONDecoder().decode(EnvelopeState.self, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
     }
 
     // MARK: - Terminal failure (notify + delete; no quarantine graveyard)
@@ -1828,7 +1832,7 @@ actor SharedInboxDrainer {
             let dir = processingDir.appendingPathComponent(id.uuidString, isDirectory: true)
             guard let age = age(of: dir), age > threshold else { continue }
             if inFlightEnvelopes.contains(id.uuidString) { continue }
-            if readState(from: dir)?.submitted == true,
+            if (try? readState(from: dir))?.submitted == true,
                await dispatcher.hasLiveConverseTask(shareEnvelopeID: id) {
                 continue
             }

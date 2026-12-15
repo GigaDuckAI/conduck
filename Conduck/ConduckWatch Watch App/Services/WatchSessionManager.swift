@@ -427,155 +427,22 @@ final class WatchSessionManager: NSObject, WCSessionDelegate, ObservableObject {
             WatchSettingsReader.shared.cacheReadRepliesAloud(readAloud)
         }
 
-        // Full multi-gateway Watch support. MULTI-gateway
-        // envelope: ALL configured backends + the default pointer. Preferred
-        // over the legacy single envelope so a Watch conversation routes to ITS
-        // bound backend. Decode FIRST; if present + newer, persist EVERY
-        // backend's per-backend token (Watch Keychain) before committing the
-        // in-memory multi-config — so cold-launch routing sees a coherent
-        // (token, URL, cert) triple per backend. NEVER write tokens to KVS.
-        //
-        // The `multiHandled` flag suppresses the legacy single-envelope branch
-        // below when the multi key is present (avoids a redundant single update
-        // that the shared high-water mark would reject anyway, plus keeps the
-        // single-config mirror coherent with the multi snapshot).
-        var multiHandled = false
+        // A pull can race a queued broadcast. Apply the gateway snapshot,
+        // including its credentials, in one synchronous MainActor turn. Both
+        // formats share the same timestamp guard in WatchSettingsReader.
         if let multiDict = payload[Constants.remoteAgentMultiEnvelopeKey] as? [String: Any],
-           let multiEnvelope = RemoteAgentMultiBroadcastEnvelope.decode(from: multiDict) {
-            multiHandled = true
-            let lastSeen = WatchSettingsReader.shared.lastRemoteAgentEnvelopeTimestamp
-            if multiEnvelope.timestamp > lastSeen {
-                // Persist each ref's token to its per-ref Watch Keychain slot
-                // (keyed by `sub.backendRef` — built-in OR custom). Keyless is
-                // driven by the EXPLICIT `authScheme == .none`, NEVER by a missing
-                // token: a transient iPhone Keychain read failure broadcasts a
-                // `.bearer` sub with a nil token, and clearing on that would
-                // permanently delete the Watch's stored token. So:
-                //   • `.none`  → keyless: clear any stale token.
-                //   • `.bearer` + token → persist it.
-                //   • `.bearer` + nil token → PRESERVE the existing token.
-                // Refs absent from `backends` keep whatever they had; a DELETED
-                // custom's stale slots are cleared by `updateRemoteAgents`.
-                if multiEnvelope.clearAll == true {
-                    // TEARDOWN — the user forgot their last gateway. Order is
-                    // INVERTED versus the write path below, deliberately: the
-                    // commit is what re-checks and advances the high-water mark
-                    // atomically, so doing it FIRST means an out-of-order
-                    // teardown is rejected before it can destroy anything. The
-                    // write path can safely persist tokens first (a token
-                    // without config is inert); a destructive apply cannot —
-                    // this method awaits, and the main actor is reentrant across
-                    // those awaits, so a newer full envelope can interleave. Old
-                    // ordering would let a stale teardown delete credentials the
-                    // newer envelope had just installed.
-                    //
-                    // Capture the doomed refs BEFORE the commit — it replaces
-                    // the roster and the URL map that name them.
-                    //
-                    // The roster is NOT a sufficient index. A custom sub-envelope
-                    // arriving without a name is dropped from the roster as
-                    // malformed, yet the write path below still stored its token
-                    // under its per-ref account — so enumerating the roster
-                    // alone would leave a live bearer token behind a Forget the
-                    // user believes wiped everything. `remoteAgentURLs` holds
-                    // every ref that was ever configured here, named or not.
-                    let doomedRefs = Set(
-                        WatchSettingsReader.shared.customGateways.map(\.ref.rawString)
-                    ).union(WatchSettingsReader.shared.remoteAgentURLs.keys)
-                        .union(RemoteAgentBackend.allCases.map { RemoteAgentRef.builtin($0).rawString })
-                    if WatchSettingsReader.shared.updateRemoteAgents(multi: multiEnvelope) {
-                        // Every per-ref slot, then the legacy single account.
-                        // Built-ins are cleared here and NOT on ordinary
-                        // per-ref absence: absence of one ref among many is
-                        // ambiguous (a transient iPhone Keychain failure drops a
-                        // ref from the configured set), whereas `clearAll` is
-                        // minted only from a recorded user Forget.
-                        //
-                        // Committing first defuses a teardown that is stale AT
-                        // the commit. It cannot defuse one that goes stale
-                        // AFTER it: this loop awaits, the main actor is
-                        // reentrant across those awaits, and a newer envelope
-                        // that interleaves installs tokens this loop would then
-                        // delete — leaving a gateway with a URL, an auth scheme
-                        // and no token, which fails closed until the next
-                        // broadcast. So re-read the high-water mark before every
-                        // clear and abandon the teardown the moment a newer
-                        // envelope has landed.
-                        for ref in doomedRefs {
-                            guard WatchSettingsReader.shared.lastRemoteAgentEnvelopeTimestamp
-                                    == multiEnvelope.timestamp else { break }
-                            await WatchIdentityResolver.shared.clearRemoteAgentToken(for: ref)
-                        }
-                        if WatchSettingsReader.shared.lastRemoteAgentEnvelopeTimestamp
-                            == multiEnvelope.timestamp {
-                            await WatchIdentityResolver.shared.clearRemoteAgentToken()
-                        }
-                    }
-                } else {
-                    for sub in multiEnvelope.backends {
-                        if sub.authScheme == .none {
-                            await WatchIdentityResolver.shared.clearRemoteAgentToken(for: sub.backendRef)
-                        } else if let token = sub.token, !token.isEmpty {
-                            await WatchIdentityResolver.shared.setRemoteAgentToken(token, for: sub.backendRef)
-                        }
-                    }
-                    _ = WatchSettingsReader.shared.updateRemoteAgents(multi: multiEnvelope)
-                }
-            } else {
-                #if DEBUG
-                print("[Watch] Discarding stale RemoteAgent MULTI envelope (ts=\(multiEnvelope.timestamp) <= last=\(lastSeen))")
-                #endif
-            }
-        }
-
-        // Compat fallback — legacy SINGLE Remote Agent envelope.
-        // Only consulted when the multi key is ABSENT (older iPhone that hasn't
-        // shipped the multi broadcast yet). Atomic update of backend + URL +
-        // fingerprint + activeSessionID, with bearer token persisted separately
-        // to Watch Keychain (both the legacy single account AND the per-backend
-        // account, so a later multi-aware route finds the token either way).
-        // Mirrors the STT envelope shape: monotonic-timestamp guard discards
-        // out-of-order drains; Keychain write before in-memory commit.
-        if !multiHandled,
-           let envelopeDict = payload[Constants.remoteAgentEnvelopeKey] as? [String: Any],
-           let envelope = RemoteAgentBroadcastEnvelope.decode(from: envelopeDict) {
-            let lastSeen = WatchSettingsReader.shared.lastRemoteAgentEnvelopeTimestamp
-            if envelope.timestamp > lastSeen {
-                // Same keyless-on-explicit-`.none` rule as the multi path: never
-                // clear a `.bearer` ref's token merely because this envelope
-                // arrived token-less (transient read failure preservation).
-                if envelope.authScheme == .none {
-                    await WatchIdentityResolver.shared.clearRemoteAgentToken()
-                    await WatchIdentityResolver.shared.clearRemoteAgentToken(for: envelope.backendRef)
-                } else if let token = envelope.token, !token.isEmpty {
-                    await WatchIdentityResolver.shared.setRemoteAgentToken(token)
-                    // Also seed the per-ref slot so multi-aware routing
-                    // can resolve this ref even on a single-envelope
-                    // (legacy-iPhone) install. Keyed by `backendRef` so a custom
-                    // default's token still lands in the right slot.
-                    await WatchIdentityResolver.shared.setRemoteAgentToken(token, for: envelope.backendRef)
-                }
-                // The legacy single-envelope in-memory commit is built-in-only
-                // (`updateRemoteAgent(backend:)` is enum-typed). A custom default
-                // in the single envelope can't drive the legacy mirror — its
-                // token slot is seeded above, but the multi envelope (the only
-                // place customs are configured) owns the in-memory routing. So
-                // commit the mirror only for a built-in ref.
-                if case .builtin(let backend)? = RemoteAgentRef(rawString: envelope.backendRef) {
-                    _ = WatchSettingsReader.shared.updateRemoteAgent(
-                        backend: backend,
-                        url: envelope.url,
-                        fingerprint: envelope.certFingerprintHex,
-                        authScheme: envelope.authScheme,
-                        sessionID: envelope.activeSessionID,
-                        timestamp: envelope.timestamp
-                    )
-                }
-            } else {
-                #if DEBUG
-                print("[Watch] Discarding stale RemoteAgent envelope (ts=\(envelope.timestamp) <= last=\(lastSeen))")
-                #endif
-            }
+           let multi = RemoteAgentMultiBroadcastEnvelope.decode(from: multiDict) {
+            WatchSettingsReader.shared.updateRemoteAgents(multi: multi)
+        } else if let singleDict = payload[Constants.remoteAgentEnvelopeKey] as? [String: Any],
+                  let single = RemoteAgentBroadcastEnvelope.decode(from: singleDict),
+                  case .builtin(let backend)? = RemoteAgentRef(rawString: single.backendRef) {
+            // A legacy single sender has no custom roster. Only a multi
+            // envelope can supply a routable custom connection.
+            WatchSettingsReader.shared.updateRemoteAgent(
+                backend: backend, url: single.url, fingerprint: single.certFingerprintHex,
+                authScheme: single.authScheme, model: single.model, token: single.token,
+                sessionID: single.activeSessionID, timestamp: single.timestamp
+            )
         }
 
         // Identity delivery (fallback channel — may also arrive via applicationContext)

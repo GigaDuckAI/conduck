@@ -41,8 +41,8 @@ import Observation
 
 /// Where the NEXT quick capture lands. `.automatic` is the pointer-driven
 /// default (TTL/session policy; `existing` is the resolved thread, nil → a
-/// fresh mint on the default gateway) — and also what the popover's
-/// direct-response continuation freezes onto the visible reply's thread.
+/// fresh mint on the default gateway). A visible reply also restamps the
+/// pointer, but losing its thread must never redirect it to the default AI.
 /// The two `explicit*` cases are one-shot overrides: `.explicitNew` (carrying
 /// the gateway the fresh chat mints on, nil = the persisted default) is armed
 /// by the header "New chat" button (`startNewQuickChat`, always nil);
@@ -50,6 +50,7 @@ import Observation
 /// tests). `handleQuickSend` mints/continues on whichever case is frozen.
 enum QuickDestination: Equatable {
     case automatic(existing: UUID?)
+    case visibleReply(UUID, gateway: RemoteAgentRef)
     case explicitNew(RemoteAgentRef?)
     case explicitConversation(UUID)
 }
@@ -71,6 +72,14 @@ struct QuickDestinationSnapshot: Equatable {
     /// Target thread's last activity; nil for new-chat.
     var lastActivityAt: Date?
 
+    var pinnedGateway: RemoteAgentRef? {
+        switch destination {
+        case .visibleReply(_, let gateway): return gateway
+        case .explicitNew(let gateway): return gateway
+        case .automatic, .explicitConversation: return nil
+        }
+    }
+
     /// Provenance for `ConversationDetailViewModel.sendUserTurn`: implicit
     /// destinations (automatic continue/mint, and the header "New chat" —
     /// which just fast-forwards what automatic would do next) re-stamp the
@@ -79,7 +88,7 @@ struct QuickDestinationSnapshot: Equatable {
     /// quick lane for future captures.
     var stampsQuickPointer: Bool {
         switch destination {
-        case .automatic, .explicitNew: return true
+        case .automatic, .visibleReply, .explicitNew: return true
         case .explicitConversation: return false
         }
     }
@@ -1038,10 +1047,8 @@ final class MenuBarCoordinator {
     /// lingering resolver from a PRIOR arm (an in-flight background refresh, or a
     /// stale `quickArmTask`) can't clobber the destination a NEWER arm froze.
     /// The direct-response continuation freeze (`armQuickCapture`) is the case
-    /// that needs it: it writes an overwriteable `.automatic(existing:)` snapshot
-    /// and returns without awaiting the old task, so a value-guard alone (explicit
-    /// beats automatic) wouldn't protect it — automatic-vs-automatic is a tie the
-    /// generation breaks in favor of the latest arm.
+    /// that needs it: a visible reply, like a cold automatic choice, may be
+    /// replaced by the next arm but never by a late result from a prior arm.
     @ObservationIgnored private var armGeneration = 0
 
     /// Which quick-lane SEND the person is waiting for. Bumped by every explicit
@@ -1597,7 +1604,7 @@ final class MenuBarCoordinator {
         var destinationIsExplicit = false
         switch quickDestination?.destination {
         case .explicitNew, .explicitConversation: destinationIsExplicit = true
-        case .automatic, nil: break
+        case .automatic, .visibleReply, nil: break
         }
         guard !quickDestinationLatched, !destinationIsExplicit else {
             await refreshQuickCaches()
@@ -1668,15 +1675,14 @@ final class MenuBarCoordinator {
         quickAutomaticSnapshot = snapshot
         // A NEWER arm superseded this resolve while it was awaiting — its frozen
         // destination wins (the direct-response freeze bumps the generation and
-        // writes `.automatic(existing:)`, which this stale resolve would
-        // otherwise clobber automatic-over-automatic).
+        // writes `.visibleReply`, which this stale resolve would clobber).
         guard generation == armGeneration else { return }
         // An explicit pick stays sticky even if this resolve raced in behind it
         // (e.g. an arm-task landing after a quick menu tap): explicit beats
         // automatic, never the other way around.
         switch quickDestination?.destination {
         case .explicitNew, .explicitConversation: break
-        case .automatic, nil: quickDestination = snapshot
+        case .automatic, .visibleReply, nil: quickDestination = snapshot
         }
     }
 
@@ -1723,6 +1729,8 @@ final class MenuBarCoordinator {
                     ?? quickDefaultGatewayName,
                 lastActivityAt: recent?.lastActivityAt
             )
+        case .visibleReply:
+            return // Only a reply actually on screen can arm this destination.
         case .automatic:
             // "Back to automatic" — restore the cached automatic resolution
             // verbatim (synchronous; see `quickAutomaticSnapshot`). A missing
@@ -1747,7 +1755,7 @@ final class MenuBarCoordinator {
         // Every arm advances the generation so a stale resolver from a PRIOR arm
         // can't win the write in `resolveAutomaticDestinationNow` (see
         // `armGeneration`). Must precede the direct-response early return below,
-        // which relies on it to protect its `.automatic(existing:)` freeze.
+        // which relies on it to protect its `.visibleReply` freeze.
         armGeneration &+= 1
 
         // Direct-response continuation: when the popover is OPEN and IDLE showing
@@ -1757,8 +1765,7 @@ final class MenuBarCoordinator {
         // thread and skip the re-resolve. Evaluated BEFORE `clearPopoverOverride`
         // because the override-nil check is part of the guard (a read-only
         // shared-reply glance is a DIFFERENT thread — it must fall through to the
-        // policy, not force-continue). `.automatic(existing:)` — not
-        // `.explicitConversation` — so the send re-stamps the quick pointer
+        // policy, not force-continue). A reply re-stamps the quick pointer
         // (`stampsQuickPointer`), keeping a later COLD ⌘⇧1 pointed at this
         // just-answered thread within the window.
         if dictationService.state == .idle,
@@ -1767,13 +1774,13 @@ final class MenuBarCoordinator {
            quickViewModel?.sendError == nil,
            let visibleID = popoverVisibleConversationID,
            visibleID == quickViewModel?.conversationID,
-           quickViewModel?.lastPopoverReply != nil {
+           let reply = quickViewModel?.retainedPopoverReply {
             quickDestinationLatched = true
             quickArmTask = nil   // any prior resolver is now generation-stale
             quickDestination = QuickDestinationSnapshot(
-                destination: .automatic(existing: visibleID),
+                destination: .visibleReply(visibleID, gateway: reply.gateway),
                 titleSnippet: nil,
-                gatewayName: quickViewModel?.backendDisplayName ?? quickDefaultGatewayName,
+                gatewayName: quickGatewayDisplayName(forBackendRaw: reply.gateway.rawString),
                 lastActivityAt: nil
             )
             return
@@ -1792,7 +1799,7 @@ final class MenuBarCoordinator {
             switch quickDestination?.destination {
             case .explicitNew, .explicitConversation:
                 quickDestination = nil   // re-resolved as automatic below
-            case .automatic, nil:
+            case .automatic, .visibleReply, nil:
                 break
             }
         }
@@ -1800,9 +1807,13 @@ final class MenuBarCoordinator {
         switch quickDestination?.destination {
         case .explicitNew, .explicitConversation:
             return
-        case .automatic, nil:
+        case .automatic, .visibleReply, nil:
+            // An earlier arm may still be queued when a visible reply is
+            // frozen. It must not start with the newer arm's generation.
+            let generation = armGeneration
             quickArmTask = Task { [weak self] in
-                await self?.resolveAutomaticDestinationNow()
+                guard let self, self.armGeneration == generation else { return }
+                await self.resolveAutomaticDestinationNow()
             }
         }
     }
@@ -1830,7 +1841,7 @@ final class MenuBarCoordinator {
         switch quickDestination?.destination {
         case .explicitNew, .explicitConversation:
             quickDestination = nil   // refresh below repopulates with automatic
-        case .automatic, nil:
+        case .automatic, .visibleReply, nil:
             break
         }
         Task { [weak self] in
@@ -1871,7 +1882,7 @@ final class MenuBarCoordinator {
             Task { [weak self] in
                 await self?.refreshQuickDestination()
             }
-        case .automatic, nil:
+        case .automatic, .visibleReply, nil:
             break
         }
     }
@@ -2845,7 +2856,9 @@ final class MenuBarCoordinator {
 
         // The arm-time re-resolution must settle before the snapshot is read —
         // a fast STT on a short utterance can finish before the resolve does.
+        guard sendGeneration == quickSendGeneration else { return }
         await quickArmTask?.value
+        guard sendGeneration == quickSendGeneration else { return }
         quickArmTask = nil
 
         // Device-local "speak quick-lane replies" toggle, read PER SEND here
@@ -2882,44 +2895,44 @@ final class MenuBarCoordinator {
         var targetID: UUID?
         var mintRef: RemoteAgentRef?
         switch snapshot.destination {
-        case .automatic(let existingID):
-            if let existingID,
-               ((try? await conversationStore.fetchConversation(id: existingID)) ?? nil) != nil {
-                targetID = existingID
-            } else {
-                // Pointer thread deleted between snapshot and send → fall
-                // through to a fresh mint. The IMPLICIT lane never errors on a
-                // vanished pointer — the user never chose that thread, so
-                // "continue → new chat" is invisible-correct, not a surprise.
-                targetID = nil
-            }
+        case .automatic(nil):
+            break
         case .explicitNew(let ref):
-            targetID = nil
             mintRef = ref
-        case .explicitConversation(let id):
-            if ((try? await conversationStore.fetchConversation(id: id)) ?? nil) != nil {
+        case .automatic(.some(let id)), .visibleReply(let id, _), .explicitConversation(let id):
+            // Only a cold shortcut may fall back to the default AI when its
+            // pointer disappears. Store errors never prove deletion.
+            let record: ConversationRecord?
+            do {
+                record = try await conversationStore.fetchConversation(id: id)
+            } catch {
+                keepSnapshot = stashQuickHandoffFailure(
+                    message: destinationReadFailedMessage,
+                    text: trimmed, modality: modality,
+                    carriesComposition: carriesComposition, sendGeneration: sendGeneration
+                )
+                return
+            }
+            if record != nil {
                 targetID = id
+            } else if case .automatic = snapshot.destination {
+                break
             } else {
-                // The user EXPLICITLY picked this thread and it's gone — unlike
-                // the automatic case a silent reroute would betray the pick, so
-                // surface it. Stash the words for the error footer's Retry and
-                // repoint the snapshot to `.explicitNew` KEPT LATCHED, so the
-                // error copy's promise ("Retry → new chat") is exactly what the
-                // replay does. Stash ONLY when the error actually presented
-                // (see `pendingFailedTurn` invariant) AND there are words to
-                // replay — a typed attachment-only turn has none (its image is
-                // cleared by the defer), so it degrades to a Dismiss-only error.
+                // A retained reply can outlive a sync deletion and a default
+                // gateway change. Only a deliberate Retry may start a new
+                // chat, and only on the gateway captured with that reply.
+                let retryRef = snapshot.pinnedGateway
                 if stashQuickHandoffFailure(
-                    message: destinationDeletedMessage,
+                    message: trimmed.isEmpty ? destinationReadFailedMessage : destinationDeletedMessage,
                     text: trimmed,
                     modality: modality,
                     carriesComposition: carriesComposition,
                     sendGeneration: sendGeneration
                 ) {
                     quickDestination = QuickDestinationSnapshot(
-                        destination: .explicitNew(nil),
+                        destination: .explicitNew(retryRef),
                         titleSnippet: nil,
-                        gatewayName: quickDefaultGatewayName,
+                        gatewayName: retryRef == nil ? quickDefaultGatewayName : snapshot.gatewayName,
                         lastActivityAt: nil
                     )
                     keepSnapshot = true
@@ -2940,6 +2953,7 @@ final class MenuBarCoordinator {
             resolvedID = targetID
         } else {
             let snapshot = await SettingsManager.shared.newChatPickerSnapshot()
+            guard sendGeneration == quickSendGeneration else { return }
             let ref: RemoteAgentRef = mintRef ?? snapshot.defaultRef
             // VALIDATE BEFORE MINTING, the rule `SharedInboxRouting.mintOnRef`
             // already applies to every headless lane and this one did not. A
@@ -2956,7 +2970,11 @@ final class MenuBarCoordinator {
             // kept; not refusing costs a thread that can never answer.
             guard snapshot.configuredRefs.contains(ref) else {
                 keepSnapshot = stashQuickHandoffFailure(
-                    message: destinationUnavailableMessage,
+                    message: mintRef == nil ? destinationUnavailableMessage : String(
+                        localized: "workdesk.draft.unavailableSavedGateway",
+                        defaultValue: "Saved gateway unavailable on this device",
+                        bundle: AppLocalization.bundle, locale: AppLocalization.locale
+                    ),
                     text: trimmed,
                     modality: modality,
                     carriesComposition: carriesComposition,
@@ -3054,6 +3072,18 @@ final class MenuBarCoordinator {
             trimmed,
             modality: modality,
             attachments: attachments,
+            expectedRef: snapshot.pinnedGateway,
+            onLocalAcceptance: { [weak self] accepted in
+                // The thread may disappear between the coordinator's lookup
+                // and the actual append. Keep the words on the original route
+                // only until a durable turn takes ownership of recovery.
+                guard !accepted, snapshot.pinnedGateway != nil, let self else { return }
+                keepSnapshot = self.stashQuickHandoffFailure(
+                    message: self.destinationReadFailedMessage,
+                    text: trimmed, modality: modality,
+                    carriesComposition: carriesComposition, sendGeneration: sendGeneration
+                )
+            },
             stampsQuickPointer: snapshot.stampsQuickPointer,
             speaksReply: speaksReply,
             // The quick/hotkey lane owns the popover: its reply is retained and
@@ -3241,7 +3271,11 @@ final class MenuBarCoordinator {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))  // xcstrings: hardening
     }
 
-    /// Explicitly-picked destination thread was deleted before the send landed.
+    private var destinationReadFailedMessage: String {
+        String(localized: "Couldn't load this conversation. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+    }
+
+    /// The chosen thread was deleted before the send landed.
     /// The snapshot is repointed to `.explicitNew` before this presents, so the
     /// "new chat" promise is literally what Retry does.
     private var destinationDeletedMessage: String {

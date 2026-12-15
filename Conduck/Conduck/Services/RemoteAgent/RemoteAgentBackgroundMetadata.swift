@@ -70,8 +70,8 @@ struct RemoteAgentBackgroundMetadata: Codable, Sendable {
 
     /// True when this turn originated from a HEADLESS quick capture
     /// (ConverseIntent, Watch headless trigger) and the delegate's reply
-    /// path should stamp the per-device quick-capture pointer
-    /// (`recordActiveConversation`). `nil`/`false` (in-app VM, share drain,
+    /// path may refresh the activity of the current thread.
+    /// `nil`/`false` (in-app VM, share drain,
     /// pinned Watch composer, old in-flight blobs) → never stamp. Explicit
     /// surfaces must not retarget the quick lane — the pointer is written by
     /// implicit captures only. ADDITIVE + TOLERANT — same `decodeIfPresent`

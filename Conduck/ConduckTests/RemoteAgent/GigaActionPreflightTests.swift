@@ -77,6 +77,42 @@ final class GigaActionPreflightTests: XCTestCase {
         await manager.recordActiveConversation(id)
     }
 
+    func testLateReplyCannotRetargetNextCaptureOrUndoDefaultChange() async throws {
+        let defaults = InMemoryDefaultsStore()
+        seedKeylessGateway(defaults, urlKey: openclawURLKey, authKey: openclawAuthKey)
+        seedKeylessGateway(defaults, urlKey: hermesURLKey, authKey: hermesAuthKey)
+        let manager = makeManager(defaults: defaults)
+        let store = ConversationStore(inMemory: true)
+        await manager.applyUserChosenDefault(.builtin(.openclaw))
+        let first = try await store.createConversation(backend: RemoteAgentBackend.openclaw.rawValue)
+        let second = try await store.createConversation(backend: RemoteAgentBackend.openclaw.rawValue)
+        await stampPointer(manager, first.id)
+        await stampPointer(manager, second.id)
+
+        await manager.refreshActiveConversationIfCurrent(first.id)
+        let next = try await SharedInboxRouting.resolveOrMint(settings: manager, store: store)
+        XCTAssertEqual(next.conversationID, second.id)
+
+        await manager.applyUserChosenDefault(.builtin(.hermes))
+        await manager.refreshActiveConversationIfCurrent(second.id)
+        let cleared = await manager.currentActiveConversationID()
+        XCTAssertNil(cleared)
+    }
+
+    func testReplyExtendsContinuationWindowOnlyForCurrentConversation() async {
+        let manager = makeManager()
+        let id = UUID()
+        let start = Date()
+        await manager.setSessionContinuationPolicy(.minutes15)
+        await manager.recordActiveConversation(id, now: start)
+        await manager.refreshActiveConversationIfCurrent(id, now: start.addingTimeInterval(10 * 60))
+        let continued = await manager.resolveActiveConversationID(now: start.addingTimeInterval(20 * 60))
+        XCTAssertEqual(continued, id)
+        await manager.refreshActiveConversationIfCurrent(UUID(), now: start.addingTimeInterval(21 * 60))
+        let expired = await manager.resolveActiveConversationID(now: start.addingTimeInterval(26 * 60))
+        XCTAssertNil(expired)
+    }
+
     // MARK: - 1. The pre-flight asks the router's question
 
     /// THE REGRESSION. Two gateways work, the user never picked a default

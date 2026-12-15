@@ -586,8 +586,7 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
 
         let outboxKey = Self.outboxKey(forLane: fileLane, conversationID: conversationID)
 
-        // `model` is threaded through for customs (built-ins pass nil → the
-        // `"model"` key is OMITTED from JSON, byte-identical to today's wire).
+        // The selected model travels with hosted and custom requests.
         let body = ConverseRequest(
             messages: RemoteAgentClient.assembleMessages(
                 priorTurns: priorTurns,
@@ -1332,7 +1331,7 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
                 // one missed reply-time refresh is benign (the TTL window just
                 // isn't extended by this reply).
                 if stampsActiveConversation {
-                    WatchSettingsReader.shared.recordActiveConversation(cid)
+                    WatchSettingsReader.shared.refreshActiveConversationIfCurrent(cid)
                 }
 
                 // Success haptic (best-effort; app may still be suspended).

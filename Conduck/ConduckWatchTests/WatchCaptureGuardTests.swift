@@ -100,11 +100,7 @@ final class WatchCaptureGuardTests: XCTestCase {
     /// expressible here).
     ///
     /// Every ref is staged KEYLESS (`authScheme: .none`), so it counts as
-    /// configured on its URL alone. `updateRemoteAgents(multi:)` writes the
-    /// per-ref URL / scheme maps but NOT the Keychain — tokens ride
-    /// `WatchSessionManager.applyEnvelopePayload` — so a `.bearer` sub-envelope
-    /// would stage a ref that never reads back as configured and every case
-    /// below would pass vacuously.
+    /// configured on its URL alone, independently of any stored token.
     private func stageGateways(
         _ configured: [(ref: String, name: String?)],
         default defaultRef: String,

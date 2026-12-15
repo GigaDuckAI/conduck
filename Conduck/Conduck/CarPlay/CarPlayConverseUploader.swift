@@ -1160,7 +1160,7 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
             // the `lastActivityAt` the append wrote) — the heard-marker stamps
             // `lastViewedAt` with exactly this, so a NEWER tail arriving while
             // the multi-second TTS plays stays strictly unread.
-            let replyStamp: Date
+            let replyStamp: Date?
             do {
                 if let userMessageID {
                     // ONE save: the reply, the exact user turn's flip to `sent`,
@@ -1219,12 +1219,12 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                 #if DEBUG
                 print("[CarPlay] Converse reply append failed — dropping")
                 #endif
-                self.endPersistenceWork()
-                return
+                // Still settle a live session. Without the callback the car
+                // stays in Thinking with its audio route held indefinitely.
+                replyStamp = nil
             }
-            // Route on scene state: foreground + voice root + matching active
-            // in-flight turn → speak; else persist+sync only (NO TTS — the
-            // unsolicited-audio guard). The recording service owns that check.
+            // Only a saved reply can be spoken. The recording service checks
+            // the turn token before acting on either outcome.
             await MainActor.run {
                 self.stateLock.lock()
                 let service = self.activeService

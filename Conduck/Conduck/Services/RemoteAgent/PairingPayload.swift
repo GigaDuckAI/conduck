@@ -302,7 +302,8 @@ struct PairingPayload: Equatable, Sendable {
         let token: String?
         switch authScheme {
         case .bearer:
-            guard let bearerToken = gateway["token"] as? String, !bearerToken.isEmpty else {
+            guard let bearerToken = (gateway["token"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines), !bearerToken.isEmpty else {
                 throw PairingParseError.malformed
             }
             token = bearerToken

@@ -3146,11 +3146,6 @@ final class SettingsViewModel {
         } else {
             trimmedToken = ""
         }
-        // NOTE: the bearer no-token guard for `.stored` runs BELOW, against the
-        // LIVE Keychain value — the masked tail is only cached UI state and is
-        // stale in both directions (gone token → false success, cold cache →
-        // false reject of a valid save).
-
         // Model applies to a custom ref OR a built-in whose descriptor shows the
         // model field (OpenRouter). Trim surrounding whitespace and omit an
         // empty value, but otherwise preserve the full opaque identifier.
@@ -3240,24 +3235,6 @@ final class SettingsViewModel {
             oauthHandleToConsume = handle
         }
 
-        // `.stored` on a bearer lane: verify a LIVE Keychain token actually
-        // exists before committing a config that claims to be usable. Same
-        // placement rule as the voice-key resolution above — after every
-        // synchronous buffer read, so the Keychain suspension can't race a
-        // reload into the buffers. The token slot itself stays untouched (an
-        // empty `trimmedToken` skips the write below), and nothing has
-        // persisted yet, so the fail is clean.
-        if trimmedToken.isEmpty, authScheme.requiresToken {
-            let live = (await resolveStagedToken(.stored, for: ref) ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !live.isEmpty else {
-                remoteAgentValidationStates[ref] = .invalid(
-                    message: String(localized: "Paste your \(backendName) bearer token.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-                )
-                return false
-            }
-        }
-
         // Build the prospective roster row without persisting. The storage
         // actor checks live capacity and commits credentials plus definition in
         // one turn; UI caches and open drafts never reserve a slot.
@@ -3274,7 +3251,8 @@ final class SettingsViewModel {
         await ProSubscriptionStore.shared.awaitInitialAccess()
         let commit = await SettingsManager.shared.commitRemoteAgentConfiguration(
             ref: ref, url: parsedURL, authScheme: authScheme,
-            token: trimmedToken.isEmpty ? nil : trimmedToken,
+            // Only the editor's explicit keep intent may reuse a Keychain slot.
+            token: stagedToken == .stored ? nil : trimmedToken,
             fingerprint: effectiveFingerprint, model: trimmedModel,
             customGateway: updatedCustomGateway
         )

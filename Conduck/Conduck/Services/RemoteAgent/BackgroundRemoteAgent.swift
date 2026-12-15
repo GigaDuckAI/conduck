@@ -481,9 +481,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         // an uncorrelated row could never be closed, retried against, or counted
         // as a retry of anything.
         userMessageID: UUID? = nil,
-        // True ONLY for headless quick captures (ConverseIntent, Watch
-        // headless trigger): the delegate's success path then stamps the
-        // per-device quick-capture pointer (`recordActiveConversation`).
+        // Headless replies may refresh the per-device quick-capture
+        // pointer only while it still names their conversation.
         // Explicit surfaces (in-app VM, share drain, CarPlay) keep the
         // default `false` — they must never retarget the quick lane.
         // Threaded via the recovery metadata so a cross-launch resume keeps
@@ -1922,7 +1921,7 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
         // an awaiting foreground caller here, before optional output probes.
         didPersist?()
         if stampsActiveConversation {
-            await SettingsManager.shared.recordActiveConversation(conversationID)
+            await SettingsManager.shared.refreshActiveConversationIfCurrent(conversationID)
         }
 
         // Resolve the true ref once for both exact-lane output recovery and the

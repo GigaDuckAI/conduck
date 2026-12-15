@@ -273,20 +273,6 @@ actor WatchIdentityResolver {
         readKeychainString(account: Constants.remoteAgentTokenKeychainAccount, secrets: secrets)
     }
 
-    /// Persist the Personal AI gateway bearer token to Watch Keychain.
-    /// Called by the WCSession envelope dispatch when iPhone broadcasts
-    /// the configured gateway (`WatchSessionManager.session(_:didReceiveUserInfo:)`).
-    func setRemoteAgentToken(_ token: String) {
-        Self.writeKeychainString(token, account: Constants.remoteAgentTokenKeychainAccount, secrets: secrets)
-    }
-
-    /// Remove the Personal AI gateway bearer token from Watch Keychain.
-    /// Called when iPhone broadcasts an envelope with `token == nil`
-    /// (user cleared the gateway in Settings).
-    func clearRemoteAgentToken() {
-        Self.deleteKeychainItem(account: Constants.remoteAgentTokenKeychainAccount, secrets: secrets)
-    }
-
     // MARK: - Remote Agent — Per-REF bearer token (custom-gateways, ref-string keyed)
     //
     // Custom-gateways. The Watch substrate routes on a ref STRING
@@ -317,17 +303,27 @@ actor WatchIdentityResolver {
         return readKeychainString(account: account, secrets: secrets)
     }
 
-    /// Persist a SPECIFIC ref's gateway bearer token to Watch Keychain.
-    /// Called by the WCSession multi-envelope dispatch for each configured ref.
-    func setRemoteAgentToken(_ token: String, for ref: String) {
-        guard let account = Self.tokenAccount(forRef: ref) else { return }
-        Self.writeKeychainString(token, account: account, secrets: secrets)
-    }
-
-    /// Remove a SPECIFIC ref's gateway bearer token from Watch Keychain.
-    func clearRemoteAgentToken(for ref: String) {
-        guard let account = Self.tokenAccount(forRef: ref) else { return }
-        Self.deleteKeychainItem(account: account, secrets: secrets)
+    /// Synchronous like the matching read. A gateway settings commit cannot
+    /// suspend between changing its Keychain slot and publishing its URL.
+    /// A nil ref addresses the legacy single-gateway slot.
+    @discardableResult
+    nonisolated static func storeRemoteAgentToken(
+        _ token: String?,
+        for ref: String? = nil,
+        secrets: any SecretStore
+    ) -> Bool {
+        let account: String
+        if let ref {
+            guard let parsed = tokenAccount(forRef: ref) else { return false }
+            account = parsed
+        } else {
+            account = Constants.remoteAgentTokenKeychainAccount
+        }
+        guard let token else {
+            return deleteKeychainItem(account: account, secrets: secrets)
+        }
+        if readKeychainString(account: account, secrets: secrets) == token { return true }
+        return writeKeychainString(token, account: account, secrets: secrets)
     }
 
     // MARK: - Keychain Operations (generic, account-keyed)
@@ -374,12 +370,13 @@ actor WatchIdentityResolver {
         return APIKeyReadResult.classify(status: status, data: result as? Data)
     }
 
+    @discardableResult
     nonisolated private static func writeKeychainString(
         _ value: String,
         account: String,
         secrets: any SecretStore = SettingsDependencies.processDefault.secrets
-    ) {
-        guard let data = value.data(using: .utf8) else { return }
+    ) -> Bool {
+        guard let data = value.data(using: .utf8) else { return false }
 
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -397,20 +394,22 @@ actor WatchIdentityResolver {
             var addQuery = query
             addQuery[kSecValueData as String] = data
             addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            _ = secrets.add(addQuery)
+            return secrets.add(addQuery) == errSecSuccess
         }
+        return updateStatus == errSecSuccess
     }
 
     nonisolated private static func deleteKeychainItem(
         account: String,
         secrets: any SecretStore = SettingsDependencies.processDefault.secrets
-    ) {
+    ) -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Constants.keychainServiceName,
             kSecAttrAccount as String: account
         ]
-        _ = secrets.delete(query)
+        let status = secrets.delete(query)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 }
 

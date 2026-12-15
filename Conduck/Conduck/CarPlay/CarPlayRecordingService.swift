@@ -499,6 +499,16 @@ final class CarPlayRecordingService {
         refreshPermission()
     }
 
+    #if CONDUCK_TESTING
+    /// Exercise the live reply transition without activating the microphone.
+    init(awaitingReplyForTesting token: UInt64) {
+        state = .processing
+        currentTurnToken = token
+        sessionActive = true
+        Self.anySessionActive = true
+    }
+    #endif
+
     /// Explicit teardown from the scene delegate's `didDisconnect` (and, since
     /// abrupt drops can skip that callback, defensively from the next
     /// `didConnect` and from `sceneDidDisconnect`). Idempotent. Observer
@@ -2589,14 +2599,10 @@ final class CarPlayRecordingService {
 
     // MARK: - Converse-reply routing (called by CarPlayConverseUploader)
 
-    /// The converse delegate landed a reply. SPEAK it only when this is the
-    /// current live turn AND the scene is foreground on the voice template
-    /// (the unsolicited-audio guard); otherwise the reply is already persisted
-    /// + synced by the delegate — end the session silently. The agent turn is
-    /// appended by the delegate (single owner); this method NEVER appends.
-    func handleBackgroundReply(_ reply: String, conversationID: UUID, turnToken: UInt64?, replyStamp: Date) {
-        // Stale-reply guard: a reply for an old turn (or after the session
-        // ended) does not speak. The store already has it.
+    /// The delegate supplies a timestamp only when it saved the reply.
+    /// A failed save ends the matching session silently. The gateway already
+    /// answered, so inviting a network retry could repeat an action.
+    func handleBackgroundReply(_ reply: String, conversationID: UUID, turnToken: UInt64?, replyStamp: Date?) {
         guard sessionActive,
               let turnToken,
               turnToken == currentTurnToken,
@@ -2607,9 +2613,7 @@ final class CarPlayRecordingService {
             return
         }
 
-        guard isSceneActive else {
-            // Backgrounded: reply synced, NOT spoken. End silently. The reply
-            // stays UNREAD (no heard-marker without audible delivery).
+        guard isSceneActive, let replyStamp else {
             endSession(speak: nil)
             return
         }

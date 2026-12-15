@@ -248,7 +248,8 @@ enum PairingPayloadExport {
     // MARK: - Build from stored config
 
     /// Assemble a `Payload` from a configured ref's effective stored config
-    /// (`SettingsManager` + Keychain). Async — every read is an actor hop.
+    /// (`SettingsManager` + Keychain). Read in one actor turn so a concurrent
+    /// edit cannot pair an earlier address with its replacement's credential.
     ///
     /// Throws `.notExportable` for a hosted-model backend (OpenRouter),
     /// `.notConfigured` when the URL/roster is missing, `.tokenUnavailable` when
@@ -258,7 +259,10 @@ enum PairingPayloadExport {
     /// nothing is logged. The caller (`SettingsViewModel+PairingExport`) owns the
     /// value's short lifetime.
     static func makePayload(for ref: RemoteAgentRef) async throws -> Payload {
-        let manager = SettingsManager.shared
+        try await makePayload(for: ref, manager: SettingsManager.shared)
+    }
+
+    private static func makePayload(for ref: RemoteAgentRef, manager: isolated SettingsManager) throws -> Payload {
 
         // kind (+ custom name / roster-stored model). OpenRouter and any other
         // non-pairable built-in are refused here — the parser rejects them on
@@ -276,7 +280,7 @@ enum PairingPayloadExport {
             // carries a model, is already rejected above.)
             model = nil
         case .custom(let id):
-            guard let gateway = await manager.customGateway(id: id) else {
+            guard let gateway = manager.customGateway(id: id) else {
                 throw ExportError.notConfigured
             }
             kind = .custom(name: gateway.name)
@@ -290,16 +294,17 @@ enum PairingPayloadExport {
         // mint a code carrying a `user:password@` URL, whatever the fence does
         // — a setup code is the one artifact that carries a URL off the device
         // and onto another one (and onto a screen, as a QR).
-        guard let url = await manager.getRemoteAgentURL(for: ref),
+        guard let url = manager.getRemoteAgentURL(for: ref),
               EndpointURLPolicy.isAdmissible(url) else {
             throw ExportError.notConfigured
         }
 
-        let authScheme = await manager.getRemoteAgentAuthScheme(for: ref)
+        let authScheme = manager.getRemoteAgentAuthScheme(for: ref)
         let token: String?
         switch authScheme {
         case .bearer:
-            guard let stored = await manager.getRemoteAgentToken(for: ref), !stored.isEmpty else {
+            guard let stored = manager.getRemoteAgentToken(for: ref)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !stored.isEmpty else {
                 throw ExportError.tokenUnavailable
             }
             token = stored
@@ -318,7 +323,7 @@ enum PairingPayloadExport {
         // device's private narrowing onto another as if it were a fact about
         // the server — and would break that device on ordinary renewal.
         let transport: String
-        if let hint = await manager.getRemoteAgentTransportHint(for: ref), !hint.isEmpty {
+        if let hint = manager.getRemoteAgentTransportHint(for: ref), !hint.isEmpty {
             transport = hint
         } else {
             transport = PairingPayload.Transport.publicCert.rawValue
@@ -366,10 +371,10 @@ enum PairingPayloadExport {
         // scanning device may be on a different network and evaluates the chain in
         // its own trust store, so it earns Ready with its own staged test.
         var fileServer: FileServer?
-        if let lane = await manager.fileTransferSnapshot(for: ref),
+        if let lane = manager.fileTransferSnapshot(for: ref),
            EndpointURLPolicy.isAdmissible(lane.baseURL),
            !lane.credential.isEmpty {
-            let measured = await manager.getFileServerTestedLocally(for: ref)
+            let measured = manager.getFileServerTestedLocally(for: ref)
             fileServer = FileServer(
                 url: lane.baseURL.absoluteString,
                 credential: lane.credential,

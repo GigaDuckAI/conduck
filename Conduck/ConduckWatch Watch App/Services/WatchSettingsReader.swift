@@ -3,17 +3,15 @@
 import Foundation
 
 /// Lightweight settings reader for watchOS.
-/// Reads directly from iCloud KVS (App Groups UserDefaults don't sync between devices).
-/// Falls back to WCSession receivedApplicationContext for additional settings.
-///
-/// Scope: STT preset + preferred-language only. Personalization
-/// fields (fullName, addresses, custom vocabulary) are stripped —
-/// Conduck has no Smart-Context / vocabulary surface.
+/// Speech preferences use iCloud KVS and the paired phone. Gateway addresses
+/// come only from the phone's settings envelopes, persisted locally alongside
+/// their auth schemes and pins. KVS syncs independently of Watch credentials.
 @Observable
 final class WatchSettingsReader {
     static let shared = WatchSettingsReader()
 
     private let kvs: any UbiquitousStore
+    private let secrets: any SecretStore
 
     /// Watch-local App Group UserDefaults — durable across cold launch. Holds
     /// the cert fingerprint (which iOS keeps per-device, NOT in KVS), so
@@ -30,6 +28,7 @@ final class WatchSettingsReader {
          proAccess: @escaping @Sendable () -> ProAccessSnapshot = { ProAccess.current }) {
         self.proAccess = proAccess
         self.kvs = dependencies.ubiquitous
+        self.secrets = dependencies.secrets
         self.appGroupDefaults = dependencies.defaults
         self.changes = dependencies.changes
 
@@ -117,21 +116,17 @@ final class WatchSettingsReader {
     // In-memory cache hydrated by `updateRemoteAgent(...)` when iPhone
     // broadcasts a `RemoteAgentBroadcastEnvelope`. Persistent storage
     // for the bearer token lives in Watch Keychain (via
-    // `WatchIdentityResolver.setRemoteAgentToken(_:)`) so cold-launch
+    // `WatchIdentityResolver.storeRemoteAgentToken(_:for:secrets:)`) so cold-launch
     // ControlWidget paths survive without an iPhone round-trip.
 
     /// Active Personal AI gateway backend ref (single-envelope mirror), as a
     /// `rawString` ("openclaw" / "hermes" / "custom_<uuid>"). Hydrated at init
-    /// from iCloud KVS (durable across cold launch — iOS dual-writes it),
-    /// then refreshed by the live envelope. Non-nil on a cold ControlWidget
-    /// launch when the gateway is configured. The legacy
+    /// from the Watch App Group, then refreshed by the live envelope. The legacy
     /// `remoteAgentBackend` computed accessor (per-ref section below) derives a
     /// `RemoteAgentBackend?` from this for built-in-only readers.
     private(set) var remoteAgentBackendRef: String?
 
-    /// Active Personal AI gateway base URL. Hydrated at init from iCloud KVS
-    /// (durable across cold launch — iOS dual-writes it), then refreshed
-    /// by the live envelope.
+    /// Legacy single-envelope mirror of the gateway base URL.
     private(set) var remoteAgentURL: URL?
 
     /// Optional pinned SHA-256 fingerprint (lowercase hex) for the gateway's
@@ -165,9 +160,8 @@ final class WatchSettingsReader {
     // ("openclaw" / "hermes" / "custom_<uuid>"); the per-ref bearer token lives
     // in Watch Keychain (`WatchIdentityResolver.getRemoteAgentToken(for: String)`).
     //
-    // Cold-launch durability: per-ref URL is mirrored to iCloud KVS + Watch App
-    // Group (iOS dual-writes URL); per-ref cert is Watch App Group only
-    // (iOS keeps cert per-device, not KVS); the custom ROSTER (name/model/badge)
+    // Cold-launch durability: the Watch App Group holds the per-ref URL, cert
+    // and hosted model. The custom ROSTER (name/model/badge)
     // is persisted as `[CustomGateway]` JSON under `customGatewaysRegistryKey`
     // in the Watch App Group — this IS the known-customs index used to clear
     // dropped per-ref slots. `remoteAgentDefaultBackendRef` mirrors the iPhone
@@ -181,8 +175,7 @@ final class WatchSettingsReader {
     /// Absent key = default ATS chain validation for that ref.
     private(set) var remoteAgentCertFingerprints: [String: String] = [:]
 
-    /// Per-ref cached optional model name (customs only; built-ins absent → nil,
-    /// gateway default). Threaded into the Watch converse body when present.
+    /// The selected model for OpenRouter or a custom gateway, sent with the turn.
     private(set) var remoteAgentModels: [String: String] = [:]
 
     /// Per-ref cached auth scheme (`.bearer` / `.none`). Absent key resolves to
@@ -425,14 +418,8 @@ final class WatchSettingsReader {
     private static let lastRemoteAgentEnvelopeTimestampKey = "watch.lastRemoteAgentEnvelopeTimestamp"
 
     /// Watch App Group flag: an accepted TEARDOWN envelope (`clearAll`) has
-    /// purged this Watch's gateway state. Device-local, and durable because the
-    /// thing it defends against outlives the process — `hydrateRemoteAgentFromDurableStores`
-    /// rebuilds per-ref URLs from iCloud KVS on a cold launch, and KVS on
-    /// watchOS is a laggy eventually-consistent mirror (`ubiquityIdentityToken`
-    /// is always nil there). Without this flag a relaunch shortly after a
-    /// teardown would re-read the iPhone's not-yet-propagated KVS deletion and
-    /// resurrect the URL of a gateway the user forgot. Cleared the moment a
-    /// normal envelope carrying real backends is accepted.
+    /// purged this Watch's gateway state. Suppresses cold hydration, including
+    /// legacy default migration, until the phone sends a real gateway again.
     private static let remoteAgentTornDownKey = "watch.remoteAgentTornDown"
 
     /// **Watch App Group only** (NO KVS) key for a SPECIFIC ref's couriered
@@ -538,36 +525,59 @@ final class WatchSettingsReader {
         return true
     }
 
-    /// Atomic update for { remoteAgentBackend, remoteAgentURL,
-    /// remoteAgentCertFingerprint, remoteAgentActiveSession,
-    /// lastRemoteAgentEnvelopeTimestamp } triggered by an incoming
-    /// `RemoteAgentBroadcastEnvelope`. Rejects out-of-order envelopes via
-    /// the monotonic-timestamp guard (returns `false` if the supplied
-    /// timestamp is not strictly greater than the highest seen so far).
-    /// On accept, all five fields update together so no caller observes
-    /// a torn state (URL-B + fingerprint-A).
-    ///
-    /// **Token persistence is NOT this method's job** — Keychain write
-    /// lives in `WatchSessionManager.didReceiveUserInfo` via
-    /// `WatchIdentityResolver.setRemoteAgentToken(_:)`. Splitting these
-    /// keeps the in-memory cache synchronous and the Keychain side-
-    /// effect async, mirroring the STT split.
-    ///
-    /// Returns `true` if the envelope was applied; `false` if it was
-    /// rejected as stale.
+    /// Keep a missing bearer token in Keychain, but never let a newly named
+    /// endpoint inherit it. Only a previous bearer route to the exact same URL
+    /// vouches for reuse. Removing the URL also disables the route after restart.
+    /// No suspension is allowed between the timestamp check and the final
+    /// settings write: an older pull must never overwrite a newer push's token.
+    private func installGatewayCredential(
+        ref: String, url: URL, scheme: RemoteAgentAuthScheme, token: String?
+    ) -> URL? {
+        guard let parsed = RemoteAgentRef(rawString: ref), parsed.rawString == ref else { return nil }
+        if scheme == .none {
+            WatchIdentityResolver.storeRemoteAgentToken(nil, for: ref, secrets: secrets)
+            return url
+        }
+        let sameDestination = remoteAgentURLs[ref]?.absoluteString == url.absoluteString
+            && remoteAgentAuthSchemes[ref] == .bearer
+        guard let token, !token.isEmpty else { return sameDestination ? url : nil }
+        if !sameDestination {
+            // Retire the old destination before replacing its credential.
+            appGroupDefaults.removeObject(forKey: Constants.remoteAgentURLKey(for: parsed))
+        }
+        guard WatchIdentityResolver.storeRemoteAgentToken(token, for: ref, secrets: secrets) else {
+            WatchLog.error(.session, "gateway.credential.writeFailed")
+            return nil
+        }
+        return url
+    }
+
+    /// Legacy single-gateway sender. Reject stale envelopes before changing
+    /// either the legacy Keychain slot or the per-ref route used by dispatch.
     @discardableResult
     func updateRemoteAgent(
         backend: RemoteAgentBackend,
         url: URL,
         fingerprint: String?,
         authScheme: RemoteAgentAuthScheme = .bearer,
+        model: String? = nil,
+        token: String? = nil,
         sessionID: String?,
         timestamp: TimeInterval
     ) -> Bool {
         guard timestamp > lastRemoteAgentEnvelopeTimestamp else { return false }
         let ref = RemoteAgentRef.builtin(backend).rawString
+        let route = installGatewayCredential(ref: ref, url: url, scheme: authScheme, token: token)
+        if ref == defaultBackendRef, remoteAgentURLs[ref] != route {
+            clearActiveConversation()
+        }
+        if authScheme == .none {
+            WatchIdentityResolver.storeRemoteAgentToken(nil, secrets: secrets)
+        } else if route != nil, let token, !token.isEmpty {
+            WatchIdentityResolver.storeRemoteAgentToken(token, secrets: secrets)
+        }
         self.remoteAgentBackendRef = ref
-        self.remoteAgentURL = url
+        self.remoteAgentURL = route
         self.remoteAgentCertFingerprint = fingerprint
         self.remoteAgentActiveSession = sessionID
         self.lastRemoteAgentEnvelopeTimestamp = timestamp
@@ -577,12 +587,10 @@ final class WatchSettingsReader {
 
         // Cold-launch durability: persist url + backend + fingerprint to the
         // Watch App Group UserDefaults so a fresh ControlWidget process resolves
-        // the gateway with no live envelope. URL + backend ALSO arrive via
-        // iCloud KVS (iOS dual-write), but persisting them here too means the
-        // Watch is correct even before KVS syncs to it. Fingerprint has no other
-        // durable Watch source (iOS keeps it per-device, not in KVS).
+        // the gateway with no live envelope.
         appGroupDefaults.set(backend.rawValue, forKey: Constants.remoteAgentBackendKey)
-        appGroupDefaults.set(url.absoluteString, forKey: Constants.remoteAgentURLKey)
+        appGroupDefaults.set(route?.absoluteString, forKey: Constants.remoteAgentURLKey)
+        appGroupDefaults.removeObject(forKey: Self.remoteAgentTornDownKey)
         if let fingerprint, !fingerprint.isEmpty {
             appGroupDefaults.set(fingerprint, forKey: Constants.remoteAgentCertFingerprintKey)
         } else {
@@ -593,10 +601,11 @@ final class WatchSettingsReader {
         // backend so multi-aware routing (`remoteAgentConfig(for:)`) resolves it
         // even on a legacy-iPhone (single-envelope) install. The single envelope
         // is built-in-only (an un-upgraded iPhone has no customs), so this only
-        // ever seeds a built-in ref. The token is seeded into the per-ref
-        // Keychain slot by the caller (`WatchSessionManager`).
-        remoteAgentURLs[ref] = url
-        appGroupDefaults.set(url.absoluteString, forKey: Constants.remoteAgentURLKey(for: backend))
+        // ever seeds a built-in ref.
+        remoteAgentURLs[ref] = route
+        appGroupDefaults.set(route?.absoluteString, forKey: Constants.remoteAgentURLKey(for: backend))
+        remoteAgentModels[ref] = model
+        appGroupDefaults.set(model, forKey: Constants.remoteAgentModelKey(for: .builtin(backend)))
         if let fingerprint, !fingerprint.isEmpty {
             remoteAgentCertFingerprints[ref] = fingerprint
             appGroupDefaults.set(fingerprint, forKey: Constants.remoteAgentCertFingerprintKey(for: backend))
@@ -655,14 +664,8 @@ final class WatchSettingsReader {
     /// monotonic high-water mark (returns `false` if `timestamp` is not strictly
     /// greater than the highest seen so far across single + multi envelopes).
     ///
-    /// **Token persistence is NOT this method's job** — per-backend Keychain
-    /// writes live in `WatchSessionManager.didReceiveUserInfo` via
-    /// `WatchIdentityResolver.setRemoteAgentToken(_:for:)`, mirroring the
-    /// single-envelope split. Also refreshes the single-envelope mirror fields
-    /// (`remoteAgentBackend` / `remoteAgentURL` / `remoteAgentCertFingerprint`)
-    /// to the DEFAULT backend so any legacy single-config reader stays coherent.
-    ///
-    /// Returns `true` if applied; `false` if rejected as stale.
+    /// A failed credential write disables only its own route. The remaining
+    /// gateways and the new high-water mark are still applied.
     @discardableResult
     func updateRemoteAgents(multi envelope: RemoteAgentMultiBroadcastEnvelope) -> Bool {
         guard envelope.timestamp > lastRemoteAgentEnvelopeTimestamp else { return false }
@@ -683,6 +686,16 @@ final class WatchSettingsReader {
         // because the decoder drops malformed sub-dicts and an unparseable
         // future schema would otherwise read as "destroy everything".
         let isTeardown = envelope.clearAll == true
+        if isTeardown {
+            // Only explicit teardown authorizes erasing omitted built-in
+            // credentials. A nameless custom can exist outside the roster.
+            let refs = Set(RemoteAgentBackend.allCases.map(\.rawValue))
+                .union(remoteAgentURLs.keys).union(customGateways.map(\.ref.rawString))
+            for ref in refs {
+                WatchIdentityResolver.storeRemoteAgentToken(nil, for: ref, secrets: secrets)
+            }
+            WatchIdentityResolver.storeRemoteAgentToken(nil, secrets: secrets)
+        }
 
         // Rebuild the per-ref caches from this envelope (authoritative snapshot of
         // "all configured refs"). A ref dropped from the configured set on iPhone
@@ -700,7 +713,9 @@ final class WatchSettingsReader {
         var newCustoms: [CustomGateway] = []
         for sub in envelope.backends {
             let ref = sub.backendRef
-            newURLs[ref] = sub.url
+            newURLs[ref] = installGatewayCredential(
+                ref: ref, url: sub.url, scheme: sub.authScheme, token: sub.token
+            )
             // Per-ref file-transfer readiness (the iPhone's ready-gate value).
             // Only the refs in THIS envelope populate the map, so a ref dropped
             // (or gone not-ready) on the iPhone is absent below → false; the
@@ -770,7 +785,9 @@ final class WatchSettingsReader {
             // is the OLD one — leaving the slot behind would strand a verdict
             // pointing at a gateway that no longer exists.
             appGroupDefaults.removeObject(forKey: Self.fileServerReturnCapableKey(for: oldGateway.ref))
-            Task { await WatchIdentityResolver.shared.clearRemoteAgentToken(for: ref) }
+            if !isTeardown {
+                WatchIdentityResolver.storeRemoteAgentToken(nil, for: ref, secrets: secrets)
+            }
             // Freeze this gateway's badge before its roster entry goes. This
             // loop IS the wrist's view of "the user forgot a custom on the
             // iPhone", so it is also where the wrist derives the tombstone —
@@ -788,6 +805,7 @@ final class WatchSettingsReader {
         // `envelope.backends` has its stale App-Group slots cleared too.
         for backend in RemoteAgentBackend.allCases {
             let ref = RemoteAgentRef.builtin(backend).rawString
+            appGroupDefaults.set(newModels[ref], forKey: Constants.remoteAgentModelKey(for: .builtin(backend)))
             if let url = newURLs[ref] {
                 appGroupDefaults.set(url.absoluteString, forKey: Constants.remoteAgentURLKey(for: backend))
             } else {
@@ -838,9 +856,7 @@ final class WatchSettingsReader {
         // dropped ones were cleared in the reconciliation loop above.
         for gateway in newCustoms {
             let ref = gateway.ref.rawString
-            if let url = newURLs[ref] {
-                appGroupDefaults.set(url.absoluteString, forKey: Constants.remoteAgentURLKey(for: gateway.ref))
-            }
+            appGroupDefaults.set(newURLs[ref]?.absoluteString, forKey: Constants.remoteAgentURLKey(for: gateway.ref))
             if let fp = newCerts[ref] {
                 appGroupDefaults.set(fp, forKey: Constants.remoteAgentCertFingerprintKey(for: gateway.ref))
             } else {
@@ -872,6 +888,7 @@ final class WatchSettingsReader {
         // the next reconciliation + the cold-launch source for badge/label.
         persistCustomGatewaysToAppGroup(newCustoms)
 
+        let previousDefaultURL = remoteAgentURLs[defaultBackendRef]
         remoteAgentURLs = newURLs
         remoteAgentCertFingerprints = newCerts
         remoteAgentModels = newModels
@@ -911,13 +928,11 @@ final class WatchSettingsReader {
         let chosen = envelope.defaultBackendChosen ?? true
         remoteAgentDefaultBackendChosen = chosen
         appGroupDefaults.set(chosen, forKey: Constants.remoteAgentDefaultBackendChosenKey)
-        // A teardown clears the pointer UNCONDITIONALLY. The comparison above is
-        // the wrong test here: a teardown carries the iPhone's fallback default,
-        // which is usually the SAME ref the wrist already stored, so the pointer
-        // would survive — and a later reconfigure of that reused built-in ref
-        // could revive the old thread and ship its history to a different
-        // server.
-        if isTeardown || oldDefaultRef != envelope.defaultBackendRef {
+        // A reused ref can now name a different server. Losing or regaining
+        // the default URL also breaks continuity, even if the ref never changed.
+        // A teardown clears unconditionally, including after a prior omission.
+        if isTeardown || oldDefaultRef != envelope.defaultBackendRef
+            || previousDefaultURL != newURLs[envelope.defaultBackendRef] {
             clearActiveConversation()
         }
 
@@ -942,8 +957,12 @@ final class WatchSettingsReader {
         // (points at the default ref's config).
         if let dSub = defaultSub ?? envelope.backends.first {
             remoteAgentBackendRef = dSub.backendRef
-            remoteAgentURL = dSub.url
+            remoteAgentURL = newURLs[dSub.backendRef]
             remoteAgentCertFingerprint = dSub.certFingerprintHex
+            // Replace any older single-envelope mirror on disk too.
+            appGroupDefaults.set(dSub.backendRef, forKey: Constants.remoteAgentBackendKey)
+            appGroupDefaults.set(remoteAgentURL?.absoluteString, forKey: Constants.remoteAgentURLKey)
+            appGroupDefaults.set(dSub.certFingerprintHex, forKey: Constants.remoteAgentCertFingerprintKey)
         } else if isTeardown {
             // Nothing to point at. Nil the in-memory mirror AND remove its
             // App-Group slots — `hydrateRemoteAgentFromDurableStores` rebuilds
@@ -958,10 +977,7 @@ final class WatchSettingsReader {
             appGroupDefaults.removeObject(forKey: Constants.remoteAgentCertFingerprintKey)
         }
 
-        // Latch / release the durable teardown marker. Armed by a teardown so a
-        // cold launch does not re-hydrate per-ref URLs from a KVS mirror that
-        // has not yet seen the iPhone's deletions; released as soon as a normal
-        // envelope carrying real backends is accepted.
+        // Keep cold hydration disabled after a teardown until a real gateway arrives.
         if isTeardown {
             appGroupDefaults.set(true, forKey: Self.remoteAgentTornDownKey)
         } else if !envelope.backends.isEmpty {
@@ -1044,7 +1060,7 @@ final class WatchSettingsReader {
     // zone ids, the legacy octal grammar) and a second copy of THAT cannot stay
     // in agreement by care. The two MUST agree: a gateway URL reaches this Watch
     // by THREE routes (a multi-gateway WCSession envelope, a legacy single
-    // envelope, and cold App-Group/KVS hydration) and the phone applies the same
+    // envelope, and cold App-Group hydration) and the phone applies the same
     // rule to the same value — a disagreement is one user being told two
     // different things about one server.
     //
@@ -1059,11 +1075,18 @@ final class WatchSettingsReader {
     /// nil to the existing "not configured" error path (Decision B — no silent
     /// reroute to default). Token is read from the per-ref Watch Keychain slot;
     /// cert from the per-ref cache (nil = ATS default trust); model from the
-    /// per-ref model cache (nil for built-ins → gateway default; omitted from the
-    /// converse body).
+    /// per-ref model cache.
     func remoteAgentConfig(for ref: String) -> (url: URL, token: String, authScheme: RemoteAgentAuthScheme, cert: String?, model: String?)? {
         guard isRemoteAgentActive(ref) else { return nil }
         guard let url = remoteAgentURLs[ref], EndpointURLPolicy.isAdmissible(url) else { return nil }
+        let scheme = remoteAgentAuthSchemes[ref] ?? .bearer
+        // Older Watch builds did not persist the selected hosted model. Wait
+        // for the phone's next envelope instead of sending a model-less turn.
+        if ref == RemoteAgentBackend.openrouter.rawValue {
+            guard url.absoluteString == Constants.openRouterBaseURLString, scheme == .bearer,
+                  let model = remoteAgentModels[ref],
+                  !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        }
         let cert = remoteAgentCertFingerprints[ref]
         // A saved fingerprint over plain `http` is a configuration this build
         // cannot create (both the editor and the pairing parser refuse it), but a
@@ -1074,8 +1097,7 @@ final class WatchSettingsReader {
         // — the wrist and the phone must not tell one user two stories about one
         // server.
         if cert != nil, EndpointURLPolicy.pinCannotApply(to: url) { return nil }
-        let scheme = remoteAgentAuthSchemes[ref] ?? .bearer
-        let storedToken = WatchIdentityResolver.getRemoteAgentToken(for: ref)
+        let storedToken = WatchIdentityResolver.getRemoteAgentToken(for: ref, secrets: secrets)
         // `.bearer` requires a non-empty token (fail closed — keyless is NEVER
         // inferred from a missing token); `.none` (keyless) routes on URL alone.
         if scheme.requiresToken, (storedToken?.isEmpty ?? true) {
@@ -1245,6 +1267,14 @@ final class WatchSettingsReader {
         // 1 MB quota.
         kvs.removeObject(forKey: Constants.remoteAgentActiveConversationIDKey)
         kvs.removeObject(forKey: Constants.remoteAgentActiveConversationActivityKey)
+    }
+
+    /// A reply can extend its own thread's window, but must never choose the
+    /// next target after a new capture, gateway change or explicit clear.
+    func refreshActiveConversationIfCurrent(_ conversationID: UUID, now: Date = Date()) {
+        guard let raw = appGroupDefaults.string(forKey: Constants.remoteAgentActiveConversationIDKey),
+              UUID(uuidString: raw) == conversationID else { return }
+        appGroupDefaults.set(now.timeIntervalSinceReferenceDate, forKey: Constants.remoteAgentActiveConversationActivityKey)
     }
 
     /// Clear this Watch's OWN active-conversation pointer (both App-Group keys).
@@ -1434,20 +1464,14 @@ final class WatchSettingsReader {
         // before any live envelope arrives. Only hydrate fields the live envelope
         // hasn't already set (`lastRemoteAgentEnvelopeTimestamp == 0` = no
         // envelope this process), so a KVS-change reload never clobbers a fresher
-        // envelope. Backend + URL: iCloud KVS (iOS dual-write) with the
-        // Watch-local App Group copy as a same-device fallback before KVS syncs.
-        // Fingerprint: Watch App Group only (iOS keeps it per-device).
+        // envelope.
         //
         // ORDER: this config hydrate runs BEFORE the persisted-high-water
         // rehydrate below, because both share the `== 0` guard — bumping the
         // high-water first would make this branch see a non-zero value and skip
         // cold-launch config resolution.
         //
-        // SUPPRESSED after an accepted teardown: the per-ref rebuild reads
-        // iCloud KVS first, and KVS on watchOS lags badly, so a relaunch soon
-        // after the user forgot their last gateway would re-read URLs the
-        // iPhone has already deleted and hand a forgotten gateway back its
-        // address. The marker is released by the next real envelope.
+        // Suppressed after an accepted teardown until the next real envelope.
         if lastRemoteAgentEnvelopeTimestamp == 0,
            !appGroupDefaults.bool(forKey: Self.remoteAgentTornDownKey) {
             hydrateRemoteAgentFromDurableStores()
@@ -1488,16 +1512,14 @@ final class WatchSettingsReader {
         }
     }
 
-    /// Cold-launch hydration of the remote-agent config from durable stores
-    /// (iCloud KVS for url/backend, Watch App Group for fingerprint). Idempotent;
-    /// only fills fields that are still unset so it can't stomp envelope updates.
+    /// Only the paired phone's snapshot can associate an address with a Watch
+    /// credential. A stale KVS address can override a changed gateway, or revive
+    /// a removed one whose token was deliberately retained. Even on first launch,
+    /// wait for the envelope if no local address exists.
     private func hydrateRemoteAgentFromDurableStores() {
         if remoteAgentBackendRef == nil {
-            // Single-envelope mirror is built-in-only on a legacy install; the
-            // multi-aware mirror below can be a custom ref. The legacy
-            // `remoteAgentBackendKey` slot only ever held a built-in raw value.
-            let rawBackend = kvs.string(forKey: Constants.remoteAgentBackendKey)
-                ?? appGroupDefaults.string(forKey: Constants.remoteAgentBackendKey)
+            // A legacy install only ever stored a built-in raw value here.
+            let rawBackend = appGroupDefaults.string(forKey: Constants.remoteAgentBackendKey)
             if let rawBackend, RemoteAgentRef(rawString: rawBackend) != nil {
                 remoteAgentBackendRef = rawBackend
             }
@@ -1510,8 +1532,7 @@ final class WatchSettingsReader {
             customGateways = list
         }
         if remoteAgentURL == nil {
-            let rawURL = kvs.string(forKey: Constants.remoteAgentURLKey)
-                ?? appGroupDefaults.string(forKey: Constants.remoteAgentURLKey)
+            let rawURL = appGroupDefaults.string(forKey: Constants.remoteAgentURLKey)
             if let rawURL, !rawURL.isEmpty, let url = URL(string: rawURL) {
                 remoteAgentURL = url
             }
@@ -1524,9 +1545,7 @@ final class WatchSettingsReader {
         }
 
         // Per-ref cold-launch hydration. Rebuild the per-ref
-        // URL + cert + model caches from durable stores (per-ref URL: iCloud KVS,
-        // iOS dual-write — built-ins only — → Watch App Group fallback before KVS
-        // syncs; per-ref cert: Watch App Group only; model: the roster). Built-ins
+        // URL + cert + model caches from the Watch App Group. Built-ins
         // come from `allCases`; customs from the roster hydrated above. Only fill
         // when the caches are still empty (no multi-envelope this process) so a
         // KVS-change reload can't stomp a fresher envelope.
@@ -1538,13 +1557,15 @@ final class WatchSettingsReader {
             var ready: [String: Bool] = [:]
             var laneIDs: [String: String] = [:]
             var returnCapable: [String: Bool] = [:]
-            // Built-in refs (URL dual-written to KVS by iOS; App Group fallback).
             for backend in RemoteAgentBackend.allCases {
                 let ref = RemoteAgentRef.builtin(backend).rawString
-                let rawURL = kvs.string(forKey: Constants.remoteAgentURLKey(for: backend))
-                    ?? appGroupDefaults.string(forKey: Constants.remoteAgentURLKey(for: backend))
+                let rawURL = appGroupDefaults.string(forKey: Constants.remoteAgentURLKey(for: backend))
                 if let rawURL, !rawURL.isEmpty, let url = URL(string: rawURL) {
                     urls[ref] = url
+                }
+                if let model = appGroupDefaults.string(forKey: Constants.remoteAgentModelKey(for: .builtin(backend))),
+                   !model.isEmpty {
+                    models[ref] = model
                 }
                 if let fp = appGroupDefaults.string(forKey: Constants.remoteAgentCertFingerprintKey(for: backend)),
                    !fp.isEmpty {

@@ -1067,7 +1067,7 @@ struct ConverseIntent: AppIntent {
         // leaves this freshly-minted conversation recorded as active. Without
         // this, a kill before `recordReply` runs would orphan the conversation
         // and the next headless capture would mint yet another one instead of
-        // continuing. `recordReply` re-stamps on success — idempotent.
+        // continuing. A reply refreshes activity only if this is still the target.
         // This pre-dispatch stamp is ALLOWED under the implicit-only pointer
         // rule: the intent IS the headless quick-capture lane the per-device
         // pointer exists for (explicit surfaces never stamp).

@@ -95,6 +95,28 @@ final class CarPlayAttemptCancellationOutcomeTests: XCTestCase {
 @MainActor
 final class CarPlayCancelClaimLifetimeTests: XCTestCase {
 
+    func testUnsavedReplyEndsOnlyItsOwnLiveSession() {
+        let stale = CarPlayRecordingService.mintTurnToken()
+        let current = CarPlayRecordingService.mintTurnToken()
+        let service = CarPlayRecordingService(awaitingReplyForTesting: current)
+        defer {
+            service.teardown()
+            CarPlayConverseUploader.shared.resetDispatchCancellationState()
+        }
+
+        let id = UUID()
+        for token: UInt64? in [nil, stale] {
+            service.handleBackgroundReply("Reply", conversationID: id, turnToken: token, replyStamp: nil)
+            XCTAssertTrue(service.sessionActive)
+            XCTAssertEqual(service.state, .processing)
+        }
+
+        service.handleBackgroundReply("Reply", conversationID: id, turnToken: current, replyStamp: nil)
+        XCTAssertFalse(service.sessionActive)
+        XCTAssertFalse(CarPlayRecordingService.anySessionActive)
+        XCTAssertEqual(service.state, .idle)
+    }
+
     /// Turns of one drive, minted the way the recording service mints them and
     /// rechecked the way the uploader rechecks them. Returns the tokens; fails
     /// the test if any turn is refused dispatch.

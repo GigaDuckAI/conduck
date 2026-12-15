@@ -1446,7 +1446,10 @@ final class ConversationDetailViewModel {
     /// reply. Observable (NOT `@ObservationIgnored`, unlike the sibling
     /// bookkeeping sets) because a view reads it directly
     /// (`DictationPopoverView.lastAgentReply`).
-    var lastPopoverReply: MessageRecord?
+    var lastPopoverReply: MessageRecord? { retainedPopoverReply?.message }
+    /// A sync deletion can clear boundRef before the next response. The
+    /// gateway that supplied the retained reply must survive with it.
+    private(set) var retainedPopoverReply: (message: MessageRecord, gateway: RemoteAgentRef)?
     #endif
 
     /// Holder so the observer can be detached on `deinit` without touching
@@ -1856,7 +1859,8 @@ final class ConversationDetailViewModel {
             }
             self.recordPopoverReplyIfNeeded(
                 agentReply: agentRecord,
-                surfaces: surfacesInPopover
+                surfaces: surfacesInPopover,
+                gateway: dispatchRef
             )
             // Terminal success — drop the provenance entries (a failed
             // turn keeps them for Retry).
@@ -4053,7 +4057,7 @@ final class ConversationDetailViewModel {
         _ text: String,
         modality: TurnModality = .voice,
         attachments: [PendingAttachment] = [],
-        // Composer-only route seal. When present, the conversation's persisted
+        // Route seal. When present, the conversation's persisted
         // backend must still equal the gateway captured while staging; a stale
         // picker/default must never reroute stored keys.
         expectedRef: RemoteAgentRef? = nil,
@@ -5784,9 +5788,9 @@ final class ConversationDetailViewModel {
     /// (`sendUserTurn` + `retry`) call it; a window/in-app/synced reply passes
     /// `surfaces: false` (or a nil id on a store failure) and leaves the marker
     /// untouched — so the popover keeps showing the last genuine quick reply.
-    func recordPopoverReplyIfNeeded(agentReply: MessageRecord?, surfaces: Bool) {
+    func recordPopoverReplyIfNeeded(agentReply: MessageRecord?, surfaces: Bool, gateway: RemoteAgentRef) {
         guard surfaces, let agentReply else { return }
-        lastPopoverReply = agentReply
+        retainedPopoverReply = (agentReply, gateway)
     }
 
     #endif

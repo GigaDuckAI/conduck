@@ -97,31 +97,19 @@ extension SettingsViewModel {
     /// Never blocks the reveal — the verdict only picks WHICH warning the sheet
     /// shows, and a refused certificate gets its own (see `PairingExportPreflight`).
     func preflightPairingExport(for ref: RemoteAgentRef) async -> PairingExportPreflight {
-        guard let url = await SettingsManager.shared.getRemoteAgentURL(for: ref) else {
+        // A concurrent edit must not split the address, credential and pin
+        // across two configurations. A locked Keychain cannot authorize a probe.
+        guard let snapshot = await SettingsManager.shared.remoteAgentConfigurationSnapshot(for: ref),
+              !snapshot.authScheme.requiresToken || snapshot.token?.isEmpty == false else {
             return .unreachable
         }
-        let authScheme = await SettingsManager.shared.getRemoteAgentAuthScheme(for: ref)
-        let token: String
-        if authScheme.requiresToken {
-            token = await SettingsManager.shared.getRemoteAgentToken(for: ref) ?? ""
-        } else {
-            token = ""
-        }
-        let fingerprint = await SettingsManager.shared.getRemoteAgentCertFingerprint(for: ref)
-        // Status-map carrier — a custom rides `.openclaw`, matching
-        // `runPairingGatewayTest`. Every pairable gateway probes `/v1/models`
-        // with the model-list envelope (the defaults), so no descriptor lookup.
-        let carrierBackend: RemoteAgentBackend = {
-            if case .builtin(let backend) = ref { return backend }
-            return .openclaw
-        }()
         do {
             let outcome = try await RemoteAgentClient.shared.testConnection(
-                backend: carrierBackend,
-                url: url,
-                token: token,
-                authScheme: authScheme,
-                fingerprint: fingerprint
+                backend: snapshot.backend,
+                url: snapshot.url,
+                token: snapshot.authScheme.requiresToken ? (snapshot.token ?? "") : "",
+                authScheme: snapshot.authScheme,
+                fingerprint: snapshot.certFingerprintHex
             )
             // Switched exhaustively rather than keyed on `isSuccess`, so a future
             // outcome case has to be mapped here deliberately instead of falling
