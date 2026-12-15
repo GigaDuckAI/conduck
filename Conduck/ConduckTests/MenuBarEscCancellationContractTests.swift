@@ -765,9 +765,14 @@ final class MenuBarEscCancellationContractTests: XCTestCase {
             + "exists to close."
         )
 
+        // Earlier guards protect the arm task and the staged screenshot. The
+        // commit guard must still run just before we clear the previous retry.
         let checked = try XCTUnwrap(
-            coordinator.range(of: Self.squeezed("guard sendGeneration == quickSendGeneration else { return }")),
-            "Nothing re-reads the identity before the turn is committed: \(coordinator.prefix(500))"
+            coordinator.range(of: Self.squeezed("""
+            guard sendGeneration == quickSendGeneration else { return }
+            pendingFailedTurn = nil
+            """)),
+            "The send must check cancellation before clearing the previous retry."
         )
 
         // …and the CLEANUP is the send's too. A withdrawn send that still ran
@@ -830,13 +835,18 @@ final class MenuBarEscCancellationContractTests: XCTestCase {
             "A hand-off failure is presented straight from the send again, which is a stash and an "
             + "error surface with no cancellation between them: \(coordinator.prefix(900))"
         )
+        let failures = coordinator.components(separatedBy: Self.squeezed("stashQuickHandoffFailure(")).dropFirst()
         XCTAssertEqual(
-            coordinator.components(separatedBy: Self.squeezed("stashQuickHandoffFailure(")).count - 1,
-            4,
-            "The four post-await failure arms — deleted destination, unavailable gateway, failed "
-            + "mint, busy target — no longer go through the one gate that reads the token: "
-            + "\(coordinator.prefix(900))"
+            failures.count, 6,
+            "Read failure, deletion, unavailable gateway, failed creation, busy target and "
+            + "rejected local acceptance must all use the cancellation gate."
         )
+        for failure in failures {
+            XCTAssertTrue(
+                failure.contains(Self.squeezed("sendGeneration: sendGeneration)")),
+                "Each failure must pass the original send's identity to the gate: \(failure.prefix(350))"
+            )
+        }
         let dispatch = try XCTUnwrap(
             coordinator.range(of: Self.squeezed("await vm.sendUserTurn(")),
             "The dispatch is gone; this guard's anchor needs updating."
