@@ -214,6 +214,22 @@ final class ProSubscriptionStoreTests: XCTestCase {
         XCTAssertTrue(store.hasProAccess)
     }
 
+    func testPreflightDeadlineDoesNotReleaseSendersOrCancelTheSignedRead() async {
+        let script = InitialAccessRace(productID: productID)
+        let store = ProSubscriptionStore(configuration: .init(productID: productID), loadRecords: { _ in await script.next() })
+        var senderResumed = false
+        let sender = Task { await store.awaitInitialAccess(); senderResumed = true }
+        await script.waitForRequests(1)
+        await store.awaitInitialAccess(maximumWait: .milliseconds(10))
+        XCTAssertFalse(store.hasLoadedAccess)
+        XCTAssertFalse(store.hasProAccess)
+        XCTAssertFalse(senderResumed)
+        await script.release(1)
+        await sender.value
+        XCTAssertTrue(senderResumed)
+        XCTAssertTrue(store.hasProAccess)
+    }
+
     func testStatusFetchFailurePreservesVerifiedGraceButRevocationStillWins() async {
         let script = GraceStatusFailure(productID: productID)
         let cache = ProAccessCache()

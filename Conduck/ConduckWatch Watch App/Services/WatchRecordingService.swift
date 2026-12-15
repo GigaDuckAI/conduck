@@ -954,6 +954,11 @@ final class WatchRecordingService {
     /// its refusal. Nothing is ever rerouted; cloning is the user's exit.
     func resolveHeadlessCaptureTarget() async -> WatchHeadlessCaptureResolution {
         let reader = WatchSettingsReader.shared
+        // The Action Button can launch before the first signed entitlement
+        // arrives. Only a roster above the allowance can lose routes to that race.
+        if !ProSubscriptionStore.shared.hasLoadedAccess, reader.exceedsFreeGatewayAllowance {
+            await ProSubscriptionStore.shared.awaitInitialAccess(maximumWait: .seconds(5))
+        }
         // ONE `configuredBackendRefs()` read per press. It costs a Keychain
         // read per ref, and one press is the budget — `WatchNoteView` pays the
         // same cost at Ask time for the same reason (see `askGatewayRefs`).

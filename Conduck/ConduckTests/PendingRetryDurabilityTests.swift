@@ -548,6 +548,8 @@ final class PendingRetryDurabilityTests: XCTestCase {
         defaults.removeObject(forKey: PendingRetryDefaultsKeys.queue)
         try Data("not a record".utf8).write(to: sidecarURL(armed.id), options: [.atomic])
 
+        await store.cleanupExpired()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sidecarURL(armed.id).path))
         let deferredCount = await store.pendingCount()
         let deferredClaim = await store.claimNext()
 
@@ -643,6 +645,49 @@ final class PendingRetryDurabilityTests: XCTestCase {
     }
 
     // MARK: - Reclamation
+
+    func testLaunchSweepRecoversUnindexedWorkPictureAfterAudioRetirement() async throws {
+        let armed = Self.metadata(destination: .work, transcript: "words", publicationState: .phaseOneFailed)
+        let image = Data("the only picture".utf8)
+        try await store.save(audioData: Data("audio".utf8), metadata: armed, workImageData: image)
+        let first = await store.claimNext()
+        let claim = try XCTUnwrap(first)
+        _ = await store.retireRecording(claim)
+        await store.release(claim)
+        defaults.removeObject(forKey: PendingRetryDefaultsKeys.queue)
+
+        await store.cleanupExpired()
+        let recovered = await store.claimNext(surface: .work)
+        XCTAssertEqual(recovered?.id, armed.id)
+        XCTAssertEqual(recovered?.entry.audioData, Data())
+        XCTAssertEqual(recovered?.entry.workImageData, image)
+        XCTAssertEqual(recovered?.entry.metadata.transcript, "words")
+    }
+
+    func testUnindexedUnreadableChatStillExpiresAndExplicitClearRemovesDeferredWork() async throws {
+        let chat = Self.metadata(destination: .chat)
+        let work = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
+        for capture in [chat, work] {
+            try await store.save(audioData: Data("audio".utf8), metadata: capture)
+            try Data("damaged".utf8).write(to: sidecarURL(capture.id), options: [.atomic])
+        }
+        defaults.removeObject(forKey: PendingRetryDefaultsKeys.queue)
+        await store.cleanupExpired()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(chat.id, .chat).path))
+
+        let old = Date().addingTimeInterval(-PendingRetryMetadata.transcriptionRetryTTL - 60)
+        for file in [audioURL(chat.id, .chat), sidecarURL(chat.id), audioURL(work.id, .work), sidecarURL(work.id)] {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+        }
+        await store.cleanupExpired()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(chat.id, .chat).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sidecarURL(chat.id).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(work.id, .work).path))
+
+        await store.clear()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(work.id, .work).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sidecarURL(work.id).path))
+    }
 
     func testTheLaunchSweepReclaimsOnlyWhatNoWaitingCaptureNames() async throws {
         let waiting = Self.metadata(destination: .work, publicationState: .phaseOneFailed)

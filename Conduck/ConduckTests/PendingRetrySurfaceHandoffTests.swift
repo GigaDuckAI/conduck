@@ -335,7 +335,7 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
         XCTAssertTrue(run.contains("PendingRetryStore.shared.claimNext()"),
                       "The card no longer RESERVES the capture it retries, so the menu bar or a "
                       + "Shortcut host can transcribe and finish the same recording beside it.")
-        XCTAssertTrue(run.contains("attemptPendingRetry(claim) == false"),
+        XCTAssertTrue(run.contains("attemptPendingRetry(claim, target: target) == false"),
                       "The one place the reservation is handed back is gone; each refusal path "
                       + "now has to remember it, and one of them will not.")
         XCTAssertTrue(run.contains("PendingRetryStore.shared.release(claim)"),

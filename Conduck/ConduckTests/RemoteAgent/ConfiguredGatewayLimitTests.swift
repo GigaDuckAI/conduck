@@ -356,6 +356,66 @@ final class ConfiguredGatewayLimitTests: XCTestCase {
         }
     }
 
+    func testColdImplicitShareWaitsForSignedAccessBeforeDecidingItsDefaultIsUnavailable() async throws {
+        let access = GatewayTestAccess(ProAccessSnapshot(hasProAccess: true))
+        let rig = makeRig(access: { access.value })
+        let target = RemoteAgentRef.custom(UUID())
+        for ref in [target, .builtin(.openclaw), .builtin(.hermes), .custom(UUID())] {
+            _ = await save(ref, in: rig, token: "fixture")
+        }
+        _ = await save(.builtin(.openrouter), in: rig, token: "hosted")
+        await rig.manager.applyUserChosenDefault(target)
+        let library = ConversationStore(inMemory: true)
+        for paid in [false, true] {
+            access.value = ProAccessSnapshot()
+            let before = await rig.manager.newChatPickerSnapshot()
+            XCTAssertEqual(before.configuredRefs, [.builtin(.openrouter)])
+            let subscription = await ProSubscriptionStore(
+                configuration: .init(productID: "com.example.conduck.pro.monthly"),
+                loadRecords: { productID in
+                    paid ? [ProEntitlementRecord(productID: productID, isVerified: true,
+                        isAutoRenewable: true, expirationDate: Date().addingTimeInterval(3600))] : []
+                }, publishAccess: { access.value = $0.snapshot(at: Date()) }
+            )
+            do {
+                let result = try await SharedInboxRouting.resolveOrMint(
+                    settings: rig.manager, store: library, awaitAccess: { await subscription.awaitInitialAccess() }
+                )
+                XCTAssertTrue(paid)
+                XCTAssertEqual(result.ref, target)
+            } catch AppError.remoteAgentDefaultNeedsSetup {
+                XCTAssertFalse(paid)
+            }
+            let threads = try await library.fetchConversations()
+            XCTAssertEqual(threads.map(\.backend), paid ? [target.rawString] : [])
+        }
+    }
+
+    func testCapturePreflightSkipsTheStoreUntilPlanAccessCanChangeTheRoster() async {
+        let access = GatewayTestAccess(ProAccessSnapshot(hasProAccess: true))
+        let rig = makeRig(access: { access.value })
+        let subscription = await ProSubscriptionStore(
+            configuration: .init(productID: "com.example.conduck.pro.monthly"),
+            loadRecords: { productID in
+                [ProEntitlementRecord(productID: productID, isVerified: true,
+                    isAutoRenewable: true, expirationDate: Date().addingTimeInterval(3600))]
+            }, publishAccess: { access.value = $0.snapshot(at: Date()) }
+        )
+        for _ in 0..<Constants.maxConfiguredGateways { _ = await save(.custom(UUID()), in: rig) }
+        _ = await save(.builtin(.openrouter), in: rig, token: "hosted")
+        await SharedInboxRouting.awaitGatewayPreflight(settings: rig.manager, subscription: subscription)
+        let loaded = await subscription.hasLoadedAccess
+        XCTAssertFalse(loaded)
+
+        let target = RemoteAgentRef.custom(UUID())
+        _ = await save(target, in: rig)
+        await rig.manager.applyUserChosenDefault(target)
+        access.value = ProAccessSnapshot()
+        await SharedInboxRouting.awaitGatewayPreflight(settings: rig.manager, subscription: subscription)
+        let ready = await rig.manager.newChatPickerSnapshot()
+        XCTAssertEqual(ready.resolution, .usable(target))
+    }
+
     func testExplicitFreeSelectionRetainsInactiveDefaultAndActiveConversation() async {
         let access = GatewayTestAccess(ProAccessSnapshot(hasProAccess: true))
         let rig = makeRig(access: { access.value })

@@ -3538,6 +3538,72 @@ actor SettingsManager {
         postSettingsDidChangeRemotely()
     }
 
+    private func matchesFileServerBaseline(
+        for ref: RemoteAgentRef, savedURL: String?, savedPin: String?
+    ) -> Bool {
+        getFileServerURL(for: ref)?.absoluteString == savedURL
+            && (getFileServerCertFingerprint(for: ref) ?? "") == (savedPin ?? "")
+    }
+
+    /// Do not give an editor that still shows a previous configuration
+    /// the password of its replacement. A new draft may have no saved URL.
+    func fileServerCredentialForProbe(
+        for ref: RemoteAgentRef, savedURL: String?, savedPin: String?
+    ) -> String? {
+        guard matchesFileServerBaseline(for: ref, savedURL: savedURL, savedPin: savedPin) else { return nil }
+        return getFileServerCredential(for: ref)
+    }
+
+    /// No suspension between identifying the server and recording its verdict.
+    /// Reuse the normal commit so every readiness/capability field and its one
+    /// settings notification stay identical to the existing test behavior.
+    func commitFileTestResultIfCurrent(
+        _ result: FileTransferTestResult,
+        for ref: RemoteAgentRef,
+        expected: FileTransferSnapshot
+    ) -> Bool {
+        guard let current = fileTransferSnapshot(for: ref),
+              current.identitySignature == expected.identitySignature else { return false }
+        commitStagedFileTransferResult(result, for: ref)
+        return true
+    }
+
+    enum FileDraftSave: Sendable {
+        case stale
+        case saved(ready: Bool)
+    }
+
+    /// Saving an edited destination can carry a test pass only for the
+    /// password actually tested. A different window or iCloud Keychain can
+    /// change it without advancing this editor's local generation counter.
+    func saveFileTransferDraft(
+        url: URL, pin: String?, for ref: RemoteAgentRef,
+        savedURL: String?, savedPin: String?,
+        verdict: FileTransferTestResult?, testedIdentity: String?
+    ) -> FileDraftSave {
+        // Saving a stale draft must not reattach the replacement's password
+        // to an older URL, even with readiness switched off.
+        guard matchesFileServerBaseline(for: ref, savedURL: savedURL, savedPin: savedPin) else {
+            return .stale
+        }
+        let passed = verdict?.success == true
+        if passed {
+            guard let testedIdentity, let credential = getFileServerCredential(for: ref) else { return .stale }
+            let candidate = FileTransferSnapshot(
+                baseURL: url, username: Constants.fileServerUsername, credential: credential,
+                certFingerprintHex: pin, available: false, folderCapable: true
+            )
+            guard candidate.identitySignature == testedIdentity else { return .stale }
+        }
+        let listing = passed ? verdict?.settledReturnCapability : nil
+        commitFileTransferConfig(
+            url: url, pin: pin, folderCapable: passed ? verdict?.folderCapable : nil,
+            returnCapable: listing.map { .set($0) } ?? .resetToUnknown,
+            available: passed, for: ref
+        )
+        return .saved(ready: passed)
+    }
+
     /// Commit a staged-test VERDICT for the persisted tuple — capability +
     /// availability — in ONE actor hop, one notification. Same rationale as
     /// `commitFileTransferConfig`: two separate setter hops let a snapshot see

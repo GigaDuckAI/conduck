@@ -1106,6 +1106,15 @@ final class WatchSettingsReader {
         return (url, storedToken ?? "", scheme, cert, remoteAgentModels[ref])
     }
 
+    /// The phone's inventory includes saved connections that cannot currently
+    /// supply a credential. They count toward the allowance on both devices.
+    private var savedGatewayRefs: Set<RemoteAgentRef> {
+        let known = appGroupDefaults.stringArray(forKey: Self.knownGatewayRefsKey) ?? Array(remoteAgentURLs.keys)
+        return Set(known.compactMap(RemoteAgentRef.init(rawString:)).filter { $0 != .builtin(.openrouter) })
+    }
+
+    var exceedsFreeGatewayAllowance: Bool { savedGatewayRefs.count > Constants.maxConfiguredGateways }
+
     /// Re-evaluated for every dispatch, including a bound conversation or a
     /// cold headless capture. The phone can narrow access but never grant Pro;
     /// verified StoreKit access on this device is the only unlimited grant.
@@ -1114,12 +1123,10 @@ final class WatchSettingsReader {
         let access = proAccess()
         if ref == .builtin(.openrouter) || access.hasProAccess { return true }
         let expired = access.hasExpiredSubscription || appGroupDefaults.bool(forKey: Self.freeSelectionRequiredKey)
-        let known = appGroupDefaults.stringArray(forKey: Self.knownGatewayRefsKey) ?? Array(remoteAgentURLs.keys)
-        let saved = Set(known.compactMap(RemoteAgentRef.init(rawString:)).filter { $0 != .builtin(.openrouter) })
         let selection = appGroupDefaults.data(forKey: GatewayFreeSelection.storageKey).flatMap {
             try? JSONDecoder().decode(GatewayFreeSelection.self, from: $0)
         }
-        return GatewayActivationState.resolve(savedRefs: saved, selection: selection,
+        return GatewayActivationState.resolve(savedRefs: savedGatewayRefs, selection: selection,
             access: ProAccessSnapshot(hasProAccess: false, hasExpiredSubscription: expired)).permits(ref)
     }
 

@@ -23701,6 +23701,35 @@
         }
       }
     },
+    "fileTransfer.save.changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File server settings changed. Reopen this screen and test the connection again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件服务器设置已更改。请重新打开此页面并再次测试连接。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los ajustes del servidor de archivos han cambiado. Vuelve a abrir esta pantalla y prueba la conexión de nuevo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルサーバーの設定が変更されました。この画面を開き直し、接続を再テストしてください。"
+          }
+        }
+      }
+    },
     "fileTransfer.url.invalid" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27365,6 +27394,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "この録音を破棄しますか？"
+          }
+        }
+      }
+    },
+    "pendingRetry.card.saveFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message not sent. If the recording is missing, record it again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息未发送。如果找不到录音，请重新录制。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mensaje no se envió. Si no encuentras la grabación, vuelve a grabar el mensaje."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを送信できませんでした。録音が見つからない場合は、もう一度録音してください。"
           }
         }
       }

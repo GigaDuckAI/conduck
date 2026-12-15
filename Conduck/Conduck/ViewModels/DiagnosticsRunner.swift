@@ -1253,7 +1253,10 @@ final class DiagnosticsRunner {
         if case .failed = speechCheckStatus { speechDenied = true }
         #endif
         let voiceConfigured = Self.shouldShowVoiceSection(
-            hasStoredKeys: !storedKeys.isEmpty,
+            // The picker treats Apple speech permission as a synthetic key.
+            // Count real keys here and use the same permission snapshot as
+            // the checklist, including when tests supply that snapshot.
+            hasStoredKeys: factSTTKeyCount > 0 || speechPermissionState == .allowed,
             sttInProcess: sttSnapshot.provider.transport == .inProcess,
             ttsIsApple: ttsSnapshot.providerID == TTSProvider.appleTTS.id,
             micGranted: micPermissionState == .allowed,
@@ -2570,7 +2573,7 @@ final class DiagnosticsRunner {
         expected: SettingsManager.FileTransferSnapshot,
         manager: SettingsManager = .shared
     ) async -> Bool {
-        await manager.commitDiagnosticFileTestResultIfCurrent(result, for: ref, expected: expected)
+        await manager.commitFileTestResultIfCurrent(result, for: ref, expected: expected)
     }
 
     /// Retire the old display immediately, but keep the caller's in-flight guard
@@ -4095,20 +4098,6 @@ final class DiagnosticsRunner {
 }
 
 private extension SettingsManager {
-    /// No suspension between identifying the server and recording its verdict.
-    /// Reuse the normal commit so every readiness/capability field and its one
-    /// settings notification stay identical to the existing test behavior.
-    func commitDiagnosticFileTestResultIfCurrent(
-        _ result: FileTransferTestResult,
-        for ref: RemoteAgentRef,
-        expected: FileTransferSnapshot
-    ) -> Bool {
-        guard let current = fileTransferSnapshot(for: ref),
-              current.identitySignature == expected.identitySignature else { return false }
-        commitStagedFileTransferResult(result, for: ref)
-        return true
-    }
-
     /// Snapshot the resolved engine preference beside its provider in one actor
     /// turn. A separate read could pair a changed provider with the old engine.
     /// Keep the selected mode even if a device falls back to Dictation: changing

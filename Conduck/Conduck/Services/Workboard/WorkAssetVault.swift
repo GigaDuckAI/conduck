@@ -300,19 +300,21 @@ actor WorkAssetVault {
         return resolved
     }
 
-    /// Which of `keys` name payload this device can actually serve. Each leaf is
-    /// opened for reading and closed again without loading it, so a board's
-    /// worth of ceiling-sized files costs a handle apiece rather than their
-    /// bytes. A readable empty file counts: a zero-byte payload is a payload.
-    func readableKeys(among keys: Set<String>) -> Set<String> {
-        var readable: Set<String> = []
+    /// Return the measured lengths in one pass without loading file contents.
+    /// An empty file is readable, but only complete for a zero-byte card.
+    func readableByteCounts(among keys: Set<String>) -> [String: Int64] {
+        var readable: [String: Int64] = [:]
         readable.reserveCapacity(keys.count)
         for key in keys {
             guard let url = try? resolvedURL(for: key),
-                  readableByteCount(at: url) != nil else { continue }
-            readable.insert(key)
+                  let count = readableByteCount(at: url) else { continue }
+            readable[key] = count
         }
         return readable
+    }
+
+    func readableKeys(among keys: Set<String>) -> Set<String> {
+        Set(readableByteCounts(among: keys).keys)
     }
 
     /// Copy a vault object to a stable per-dispatch temporary URL. Vault

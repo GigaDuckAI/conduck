@@ -270,6 +270,32 @@ final class WorkboardBlobPublicationTests: XCTestCase {
                        "the metadata the swap overwrote comes back with the lane")
     }
 
+    func testFailedReattachDoesNotRestoreATruncatedOriginal() async throws {
+        let store = isolated.make()
+        let card = try await vaultCard(in: store, payload: Data("whole file".utf8), name: "original.bin")
+        let oldKey = try XCTUnwrap(card.localVaultKey)
+        let original = try await store.workAssetVault.url(for: oldKey)
+        try Data("whole".utf8).write(to: original)
+
+        let replacement = try temporaryFile(Data())
+        defer { try? FileManager.default.removeItem(at: replacement) }
+        await removeLeafBeforeConfirming(store, at: .reattach)
+        let value = try await store.fetchWorkItem(id: Constants.workboardDeskItemID)
+        let desk = try XCTUnwrap(value)
+        do {
+            _ = try await store.replaceWorkMaterialPayloadFile(
+                id: card.id, from: replacement, byteSize: 0,
+                filename: replacement.lastPathComponent, mimeType: "application/octet-stream",
+                sourceDevice: "test", expectedOwnerRevision: WorkboardRevision.value(for: desk.updatedAt)
+            )
+            XCTFail("Neither leaf can serve the complete payload")
+        } catch let failure as WorkMaterialCommittedUnavailableError {
+            XCTAssertEqual(failure.record.id, card.id)
+            XCTAssertNotEqual(failure.record.localVaultKey, oldKey)
+            XCTAssertEqual(failure.record.availability, .unavailableOnThisDevice)
+        }
+    }
+
     /// The same rule for a card whose payload was a BLOB, which is the harder
     /// half: the swap points the rows at the vault, and the old blob rows are
     /// the only copy of what the card had. They are therefore retired BEHIND

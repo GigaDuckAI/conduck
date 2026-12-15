@@ -50,6 +50,30 @@ import UIKit
 
 // MARK: - ContentView (conversation thread shell)
 
+/// Retry belongs to the thread visible at the tap. Only an empty chat
+/// follows the gateway picker, which can change during transcription.
+struct PendingRetryChatTarget: Equatable {
+    let conversationID: UUID?
+    let newChatGateway: RemoteAgentRef?
+
+    init(conversationID: UUID?, picker: RemoteAgentRef) {
+        self.conversationID = conversationID
+        self.newChatGateway = conversationID == nil ? picker : nil
+    }
+
+    func snapshot(settings: SettingsManager = .shared, store: ConversationStore = .shared) async
+        -> SettingsManager.RemoteAgentSnapshot? {
+        if let newChatGateway {
+            return await settings.remoteAgentSnapshot(for: newChatGateway)
+        }
+        guard let conversationID,
+              let record = try? await store.fetchConversation(id: conversationID) else {
+            return nil
+        }
+        return await settings.remoteAgentSnapshot(forConversationBackend: record.backend)
+    }
+}
+
 struct ContentView: View {
     @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
 
@@ -124,6 +148,7 @@ struct ContentView: View {
     @State private var isRetrying: Bool = false
     @State private var retryErrorMessage: String? = nil
     @State private var retryShowsStandaloneNotice = false
+    @State private var retryRestoreFailed = false
     @State private var recorder = InAppAudioRecorder()
     @State private var composerDraft: String = ""
     /// Contextual recovery offered after a GENUINE voice hard failure (language
@@ -537,6 +562,21 @@ struct ContentView: View {
     /// Both layouts operate on this host's one queue reservation and retry state.
     @ViewBuilder
     private var pendingRetryCard: some View {
+        // This warning belongs to the retired capture, even if a different
+        // recording is now waiting on the card. Never style it as a success.
+        if retryRestoreFailed {
+            Text(String(localized: "pendingRetry.card.saveFailed",
+                        defaultValue: "Message not sent. If the recording is missing, record it again.",
+                        bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+                .font(.subheadline)
+                .foregroundStyle(.red)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .task {
+                    do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                    retryRestoreFailed = false
+                }
+        }
         if hasPendingRetry {
             PendingRetryCard(
                 isRetrying: isRetrying,
@@ -555,9 +595,7 @@ struct ContentView: View {
             .padding(.top, 12)
             .transition(.opacity.combined(with: .move(edge: .top)))
         } else if retryShowsStandaloneNotice, let retryErrorMessage {
-            // A recovered Work capture may finish in All materials after its
-            // project disappears. Retiring the last retry hides its card, but
-            // must not hide the successful capture's location notice with it.
+            // Retiring the last retry must not hide a Work location notice.
             Text(verbatim: retryErrorMessage)
                 .font(.subheadline)
                 .foregroundStyle(AppColors.textSecondary)
@@ -1639,8 +1677,13 @@ struct ContentView: View {
         expectedRef: RemoteAgentRef? = nil,
         expectedFileLaneID: String? = nil,
         expectedConversationID: UUID? = nil,
-        mintConversationID: UUID? = nil
+        mintConversationID: UUID? = nil,
+        retryGateway: SettingsManager.RemoteAgentSnapshot? = nil
     ) async -> Bool {
+        // The queue clear suspends. Do not start a chat after a new pick.
+        if let retryGateway, expectedConversationID == nil, pickerSelectedRef != retryGateway.ref {
+            return false
+        }
         // A project thread that cannot take a new turn refuses HERE, before
         // any mint or upload — every iPhone and iPad send (composer, mic,
         // hardware ⌘Return) funnels through this function, so the visible lock
@@ -1733,7 +1776,7 @@ struct ContentView: View {
                         composerDraft = appendingTranscript(text, to: composerDraft)
                     }
                 }
-                showSendFailedAlert = true
+                if retryGateway == nil { showSendFailedAlert = true }
                 return false
             }
         }
@@ -1761,7 +1804,8 @@ struct ContentView: View {
                 modality: modality,
                 attachments: attachments,
                 expectedRef: expectedRef,
-                expectedFileLaneID: expectedFileLaneID
+                expectedFileLaneID: expectedFileLaneID,
+                expectedGatewaySnapshot: retryGateway
             )
             // Record the gateway ONLY once the turn is durably appended. Everything
             // above this line can still reject — the VM going busy, the route or
@@ -1772,7 +1816,7 @@ struct ContentView: View {
             // user states fresh gateway intent (choosing a default, forgetting a
             // gateway), and an unordered write could land after such a clear and
             // resurrect the value it was meant to retire.
-            if accepted, let mintedRef {
+            if accepted, retryGateway == nil, let mintedRef {
                 await SettingsManager.shared.setLastUsedRemoteAgentRef(mintedRef)
             }
             return accepted
@@ -1787,12 +1831,19 @@ struct ContentView: View {
 
     // MARK: - Pending retry
 
+    private var retryChatTarget: PendingRetryChatTarget {
+        PendingRetryChatTarget(conversationID: currentConversationID, picker: pickerSelectedRef)
+    }
+
     private func retryButtonTapped() {
         guard !isRetrying else { return }
+        isRetrying = true
+        retryRestoreFailed = false
+        let target = retryChatTarget
         #if os(iOS)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         #endif
-        Task { await runPendingRetry() }
+        Task { await runPendingRetry(target: target) }
     }
 
     private func discardButtonTapped() {
@@ -1835,8 +1886,7 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func runPendingRetry() async {
-        isRetrying = true
+    private func runPendingRetry(target: PendingRetryChatTarget) async {
         retryErrorMessage = nil
         defer { isRetrying = false }
 
@@ -1870,7 +1920,7 @@ struct ContentView: View {
         // capture waiting — a refusal, a throw, a cancellation — so the next
         // tap here or on another surface can take it immediately instead of
         // waiting out the lease.
-        if await attemptPendingRetry(claim) == false {
+        if await attemptPendingRetry(claim, target: target) == false {
             await PendingRetryStore.shared.release(claim)
         }
         // ONE exit for every arm above, which is why the consumption sits here:
@@ -1888,8 +1938,19 @@ struct ContentView: View {
     /// statement in the caller rather than a duty every early return has to
     /// remember.
     @MainActor
-    private func attemptPendingRetry(_ claim: PendingRetryClaim) async -> Bool {
+    private func attemptPendingRetry(_ claim: PendingRetryClaim, target: PendingRetryChatTarget) async -> Bool {
         let pending = claim.entry
+        let chatGateway: SettingsManager.RemoteAgentSnapshot?
+        if pending.metadata.resolvedDestination == .chat {
+            guard target == retryChatTarget, let gateway = await target.snapshot(),
+                  !gateway.authScheme.requiresToken || gateway.token?.isEmpty == false else {
+                presentRetryError(String(localized: "Couldn't send that message. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+                return false
+            }
+            chatGateway = gateway
+        } else {
+            chatGateway = nil
+        }
 
         // A Work capture whose WORDS are already parked owes the desk a write
         // and nothing else: recognition succeeded and only that write failed.
@@ -2028,6 +2089,15 @@ struct ContentView: View {
                 return await finishWorkRetry(claim, transcript: recoveredTranscript)
             }
 
+            // A navigation, gateway edit or project lock while the provider
+            // worked leaves this recording available for a deliberate retry.
+            guard let chatGateway, let current = await target.snapshot(),
+                  chatGateway.hasSameDispatchDestination(as: current),
+                  retryChatTarget == target,
+                  projectContext.allowsNewTurns(for: target.conversationID) else {
+                presentRetryError(String(localized: "Couldn't send that message. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+                return false
+            }
             // The finish IS the ownership check, and it has to come FIRST. It
             // retires the entry only while this reservation still holds the
             // capture, so a false answer means another surface overtook a
@@ -2038,9 +2108,30 @@ struct ContentView: View {
                 presentRetryError(pendingRetryBusyMessage)
                 return false
             }
-            // Legacy and explicit Chat records continue into the established
-            // converse path.
-            _ = await sendTurn(recoveredTranscript)
+            let accepted = await sendTurn(recoveredTranscript, expectedRef: chatGateway.ref,
+                                          expectedConversationID: target.conversationID, retryGateway: chatGateway)
+            if !accepted {
+                // Only a definitive rejection BEFORE the local append gets
+                // another retry. After acceptance the thread owns recovery.
+                var restored = false
+                if !pending.metadata.isExpired {
+                    do {
+                        try await PendingRetryStore.shared.save(audioData: pending.audioData, metadata: pending.metadata)
+                        restored = true
+                    } catch {
+                        Self.log.error("Could not restore rejected chat retry")
+                    }
+                }
+                // The index write can fail after the recording lands. Check
+                // for recovery, without extending expiry or inserting words
+                // into a composer that may now belong to another thread.
+                await refreshPendingRetryState()
+                if !restored || pending.metadata.isExpired {
+                    retryRestoreFailed = true
+                } else {
+                    presentRetryError(String(localized: "Couldn't send that message. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+                }
+            }
             return true
 
         } catch let error as AppError {

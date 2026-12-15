@@ -561,6 +561,11 @@ struct WatchNoteView: View {
         .onChange(of: settingsReader.isWatchEnabled()) { _, enabled in
             if !enabled { showDestinationChooser = false }
         }
+        // Keep Add to Work immediately available. If Ask opened during the
+        // initial entitlement check, bring the restored gateway rows with it.
+        .onChange(of: ProSubscriptionStore.shared.hasProAccess) { _, _ in
+            if showDestinationChooser { askGatewayRefs = settingsReader.configuredBackendRefs() }
+        }
     }
 
     // MARK: - Error State (root-level only)

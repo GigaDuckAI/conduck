@@ -49,6 +49,20 @@ import Foundation
 /// member is `static` (no instances) — it holds no state, just the branch.
 enum SharedInboxRouting {
 
+    /// The free roster can hide a subscriber's default while the app starts.
+    /// Only an over-limit library can be affected. A slow StoreKit read must
+    /// never hold a microphone or picker indefinitely.
+    @MainActor
+    static func awaitGatewayPreflight(
+        settings: SettingsManager = .shared,
+        subscription: ProSubscriptionStore? = nil
+    ) async {
+        let subscription = subscription ?? .shared
+        guard subscription.isConfigured, !subscription.hasLoadedAccess,
+              await settings.gatewayActivationState().savedRefs.count > Constants.maxConfiguredGateways else { return }
+        await subscription.awaitInitialAccess(maximumWait: .seconds(5))
+    }
+
     /// Why a mint is happening, and therefore which not-configured verdict it
     /// owes the user. The same nil snapshot means three different things
     /// depending on how we arrived, and only one of them may say "your default
@@ -145,8 +159,13 @@ enum SharedInboxRouting {
         newConversationGatewayRef: String? = nil,
         selectedBackendRef: String? = nil,
         settings: SettingsManager = .shared,
-        store: ConversationStore = .shared
+        store: ConversationStore = .shared,
+        awaitAccess: @Sendable () async -> Void = { await ProSubscriptionStore.shared.awaitInitialAccess() }
     ) async throws -> Resolved {
+        // Wait before the first routing verdict. In particular, a refusal of
+        // an implicit share deletes its envelope before there is a saved turn
+        // to retry. Waiting only inside mintOnRef was too late for that case.
+        await awaitAccess()
         // --- Precedence #1: an explicit EXISTING-conversation target ---
         if let overrideID = overrideConversationID {
             if let record = try? await store.fetchConversation(id: overrideID) {
@@ -337,7 +356,6 @@ enum SharedInboxRouting {
         _ record: ConversationRecord,
         settings: SettingsManager
     ) async throws -> Resolved {
-        await ProSubscriptionStore.shared.awaitInitialAccess()
         guard let snapshot = await settings.remoteAgentSnapshot(forConversationBackend: record.backend) else {
             throw AppError.remoteAgentNotConfigured
         }
@@ -374,7 +392,6 @@ enum SharedInboxRouting {
         settings: SettingsManager,
         store: ConversationStore
     ) async throws -> Resolved {
-        await ProSubscriptionStore.shared.awaitInitialAccess()
         guard let snapshot = await settings.remoteAgentSnapshot(for: ref) else {
             throw role.notConfiguredError
         }

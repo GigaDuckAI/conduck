@@ -1946,7 +1946,7 @@ enum Constants {
     /// client-minted secret (Keychain) — the username is non-secret and constant
     /// so the server config + the client agree without a second stored field.
     /// Also embedded by `conduck-connect`'s file lane — change in lockstep.
-    static let fileServerUsername = "conduck"
+    nonisolated static let fileServerUsername = "conduck"
 
     /// App Groups UserDefaults **and** iCloud KVS key for a SPECIFIC ref's
     /// file-server BASE URL (https only). Format `fileServer.url.<suffix>`. Same

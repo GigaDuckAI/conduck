@@ -832,7 +832,7 @@ struct FileTransferTestResult: Equatable, Sendable {
     /// the single definition of "settled", so the two commit paths that care
     /// (a staged verdict and a tuple save) cannot come to different views of
     /// which outcomes count as evidence.
-    var settledReturnCapability: Bool? {
+    nonisolated var settledReturnCapability: Bool? {
         switch returnVerification {
         case .verified: return true
         case .methodUnavailable: return false

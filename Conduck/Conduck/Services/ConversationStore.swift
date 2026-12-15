@@ -1250,6 +1250,15 @@ actor ConversationStore {
     /// gate; this set guarantees one local claimant reaches it at a time.
     private var retryClaims: Set<UUID> = []
 
+    #if CONDUCK_TESTING
+    private var failNextRetrySave = false
+
+    func _failNextRetrySaveForTesting() {
+        precondition(isIsolatedTestStore)
+        failNextRetrySave = true
+    }
+    #endif
+
     /// In-process terminal claims over `GatewayAttempt` rows — the same
     /// reentrancy guard as `retryClaims`, for the same reason, over the other
     /// one-shot transition this store owns. An attempt makes exactly ONE
@@ -4923,6 +4932,10 @@ actor ConversationStore {
         guard let contextLease = try? await newWriteContextLease() else { return false }
         defer { contextLease.finish() }
         let context = contextLease.context
+        #if CONDUCK_TESTING
+        let failSave = failNextRetrySave
+        failNextRetrySave = false
+        #endif
         let claimed: Bool = await context.perform { [context] in
             let request = NSFetchRequest<NSManagedObject>(entityName: "Message")
             request.predicate = NSPredicate(
@@ -4945,8 +4958,18 @@ actor ConversationStore {
             // one rule — a fresh identity whenever this row's delivery story
             // materially moves — lives at a single site.
             Self.mintDeliveryAttemptID(on: message)
-            try? context.save()
-            return true
+            // True authorizes a gateway call. A failed save leaves the row
+            // eligible for another Retry as soon as the local claim releases.
+            do {
+                #if CONDUCK_TESTING
+                if failSave { throw CocoaError(.fileWriteOutOfSpace) }
+                #endif
+                try context.save()
+                return true
+            } catch {
+                context.rollback()
+                return false
+            }
         }
         contextLease.finish()
         if claimed { await postDidChange() }

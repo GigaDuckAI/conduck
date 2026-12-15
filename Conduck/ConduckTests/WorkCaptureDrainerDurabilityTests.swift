@@ -173,6 +173,26 @@ final class WorkCaptureDrainerDurabilityTests: XCTestCase {
             .appendingPathComponent(envelope.id.uuidString, isDirectory: true)
             .appendingPathComponent("payload-000.bin", isDirectory: false)
         XCTAssertEqual(try Data(contentsOf: queued), payload)
+
+        // A repair streams back into this same key. Simulate a process kill
+        // after the first few bytes, then let the next drain resume.
+        await drainer._setImportHoldForTesting(nil)
+        let partial = try await store.workAssetVault.store(
+            bytes: Data(payload.prefix(8)), id: entryID, suggestedExtension: "bin"
+        )
+        XCTAssertEqual(partial.key, card.localVaultKey)
+        let damaged = try await store.fetchWorkMaterial(id: entryID)
+        XCTAssertEqual(damaged?.hasPayload, false)
+        let partialURL = try await store.localURLForWorkMaterial(id: entryID)
+        let partialBytes = try await store.loadWorkMaterialPayload(id: entryID)
+        XCTAssertNil(partialURL)
+        XCTAssertNil(partialBytes)
+
+        _ = try await drainer.drainAvailableCaptures()
+        let recovered = try await store.loadWorkMaterialPayload(id: entryID)
+        let afterRecovery = try await inbox.pendingCount()
+        XCTAssertEqual(recovered, payload, "Repair the truncated file before consuming the queued original.")
+        XCTAssertEqual(afterRecovery, 0)
     }
 
     /// The barrier must not over-reach in the other direction: a capture whose

@@ -182,6 +182,77 @@ final class DiagnosticsStateRegressionTests: XCTestCase {
                        "both provider blocks and the failed auth check require the same key repair")
     }
 
+    func testSettingsProbeCannotApproveAReplacedCredential() async throws {
+        try await configureFileServer()
+        let editor = SettingsViewModel()
+        await editor.loadSettings()
+        await Task.yield()
+        // Hold the visible values while another window changes storage.
+        editor.registerBufferedEditor(UUID(), isDirty: true)
+        let ref = gateway
+        let result = await editor.runFileTransferTest(for: ref) { _ in
+            // A second window changed the password without advancing this
+            // editor's generation counter or changing its URL and pin.
+            do { try await SettingsManager.shared.setFileServerCredential("other", for: ref) }
+            catch { XCTFail("Fixture credential write failed") }
+            return FileTransferTestResult(reachedStage: .listing, success: true, failure: nil)
+        }
+        XCTAssertNil(result)
+        XCTAssertNil(editor.displayedFileTransferTestResult(for: ref))
+        let ready = await SettingsManager.shared.fileTransferReadySnapshot(for: ref)
+        XCTAssertNil(ready)
+    }
+
+    func testStaleFileEditorDoesNotProbeWithAnotherServersCredential() async throws {
+        try await configureFileServer()
+        let editor = SettingsViewModel()
+        await editor.loadSettings()
+        await Task.yield()
+        // Hold the visible values while another window changes storage.
+        editor.registerBufferedEditor(UUID(), isDirty: true)
+        await SettingsManager.shared.setFileServerURL(URL(string: "https://replacement.example.test")!, for: gateway)
+        let result = await editor.runFileTransferTest(for: gateway) { _ in
+            XCTFail("A stale destination cannot be probed using a replacement's credential")
+            return FileTransferTestResult(reachedStage: .listing, success: true, failure: nil)
+        }
+        XCTAssertNotEqual(result?.success, true)
+        await editor.validateAndSaveFileTransferConfig(urlString: "https://stale-draft.example.test", for: gateway)
+        let retained = await SettingsManager.shared.getFileServerURL(for: gateway)
+        XCTAssertEqual(retained?.absoluteString, "https://replacement.example.test")
+    }
+
+    func testSavingFileDraftCarriesOnlyTheTestedCredential() async throws {
+        try await configureFileServer()
+        let editor = SettingsViewModel()
+        await editor.loadSettings()
+        await Task.yield()
+        // Hold the visible values while another window changes storage.
+        editor.registerBufferedEditor(UUID(), isDirty: true)
+        let draft = "https://draft.example.test"
+        editor.fileServerURLStrings[gateway] = draft
+        let passed = FileTransferTestResult(reachedStage: .listing, success: true, failure: nil,
+                                            folderCapable: false, returnVerification: .methodUnavailable)
+        let first = await editor.runFileTransferTest(for: gateway) { _ in passed }
+        XCTAssertEqual(first?.success, true)
+        try await SettingsManager.shared.setFileServerCredential("replacement", for: gateway)
+        await editor.validateAndSaveFileTransferConfig(urlString: draft, for: gateway)
+        let stale = await SettingsManager.shared.fileTransferSnapshot(for: gateway)
+        XCTAssertEqual(stale?.baseURL.absoluteString, "https://files.example.test")
+        XCTAssertEqual(stale?.available, false)
+        XCTAssertEqual(stale?.returnCapable, true)
+        XCTAssertNil(editor.displayedFileTransferTestResult(for: gateway))
+
+        let next = "https://another.example.test"
+        editor.fileServerURLStrings[gateway] = next
+        let second = await editor.runFileTransferTest(for: gateway) { _ in passed }
+        XCTAssertEqual(second?.success, true)
+        await editor.validateAndSaveFileTransferConfig(urlString: next, for: gateway)
+        let ready = await SettingsManager.shared.fileTransferReadySnapshot(for: gateway)
+        XCTAssertEqual(ready?.baseURL.absoluteString, next)
+        XCTAssertEqual(ready?.returnCapable, false)
+        XCTAssertEqual(ready?.folderCapable, false)
+    }
+
     func testChangingServerDuringFileTestDropsOldSpinnerAndVerdict() async throws {
         try await assertFileTestInvalidation(forget: false)
     }

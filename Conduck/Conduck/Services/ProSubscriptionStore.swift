@@ -70,7 +70,7 @@ final class ProSubscriptionStore {
     @ObservationIgnored private var didStart = false
     @ObservationIgnored private var foregroundObserver: NSObjectProtocol?
     @ObservationIgnored private var initialRefresh: Task<Void, Never>?
-    @ObservationIgnored private var initialAccessWaiters: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored private var initialAccessWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     init(configuration: ProSubscriptionConfiguration = .current,
          loadRecords: @escaping @Sendable (String) async throws -> [ProEntitlementRecord] = ProSubscriptionStore.verifiedRecords,
@@ -125,12 +125,23 @@ final class ProSubscriptionStore {
 
     /// Async send preparation waits for the first signed entitlement read;
     /// synchronous storage still fails closed until that read has completed.
-    func awaitInitialAccess() async {
+    /// Only a pre-recording check may stop waiting early. Its caller then
+    /// uses the current restricted roster. The signed read and all actual
+    /// senders waiting for it continue independently.
+    func awaitInitialAccess(maximumWait: Duration? = nil) async {
         guard loadsAccessOnDemand else { return }
         guard isConfigured else { hasLoadedAccess = true; return }
         guard !hasLoadedAccess else { return }
+        let id = UUID()
+        let deadline = maximumWait.map { delay in
+            Task { [weak self] in
+                do { try await Task.sleep(for: delay) } catch { return }
+                self?.initialAccessWaiters.removeValue(forKey: id)?.resume()
+            }
+        }
+        defer { deadline?.cancel() }
         await withCheckedContinuation { continuation in
-            initialAccessWaiters.append(continuation)
+            initialAccessWaiters[id] = continuation
             if initialRefresh == nil {
                 initialRefresh = Task { [weak self] in await self?.refresh() }
             }
@@ -166,7 +177,7 @@ final class ProSubscriptionStore {
         appliedGeneration = generation
         let waiters = initialAccessWaiters
         initialAccessWaiters.removeAll()
-        for waiter in waiters { waiter.resume() }
+        for waiter in waiters.values { waiter.resume() }
         let pendingRefreshes = refreshWaiters
         refreshWaiters.removeAll()
         for waiter in pendingRefreshes { waiter.resume() }

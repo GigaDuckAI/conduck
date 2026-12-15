@@ -980,8 +980,8 @@ final class SettingsViewModelPairingEnvironment: PairingImportEnvironment {
     /// it reads as a second, smaller problem rather than the same class of
     /// failure — and the sheet has no Troubleshoot chip to reach the fix.
     func runFileTest(for target: RemoteAgentRef) async -> PairingFileTestResult {
-        await viewModel.runFileTransferTest(for: target)
-        let result = viewModel.fileTransferTestResults[target]
+        // A superseded or concurrent probe cannot borrow a previous pass.
+        let result = await viewModel.runFileTransferTest(for: target)
         let failure = result?.failure
         return PairingFileTestResult(
             // `success`, not `success && returnCapable`. A lane whose server

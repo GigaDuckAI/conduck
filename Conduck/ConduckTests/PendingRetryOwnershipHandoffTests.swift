@@ -240,6 +240,32 @@ final class PendingRetryOwnershipHandoffTests: XCTestCase {
 
     // MARK: - The surfaces' shape
 
+    @MainActor
+    func testRetryUsesTappedThreadAndRefusesDeletionOrDestinationChange() async throws {
+        let settings = SettingsManager(dependencies: .inMemory())
+        let conversations = ConversationStore(inMemory: true)
+        let original = try await conversations.createConversation(backend: "hermes")
+        let first = try XCTUnwrap(URL(string: "https://first.example.test"))
+        let second = try XCTUnwrap(URL(string: "https://second.example.test"))
+        await settings.setRemoteAgentURL(first, for: .builtin(.hermes))
+        await settings.setRemoteAgentAuthScheme(.none, for: .builtin(.hermes))
+
+        let target = PendingRetryChatTarget(conversationID: original.id, picker: .builtin(.openclaw))
+        let captured = await target.snapshot(settings: settings, store: conversations)
+        XCTAssertEqual(captured?.url, first)
+        XCTAssertNotEqual(target, PendingRetryChatTarget(conversationID: UUID(), picker: .builtin(.openclaw)))
+        XCTAssertNotEqual(PendingRetryChatTarget(conversationID: nil, picker: .builtin(.hermes)),
+                          PendingRetryChatTarget(conversationID: nil, picker: .builtin(.openclaw)))
+
+        await settings.setRemoteAgentURL(second, for: .builtin(.hermes))
+        let changed = await target.snapshot(settings: settings, store: conversations)
+        let edited = try XCTUnwrap(changed)
+        XCTAssertEqual(captured?.hasSameDispatchDestination(as: edited), false)
+        try await conversations.deleteConversation(id: original.id)
+        let deleted = await target.snapshot(settings: settings, store: conversations)
+        XCTAssertNil(deleted)
+    }
+
     /// The iOS card renews while the provider works and checks that it still
     /// owns the capture before anything it cannot take back.
     func testTheCardRenewsWhileItWorksAndChecksOwnershipBeforeItHandsTheWordsOn() throws {
@@ -260,11 +286,14 @@ final class PendingRetryOwnershipHandoffTests: XCTestCase {
             + "surface sends words another surface has already sent."
         )
         let handOff = try XCTUnwrap(
-            attempt.range(of: "sendTurn(recoveredTranscript)"),
+            attempt.range(of: "sendTurn(recoveredTranscript, expectedRef: chatGateway.ref,"),
             "The Chat hand-off is gone from this lane — update this guard."
         )
         XCTAssertLessThan(gate.upperBound, handOff.lowerBound,
                           "The ownership check must come BEFORE the words go anywhere.")
+        let match = try XCTUnwrap(attempt.range(of: "retryChatTarget == target"))
+        XCTAssertLessThan(match.upperBound, gate.lowerBound, "A navigation must leave the capture queued.")
+        XCTAssertTrue(attempt.contains("expectedConversationID: target.conversationID, retryGateway: chatGateway"))
 
         let work = try RefusalLaneSource.body(ofFunction: "finishWorkRetry", in: source, path: path)
         let confirm = try XCTUnwrap(

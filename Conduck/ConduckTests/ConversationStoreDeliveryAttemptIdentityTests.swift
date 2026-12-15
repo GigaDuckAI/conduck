@@ -531,6 +531,31 @@ final class ConversationStoreDeliveryAttemptIdentityTests: XCTestCase {
 
     // MARK: - Retry re-mints, and that is what re-arms the mark
 
+    func testFailedRetrySaveDoesNotAuthorizeDispatchOrConsumeTheFailure() async throws {
+        let store = makeStore()
+        let convo = try await store.createConversation(backend: "openclaw")
+        let turn = try await store.appendMessage(
+            role: "user", text: "hi", conversationID: convo.id,
+            sourceDevice: "phone", status: "sending"
+        )
+        await store.failTurn(messageID: turn.id, classification: nil)
+        let failed = try await storedMessage(turn.id, in: convo.id, store: store)
+        let failedAttempt = try XCTUnwrap(failed.deliveryAttemptID)
+
+        await store._failNextRetrySaveForTesting()
+        let refused = await store.beginRetry(messageID: turn.id)
+        XCTAssertFalse(refused, "A failed save cannot authorize a gateway request.")
+        let unchanged = try await storedMessage(turn.id, in: convo.id, store: store)
+        XCTAssertEqual(unchanged.status, "failed")
+        XCTAssertEqual(unchanged.deliveryAttemptID, failedAttempt)
+
+        let accepted = await store.beginRetry(messageID: turn.id)
+        XCTAssertTrue(accepted, "A later explicit Retry can claim the turn when storage recovers.")
+        let retried = try await storedMessage(turn.id, in: convo.id, store: store)
+        XCTAssertEqual(retried.status, "sending")
+        XCTAssertNotEqual(retried.deliveryAttemptID, failedAttempt)
+    }
+
     func testARetryMintsAFreshIdentityInTheSameCompareAndSet() async throws {
         let store = makeStore()
         let convo = try await store.createConversation(backend: "openclaw")

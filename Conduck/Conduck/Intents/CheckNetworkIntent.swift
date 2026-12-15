@@ -18,8 +18,8 @@
 //      A pointer at a gateway that is not set up HERE, or no chosen default at
 //      all on a device where several gateways work, both dead-end a NEW chat
 //      after the user has spoken; a capture that would have been appended to a
-//      working conversation is refused by neither. It costs two `SettingsManager`
-//      turns and no network, so it goes first.
+//      working conversation is refused by neither. An over-limit library
+//      may first need the initial subscription reading.
 //   2. THE SPEECH-TO-TEXT KEY, and ONLY when its absence is PROVABLE. A cloud
 //      preset with no key transcribes nothing, so `ConverseIntent` would refuse
 //      a recording the user has already made. Refused here, the words are never
@@ -79,6 +79,7 @@ struct CheckNetworkIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         // ONE snapshot turn. The verdict decides both what is refused and what
         // is said about it.
+        await SharedInboxRouting.awaitGatewayPreflight()
         let snap = await SettingsManager.shared.newChatPickerSnapshot()
         // The pointer arm, asked FIRST and through the router's own helper —
         // `resolveOrMint` reaches the default only when no live pointer answers.

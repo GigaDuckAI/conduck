@@ -1592,7 +1592,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             let indexedIDs = Set(entries.map(\.id))
             let files = inventory(in: container)
             let unreadableUnindexedCount = files.sidecars.filter { id in
-                !indexedIDs.contains(id) && files.audio[id] != nil
+                !indexedIDs.contains(id) && (files.audio[id] != nil || holdsWorkImage(id, in: container))
                     && readSidecar(for: id, in: container) == nil
             }.count
             let snapshot = PendingRetryDiagnosticSnapshot(
@@ -1616,6 +1616,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         _ = try? withExclusiveLock(in: container) {
             removeRetryFiles(
                 retaining: liveQueueLocked(from: defaults, in: container),
+                preserveDeferredRecords: true,
                 in: container
             )
         }
@@ -1632,7 +1633,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             defaults.removeObject(forKey: PendingRetryDefaultsKeys.queue)
             defaults.removeObject(forKey: PendingRetryDefaultsKeys.legacySlot)
             _ = defaults.synchronize()
-            removeRetryFiles(retaining: [], in: container)
+            removeRetryFiles(retaining: [], preserveDeferredRecords: false, in: container)
             remove(container.appendingPathComponent(PendingRetryFiles.legacyAudioName))
         }
     }
@@ -1773,9 +1774,9 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         // verdict and its words rather than as a capture with neither.
         for id in files.sidecars.sorted(by: { $0.uuidString < $1.uuidString })
         where !entries.contains(where: { $0.id == id }) {
-            guard files.audio[id] != nil else {
-                // An arm whose bytes never landed. There is no recording to
-                // protect and no retry that could succeed.
+            guard files.audio[id] != nil || holdsWorkImage(id, in: container) else {
+                // A Work capture may still owe a picture after its recording
+                // was retired. Only a record with neither payload is residue.
                 remove(container.appendingPathComponent(PendingRetryFiles.sidecar(id)))
                 continue
             }
@@ -2310,6 +2311,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
     /// sweep that could reach it would delete a recording no entry can name.
     private func removeRetryFiles(
         retaining entries: [PendingRetryMetadata],
+        preserveDeferredRecords: Bool,
         in container: URL
     ) {
         guard let children = try? FileManager.default.contentsOfDirectory(
@@ -2318,14 +2320,39 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             options: [.skipsHiddenFiles]
         ) else { return }
 
-        var retained: Set<String> = []
-        for metadata in entries {
-            for destination in PendingRetryDestination.allCases {
-                retained.insert(PendingRetryFiles.audio(metadata.id, destination))
+        var retainedIDs = Set(entries.map(\.id))
+        if preserveDeferredRecords {
+            // Reconciliation leaves an unindexed record in place when it
+            // cannot be read. Its audio or picture may be the only copy.
+            // A damaged Chat record still has a finite lifetime. Both files
+            // must be old since renewing a lease rewrites the record.
+            let names = Set(children.map(\.lastPathComponent))
+            let cutoff = Date().addingTimeInterval(-PendingRetryMetadata.transcriptionRetryTTL)
+            for name in names {
+                guard let id = PendingRetryFiles.sidecarID(name),
+                      !retainedIDs.contains(id),
+                      !names.contains(PendingRetryFiles.tombstone(id)) else { continue }
+                let chat = PendingRetryFiles.audio(id, .chat)
+                if names.contains(chat), !names.contains(PendingRetryFiles.workImage(id)),
+                   !names.contains(PendingRetryFiles.audio(id, .work)),
+                   [chat, name].allSatisfy({ filename in
+                       let url = container.appendingPathComponent(filename)
+                       guard let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+                        .contentModificationDate else { return false }
+                       return date < cutoff
+                   }) { continue }
+                retainedIDs.insert(id)
             }
-            retained.insert(PendingRetryFiles.transitionalAudio(metadata.id))
-            retained.insert(PendingRetryFiles.workImage(metadata.id))
-            retained.insert(PendingRetryFiles.sidecar(metadata.id))
+        }
+
+        var retained: Set<String> = []
+        for id in retainedIDs {
+            for destination in PendingRetryDestination.allCases {
+                retained.insert(PendingRetryFiles.audio(id, destination))
+            }
+            retained.insert(PendingRetryFiles.transitionalAudio(id))
+            retained.insert(PendingRetryFiles.workImage(id))
+            retained.insert(PendingRetryFiles.sidecar(id))
         }
 
         for child in children {

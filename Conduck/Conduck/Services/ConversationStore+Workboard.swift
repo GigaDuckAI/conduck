@@ -2795,9 +2795,10 @@ extension ConversationStore {
         let newKey = staged.vaultKey
 
         // Proved BEFORE anything the card names is disturbed, and without
-        // releasing the staging guard: a leaf that cannot be opened must not
+        // releasing the staging guard: a missing or incomplete leaf must not
         // cost the person the payload it was replacing.
-        if let newKey, await workAssetVault.readableKeys(among: [newKey]).isEmpty {
+        if let newKey,
+           await workAssetVault.readableByteCounts(among: [newKey])[newKey] != staged.byteSize {
             try? await workAssetVault.remove(newKey)
             throw WorkboardStoreError.materialPayloadUnavailable
         }
@@ -3101,8 +3102,8 @@ extension ConversationStore {
     /// ONLY WHEN THAT IS LOSSLESS — which is decided per physical row, against
     /// the lane that row claimed and the bytes that lane still holds:
     ///
-    /// - `.localVault`: its leaf must still be readable. The swap staged under
-    ///   a fresh key and released nothing before the confirmation, so it is.
+    /// - `.localVault`: its leaf must still be readable at its recorded length.
+    ///   A reattach may itself be repairing a truncated payload.
     /// - `.syncedPayload`: a complete blob the row NAMED must still answer for
     ///   this material — the pairing, not merely some blob under its id. The
     ///   swap deliberately leaves the old blob rows standing until the new leaf
@@ -3148,9 +3149,9 @@ extension ConversationStore {
     ) async -> Bool {
         guard !priorRows.isEmpty else { return false }
         let priorKeys = Set(priorRows.compactMap(\.localVaultKey))
-        let readable = priorKeys.isEmpty
-            ? []
-            : await workAssetVault.readableKeys(among: priorKeys)
+        let priorByteCounts = priorKeys.isEmpty
+            ? [:]
+            : await workAssetVault.readableByteCounts(among: priorKeys)
         // Per PAIRING rather than per material: merged rows can name different
         // publications, and each is restorable only if the blob it named is
         // still there. In practice this is one query.
@@ -3173,7 +3174,8 @@ extension ConversationStore {
             guard let lane = WorkMaterialStorageMode(rawValue: rawLane) else { return false }
             switch lane {
             case .localVault:
-                guard let key = prior.localVaultKey, readable.contains(key) else { return false }
+                guard let key = prior.localVaultKey, let size = prior.byteSize,
+                      priorByteCounts[key] == size else { return false }
             case .syncedPayload:
                 guard provenPairings.contains(prior.pairing) else { return false }
             case .metadataOnly:
@@ -4135,8 +4137,10 @@ extension ConversationStore {
                 pairedWith: payloadSource.2
             )
         case .localVault:
-            guard let key = payloadSource.1 else { return nil }
-            return try? await workAssetVault.data(for: key)
+            guard let key = payloadSource.1,
+                  let data = try? await workAssetVault.data(for: key),
+                  Int64(data.count) == payloadSource.2.byteSize else { return nil }
+            return data
         }
     }
 
@@ -4145,7 +4149,7 @@ extension ConversationStore {
     /// nil; callers may materialize those bounded bytes into a temporary file.
     func localURLForWorkMaterial(id: UUID) async throws -> URL? {
         guard let record = try await fetchWorkMaterial(id: id),
-              record.storageMode == .localVault,
+              record.storageMode == .localVault, record.hasPayload,
               let key = record.localVaultKey else { return nil }
         return try await workAssetVault.url(for: key)
     }
@@ -4189,9 +4193,9 @@ extension ConversationStore {
         guard !materials.isEmpty else { return [] }
 
         let vaultKeys = Set(materials.compactMap(\.localVaultKey))
-        var availableLocalKeys: Set<String> = []
+        var localByteCounts: [String: Int64] = [:]
         if !vaultKeys.isEmpty {
-            availableLocalKeys = await readableVaultKeys(among: vaultKeys)
+            localByteCounts = await readableVaultByteCounts(among: vaultKeys)
         }
 
         // Only a card that CLAIMS synced bytes asks the payload store anything,
@@ -4222,7 +4226,7 @@ extension ConversationStore {
 
         return materials.map {
             $0.record(
-                availableLocalKeys: availableLocalKeys,
+                localByteCounts: localByteCounts,
                 completeBlobMaterialIDs: completeBlobMaterialIDs
             )
         }
@@ -4237,11 +4241,11 @@ extension ConversationStore {
     /// whole set, not one per card: each is a hop onto the vault actor, so a
     /// per-card loop queues a board's worth of round trips behind every write
     /// in flight, on the path a board refresh runs on.
-    private func readableVaultKeys(among keys: Set<String>) async -> Set<String> {
+    private func readableVaultByteCounts(among keys: Set<String>) async -> [String: Int64] {
         #if CONDUCK_TESTING
         projectionVaultReadabilityCallsForTesting += 1
         #endif
-        return await workAssetVault.readableKeys(among: keys)
+        return await workAssetVault.readableByteCounts(among: keys)
     }
 
     private func fetchWorkItems(
@@ -4831,12 +4835,12 @@ extension ConversationStore {
             canonicalOrder = ConversationStore.canonicalOrder(of: row)
         }
 
-        /// Both sets are resolved once per fetch by `workMaterialRecords(for:)`
+        /// Both lookups are resolved once per fetch by `workMaterialRecords(for:)`
         /// and handed in whole. A row answers from them and reaches nothing
         /// else: a projection that could probe the filesystem or the payload
         /// store per card is the shape this signature refuses.
         func record(
-            availableLocalKeys: Set<String>,
+            localByteCounts: [String: Int64],
             completeBlobMaterialIDs: Set<UUID>
         ) -> WorkMaterialRecord {
             let availability: WorkMaterialAvailability
@@ -4852,7 +4856,10 @@ extension ConversationStore {
                 // membership of this set already carries both.
                 availability = completeBlobMaterialIDs.contains(id) ? .synced : .syncedPending
             case .localVault:
-                availability = localVaultKey.map(availableLocalKeys.contains) == true
+                // A killed streaming repair may leave a readable prefix at
+                // the key the card already names. Only the complete file
+                // authorizes the drainer to delete the queued original.
+                availability = localVaultKey.flatMap { localByteCounts[$0] } == byteSize
                     ? .availableLocally : .unavailableOnThisDevice
             }
             return WorkMaterialRecord(

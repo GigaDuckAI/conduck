@@ -765,6 +765,10 @@ final class SettingsViewModel {
     /// than letting it describe a config it never probed.
     var fileTransferTestSignatures: [RemoteAgentRef: FileTransferTestSignature] = [:]
 
+    /// Process-local identity of the tested server and credential. No
+    /// password is retained by the editor to validate a later Save.
+    @ObservationIgnored private var testedFileIdentities: [RemoteAgentRef: String] = [:]
+
     /// Per-ref credential generation, bumped on every successful credential
     /// write (regenerate / pairing import). Part of `FileTransferTestSignature`,
     /// so a verdict earned against the OLD password can never resurrect after a
@@ -4217,38 +4221,22 @@ final class SettingsViewModel {
         )
         let carriedVerdict: FileTransferTestResult? =
             (fileTransferTestSignatures[ref] == newSignature) ? fileTransferTestResults[ref] : nil
-        let carriedPass = carriedVerdict?.success == true
-        // The listing half of the carried verdict, and only when it settled —
-        // "settled" defined once, on the result itself, so this path and the
-        // staged-verdict commit cannot disagree about what counts as evidence.
-        let carriedSettledListing: Bool? =
-            carriedPass ? carriedVerdict?.settledReturnCapability : nil
-
-        // ONE actor hop commits URL + pin + capability + availability together
-        // (no suspension inside), so a concurrent `fileTransferSnapshot` sees
-        // either the old consistent tuple or the new one — never Ready over a
-        // mixed half-write. Availability re-earns at the commit ONLY when a
-        // passing verdict proves exactly this tuple; capability persists only
-        // with that pass (a carried failure has no real capability signal).
-        // The commit also transitions the device-local probe provenance in the
-        // same hop — local test proof follows availability (a carried pass IS
-        // this device's staged pass) and the silent-probe markers re-arm — so
-        // the KVS-mirror revocation doctrine (no device or peer may pair the
-        // new tuple with a Ready/proof the OLD tuple earned) holds by
-        // construction. See `commitFileTransferConfig`.
-        await SettingsManager.shared.commitFileTransferConfig(
-            url: parsedURL,
-            pin: pin,
-            folderCapable: carriedPass ? carriedVerdict?.folderCapable : nil,
-            // A tuple commit RESETS the listing verdict by default, because the
-            // verdict described whatever server the old tuple pointed at. Only a
-            // draft test that SETTLED the question against exactly this tuple
-            // may state one — an unsettled draft pass resets like everything
-            // else, since nothing measured the new server.
-            returnCapable: carriedSettledListing.map { .set($0) } ?? .resetToUnknown,
-            available: carriedPass,
-            for: ref
+        let committed = await SettingsManager.shared.saveFileTransferDraft(
+            url: parsedURL, pin: pin, for: ref,
+            savedURL: persistedFileTransferSignature(for: ref)?.url, savedPin: fileServerPersistedPins[ref],
+            verdict: carriedVerdict, testedIdentity: testedFileIdentities[ref]
         )
+        guard case .saved(let carriedPass) = committed else {
+            fileTransferTestResults[ref] = nil
+            fileTransferTestSignatures[ref] = nil
+            testedFileIdentities[ref] = nil
+            fileServerValidationStates[ref] = .invalid(message: String(
+                localized: "fileTransfer.save.changed",
+                defaultValue: "File server settings changed. Reopen this screen and test the connection again.",
+                bundle: AppLocalization.bundle, locale: AppLocalization.locale
+            ))
+            return
+        }
         if carriedPass {
             fileTransferAvailableRefSet.insert(ref)
         } else {
@@ -4446,21 +4434,25 @@ final class SettingsViewModel {
     /// a live lane that just failed its own test must stop advertising Ready,
     /// and a pass must not demand a pointless Save (Decision C: availability
     /// only ever flips true on a full write+read pass).
-    func runFileTransferTest(for ref: RemoteAgentRef) async {
+    @discardableResult
+    func runFileTransferTest(
+        for ref: RemoteAgentRef,
+        probe: (SettingsManager.FileTransferSnapshot) async -> FileTransferTestResult = {
+            await FileServerClient.runConnectionTest(snapshot: $0)
+        }
+    ) async -> FileTransferTestResult? {
         // Re-entrancy guard: check AND insert happen synchronously before the
         // first suspension point (MainActor-atomic), so two rapid taps can't
         // both pass the guard and race two probes over the same shared
         // result/availability state. Every await below runs inside the guard.
-        guard !fileTransferTestRunning.contains(ref) else { return }
+        guard !fileTransferTestRunning.contains(ref) else { return nil }
         fileTransferTestRunning.insert(ref)
+        testedFileIdentities[ref] = nil
+        fileTransferTestResults[ref] = nil
+        fileTransferTestSignatures[ref] = nil
         defer { fileTransferTestRunning.remove(ref) }
 
-        // Draft-format gate — publish the same `.invalid` the save path uses
-        // (macOS has no banner; the inline row is the only surface) and bail
-        // before any network. An unparseable draft has no signature; still
-        // publish a FAILED result (and clear any prior signature) so a caller
-        // reading the raw results dict — the pairing sheet's file stage —
-        // never sees a stale earlier verdict as this attempt's outcome.
+        // A malformed draft must fail before any network request.
         guard let signature = fileTransferDraftSignature(for: ref) else {
             fileServerValidationStates[ref] = .invalid(
                 message: Self.fileServerURLRejectionMessage(
@@ -4472,27 +4464,24 @@ final class SettingsViewModel {
                 success: false,
                 failure: .fileTransferNotConfigured
             )
-            fileTransferTestSignatures.removeValue(forKey: ref)
-            return
+            return fileTransferTestResults[ref]
         }
         fileServerValidationStates[ref] = .valid
 
-        guard let baseURL = URL(string: signature.url),
-              let credential = await SettingsManager.shared.getFileServerCredential(for: ref) else {
-            // No stored credential — surface a not-configured result at the
-            // first stage rather than firing a doomed network probe. If this
-            // was the live tuple, availability fails closed (parity with a
-            // failed probe of the persisted config).
+        let saved = persistedFileTransferSignature(for: ref)
+        let testingSaved = saved == signature
+        let credential = await SettingsManager.shared.fileServerCredentialForProbe(
+            for: ref, savedURL: saved?.url, savedPin: fileServerPersistedPins[ref]
+        )
+        guard fileTransferDraftSignature(for: ref) == signature else { return nil }
+        guard let baseURL = URL(string: signature.url), let credential, !credential.isEmpty else {
+            // No probe ran. A locked Keychain is not evidence that the server
+            // failed, and may not revoke another device's test.
             fileTransferTestResults[ref] = FileTransferTestResult(
-                reachedStage: .reachability,
-                success: false,
-                failure: .fileTransferNotConfigured
+                reachedStage: .reachability, success: false, failure: .fileTransferNotConfigured
             )
             fileTransferTestSignatures[ref] = signature
-            if persistedFileTransferSignature(for: ref) == signature {
-                await dropFileTransferAvailability(for: ref)
-            }
-            return
+            return fileTransferTestResults[ref]
         }
 
         // Snapshot assembled from the DRAFT tuple + the stored credential.
@@ -4506,33 +4495,28 @@ final class SettingsViewModel {
             available: false,
             folderCapable: true
         )
-        let result = await FileServerClient.runConnectionTest(snapshot: snapshot)
+        let result = await probe(snapshot)
+        guard fileTransferDraftSignature(for: ref) == signature else { return nil }
 
-        // Stale-result rejection: the user may have edited the draft (or rotated
-        // the credential) while the probe was in flight — a verdict for a tuple
-        // no longer on screen must land in the bin, not in the UI.
-        guard fileTransferDraftSignature(for: ref) == signature else { return }
-
+        if testingSaved {
+            // Compare and write in the same actor turn, as Diagnostics does.
+            guard await SettingsManager.shared.commitFileTestResultIfCurrent(
+                result, for: ref, expected: snapshot
+            ) else { return nil }
+            if result.success {
+                fileTransferAvailableRefSet.insert(ref)
+            } else {
+                fileTransferAvailableRefSet.remove(ref)
+            }
+            await refreshFileTransferUploadOnlyMirror(for: ref)
+        } else {
+            guard await SettingsManager.shared.getFileServerCredential(for: ref) == credential else { return nil }
+        }
+        guard fileTransferDraftSignature(for: ref) == signature else { return nil }
+        testedFileIdentities[ref] = snapshot.identitySignature
         fileTransferTestResults[ref] = result
         fileTransferTestSignatures[ref] = signature
-
-        // Availability moves ONLY when the probed tuple is the persisted tuple.
-        // A draft probe stages its verdict for Save to carry. Everything the
-        // result durably concludes — readiness, folder capability, the listing
-        // verdict, this device's local test proof — lands through the ONE
-        // commit `SettingsManager` exposes for a staged test, which the
-        // Diagnostics screen's copy of this flow calls too. That shared hop is
-        // deliberate: while each screen spelled its own persistence they
-        // drifted, and the one that forgot the listing verdict left a lane
-        // green everywhere while dispatch quietly stopped naming folders.
-        guard persistedFileTransferSignature(for: ref) == signature else { return }
-        await SettingsManager.shared.commitStagedFileTransferResult(result, for: ref)
-        if result.success {
-            fileTransferAvailableRefSet.insert(ref)
-        } else {
-            fileTransferAvailableRefSet.remove(ref)
-        }
-        await refreshFileTransferUploadOnlyMirror(for: ref)
+        return result
     }
 
     /// Re-read `ref`'s stored listing verdict into the published mirror the
@@ -4714,6 +4698,7 @@ final class SettingsViewModel {
         fileServerValidationStates[ref] = .unset
         fileTransferTestResults.removeValue(forKey: ref)
         fileTransferTestSignatures.removeValue(forKey: ref)
+        testedFileIdentities[ref] = nil
         fileServerCredentialGenerations.removeValue(forKey: ref)
         fileServerPersistedURLStrings[ref] = ""
         fileServerPersistedPins.removeValue(forKey: ref)
