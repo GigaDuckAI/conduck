@@ -1346,7 +1346,7 @@ struct DictationPopoverView: View {
     private func replyView(reply: MessageRecord) -> some View {
         let long = isLongReply(reply)
         return ScrollView {
-            StructuredText(markdown: reply.text)
+            StructuredText(reply.text, parser: ReplyMathParser())
                 // Reply text is untrusted: markup attachment URLs are refused (so a
                 // `![](https://…)` in an answer can never originate a fetch) and a
                 // link tap only reaches the system for a web/mail scheme — any other

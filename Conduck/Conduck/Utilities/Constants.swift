@@ -1143,7 +1143,7 @@ enum Constants {
     /// display. Default is generous (voice threads are short; a high cap is
     /// effectively "all") and conservative on cost — the user pays their own
     /// LLM bill, so trimming is the only client-side cost lever.
-    static let contextMaxTurns = 40
+    nonisolated static let contextMaxTurns = 40
 
     /// Inline image-history window for the DEFAULT `.recent` policy: the count
     /// of most-recent IMAGE-BEARING prior turns whose images ride the wire as

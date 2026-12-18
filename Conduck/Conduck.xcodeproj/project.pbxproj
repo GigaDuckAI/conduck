@@ -36,12 +36,14 @@
 		76D89192A7CC71C5BB1165A3 /* WatchHeadlessDrainDecisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2EE5C9F3DEA04EE0F93679 /* WatchHeadlessDrainDecisionTests.swift */; };
 		770C2F6AF15A5192868D3750 /* WatchTempScratchSweeperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C977508A9E53ACCD66520ABE /* WatchTempScratchSweeperTests.swift */; };
 		81BC91FF3F9DF8A6B54931C6 /* WatchDraftMintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD013915D6DC49FEF67B48F1 /* WatchDraftMintTests.swift */; };
+		849BA8FCFAD31D3DAAFB979F /* WatchReplyMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F3073C4E33BADEA027BE846 /* WatchReplyMathTests.swift */; };
 		8718AFBC91AC4556CE661DD7 /* WatchArmActivationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A317365301218A5EE4D2D9B /* WatchArmActivationTests.swift */; };
 		88896A7728AF0FEA2853BEDB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 50484C38EFB50AF68146AA9B /* Foundation.framework */; };
 		89700A11ABA1C9AF465DA4E0 /* WatchReplySpeakerFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEFC36B01C1F38EA15DA7611 /* WatchReplySpeakerFallbackTests.swift */; };
 		BACA6CA80A16CA4946FA2799 /* WatchDiagnosticsReporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7962D7C5DB078A44B543DBC8 /* WatchDiagnosticsReporterTests.swift */; };
 		C03497D936DB6031248B40CE /* WatchConverseCompletionVerdictTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AD4C033BF02CCA1CBEDBFAD /* WatchConverseCompletionVerdictTests.swift */; };
 		C6486202BB44DA8DF866B51B /* WatchObservabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8036F5A26DD045BFB31148B6 /* WatchObservabilityTests.swift */; };
+		C888300ED4C51FB85B6D1A90 /* Textual in Frameworks */ = {isa = PBXBuildFile; productRef = 3B6160EB19073C2FA9A6DACB /* Textual */; };
 		CA74F9FE545A829EE9461748 /* StorageTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36E62931BCA561FF7562C5E2 /* StorageTestSupport.swift */; };
 		F931ABD9E6AEA0D93CFD338D /* WatchConversationViewModelRefreshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E411F3AF5A7364E4CCE5578D /* WatchConversationViewModelRefreshTests.swift */; };
 		FE2BBA31EA6030DB1561E93B /* WatchTTSClientGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2694DF31E04092B32E20C0 /* WatchTTSClientGuardTests.swift */; };
@@ -159,6 +161,7 @@
 		63ST00012F6A1B0A00ST0001 /* ShareTargetFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ShareTargetFilter.swift; path = ConduckShareExtensionMac/ShareTargetFilter.swift; sourceTree = SOURCE_ROOT; };
 		63WC00012F6A1B0A00WC0001 /* WebPageCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WebPageCapture.swift; path = ConduckShareExtensionMac/WebPageCapture.swift; sourceTree = SOURCE_ROOT; };
 		6B93B045C08A26D6489E3498 /* WatchNotificationPrivacyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchNotificationPrivacyTests.swift; sourceTree = "<group>"; };
+		6F3073C4E33BADEA027BE846 /* WatchReplyMathTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchReplyMathTests.swift; sourceTree = "<group>"; };
 		7962D7C5DB078A44B543DBC8 /* WatchDiagnosticsReporterTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchDiagnosticsReporterTests.swift; sourceTree = "<group>"; };
 		8036F5A26DD045BFB31148B6 /* WatchObservabilityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchObservabilityTests.swift; sourceTree = "<group>"; };
 		AA2694DF31E04092B32E20C0 /* WatchTTSClientGuardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchTTSClientGuardTests.swift; sourceTree = "<group>"; };
@@ -287,6 +290,7 @@
 				Utilities/AccessibilityAnnouncer.swift,
 				Utilities/Constants.swift,
 				Utilities/OpenRouterAttribution.swift,
+				Utilities/ReplyMath.swift,
 				Views/Conversation/MessageRowFormatters.swift,
 			);
 			target = 630432CD2FB759DB00994EC0 /* ConduckWatch Watch App */;
@@ -389,6 +393,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C888300ED4C51FB85B6D1A90 /* Textual in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -512,6 +517,7 @@
 				63C0DE110000000000000041 /* WatchRelayQueueRetryabilityTests.swift */,
 				63C0DE110000000000000051 /* WatchConversationRowStateTests.swift */,
 				F0EF64500663EC6EE41C8B53 /* WatchEndpointPolicyTests.swift */,
+				6F3073C4E33BADEA027BE846 /* WatchReplyMathTests.swift */,
 			);
 			path = ConduckWatchTests;
 			sourceTree = "<group>";
@@ -567,6 +573,9 @@
 				630432CF2FB759DB00994EC0 /* ConduckWatch Watch App */,
 			);
 			name = "ConduckWatch Watch App";
+			packageProductDependencies = (
+				3B6160EB19073C2FA9A6DACB /* Textual */,
+			);
 			productName = "ConduckWatch Watch App";
 			productReference = 630432CE2FB759DB00994EC0 /* ConduckWatch Watch App.app */;
 			productType = "com.apple.product-type.application";
@@ -854,6 +863,7 @@
 				63C0DE110000000000000042 /* WatchRelayQueueRetryabilityTests.swift in Sources */,
 				63C0DE110000000000000052 /* WatchConversationRowStateTests.swift in Sources */,
 				4F2AD362126125855445A095 /* WatchEndpointPolicyTests.swift in Sources */,
+				849BA8FCFAD31D3DAAFB979F /* WatchReplyMathTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1865,6 +1875,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		3B6160EB19073C2FA9A6DACB /* Textual */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 63TX00012F6A1B0A00TX0001 /* XCRemoteSwiftPackageReference "textual" */;
+			productName = Textual;
+		};
 		63CC00022F6A1B0A00A00002 /* KeyboardShortcuts */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 63CC00012F6A1B0A00A00001 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */;

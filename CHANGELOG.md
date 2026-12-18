@@ -7,6 +7,24 @@ and build number Apple shows — and matches `v<version>-<build>` in this
 repository. Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
+## [1.7.2-21] — equations in chat and clearer photo uploads (unreleased)
+
+### Added
+
+- AI replies on iPhone, iPad, Mac and Apple Watch display common LaTeX
+  formulas inline and on separate lines. Existing replies use the same
+  local renderer. Scroll wide equations horizontally on Apple Watch.
+- On iPhone and iPad, photo messages show upload progress and offer guidance
+  when the upload stops advancing.
+
+### Fixed
+
+- Stop works during preparation of a photo message, including after
+  leaving and reopening the chat.
+- A stalled photo selection on iPhone or iPad can be removed and tried
+  again. A failed selection no longer disappears from a message on send.
+- Preparing a long chat skips photos outside the conversation context.
+
 ## [1.7.1-20] — safer retries and more reliable connections
 
 ### Fixed

@@ -585,14 +585,11 @@ enum ThinkingPhase: Equatable {
     /// Speech-to-text in flight — the dictated text doesn't exist yet, so no
     /// user bubble and no elapsed clock (the phase is brief).
     case transcribing
-    /// The turn exists locally and no request-body byte has left the device —
-    /// attachments, the durable write, history assembly, credential resolution,
-    /// and on iOS the upload itself until it starts moving. Deliberately
-    /// distinct from `.answering`: nothing has reached the gateway yet, so
-    /// claiming it is working would be a lie.
+    /// The turn exists locally, but the request has not finished uploading.
+    /// On iOS this can include a partial upload on a slow connection.
     case sending
-    /// Nothing has left the device AND this device has no usable network path,
-    /// so the parked request cannot move until one returns. NEVER names a
+    /// The upload is incomplete AND this device has no usable network path,
+    /// so the request cannot move until one returns. NEVER names a
     /// gateway: the user's server is not the thing that is unreachable, their
     /// radio is, and naming the server would implicate it for the phone's own
     /// state. The wait is unbounded by design and the user ends it with Stop —
@@ -605,6 +602,30 @@ enum ThinkingPhase: Equatable {
     /// silently folds in minutes of parked waiting.
     case answering
 }
+
+#if os(iOS)
+/// The counters cover the whole chat request, including history, and are
+/// independent of any optional original-file upload. A quiet interval is
+/// only a reason to offer help. It never cancels a send or implies failure.
+struct PhotoUploadPresentation {
+    let fraction: Double
+    let percent: Int
+    private let lastProgressAt: Date
+
+    init?(phase: ThinkingPhase, progress: PhotoUploadProgress?) {
+        guard phase == .sending, let progress,
+              progress.sent >= 0, progress.sent < progress.expected else { return nil }
+        fraction = Double(progress.sent) / Double(progress.expected)
+        // Never show 100% while the final bytes are still leaving.
+        percent = min(99, Int(Double(progress.sent) * 100 / Double(progress.expected)))
+        lastProgressAt = progress.lastProgressAt
+    }
+
+    func needsGuidance(at now: Date) -> Bool {
+        now.timeIntervalSince(lastProgressAt) >= 30
+    }
+}
+#endif
 
 /// Pure label resolver for the agent-side "thinking" row. Foundation-only +
 /// watch-safe (the file is a member of both targets), so
@@ -643,7 +664,7 @@ enum ThinkingIndicator {
 
 /// Which phase a turn that is live ON THIS DEVICE is actually in, decided from
 /// the two facts the client can prove: when the turn claimed the conversation,
-/// and whether any of its request body has left the device.
+/// and whether the request body has finished leaving the device.
 ///
 /// PURE AND FOUNDATION-ONLY, so the honesty rule is testable with no socket, no
 /// `URLSession` and no view (mirrors `WatchConverseCompletionVerdict`). The
@@ -662,8 +683,8 @@ enum ThinkingIndicator {
 enum LiveTurnPhaseResolver {
     /// - Parameter liveSince: when a turn on this device claimed the
     ///   conversation, or nil when nothing is live here.
-    /// - Parameter dispatchedAt: when the first request-body byte left the
-    ///   device, or nil while none has. Monotone at its source — once stamped it
+    /// - Parameter dispatchedAt: on iOS, when the request body finished uploading
+    ///   or the first response arrived. Monotone at its source — once stamped it
     ///   is never cleared — so this resolver can never walk a row back out of
     ///   `.answering` into a phase that implies nothing was sent.
     /// - Parameter pathIsUnsatisfied: true ONLY for `NWPath.Status.unsatisfied`.

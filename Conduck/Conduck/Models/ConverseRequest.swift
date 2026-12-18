@@ -196,6 +196,18 @@ nonisolated struct ConverseRequest: Encodable, Sendable {
         static let empty = AssembledPriorTurns(turns: [], shape: .empty)
     }
 
+    /// Drop the current message before counting prior turns. Take the same
+    /// slice before reading image bytes as when building the outgoing request.
+    static func historyWindow(
+        _ records: [MessageRecord], excludingNewUserText text: String?
+    ) -> ArraySlice<MessageRecord> {
+        var prior = records[...]
+        if let text, let last = prior.last, last.role == "user", last.text == text {
+            prior.removeLast()
+        }
+        return prior.suffix(Constants.contextMaxTurns)
+    }
+
     /// Map a conversation's stored `MessageRecord`s into the wire
     /// `[Message]` array (the OAI `role`/`content` shape), oldest → newest.
     /// `RemoteAgentClient.assembleMessages` then appends the new user turn
@@ -280,25 +292,7 @@ nonisolated struct ConverseRequest: Encodable, Sendable {
         imagePolicy: ImageHistoryPolicy = .default,
         dispatchFileLaneID: String? = nil
     ) -> AssembledPriorTurns {
-        var working = records
-        if let newUserText,
-           let last = working.last,
-           last.role == "user",
-           last.text == newUserText {
-            working.removeLast()
-        }
-
-        // THE CONTEXT TRIM, applied here rather than only downstream. The mapping
-        // below is one turn per record, so `assembleMessages`' `suffix(cap)` over
-        // the mapped turns is the same cut as this `suffix(cap)` over the records
-        // — taken AFTER the exclusion above, exactly as it sees them. Doing it
-        // first is what keeps two things true that a later trim cannot repair: an
-        // inline-window slot is never spent on a turn the wire drops, and the
-        // `PriorTurnShape` returned below counts only parts a gateway receives (a
-        // long thread otherwise records images and file blocks that never rode).
-        if working.count > Constants.contextMaxTurns {
-            working = Array(working.suffix(Constants.contextMaxTurns))
-        }
+        let working = historyWindow(records, excludingNewUserText: newUserText)
 
         // Decide, per image-bearing turn, its DISPOSITION (inline / reference /
         // expire). Walk most-recent → oldest with one shared image-bearing

@@ -4923,7 +4923,11 @@ actor ConversationStore {
     /// kill — a stale clear landing after a later acknowledgement, or a stale
     /// acknowledgement landing after a clear, silencing a live failure with no
     /// way for the user to get the mark back.
-    func beginRetry(messageID: UUID) async -> Bool {
+    ///
+    /// “Resend without photo” changes this conversation's history policy in
+    /// the same save. Losing the claim, targeting a different thread or a
+    /// failed save must leave the policy untouched.
+    func beginRetry(messageID: UUID, omittingPhotosIn conversationID: UUID? = nil) async -> Bool {
         if usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         guard retryClaims.insert(messageID).inserted else { return false }
         defer { retryClaims.remove(messageID) }
@@ -4948,6 +4952,11 @@ actor ConversationStore {
                let projectID = conversation.value(forKey: "projectID") as? UUID {
                 do { try Self.validateWorkProjectActivity(projectID, access: self.proAccessProvider(), in: context) }
                 catch { return false }
+            }
+            if let conversationID {
+                guard let owner = message.value(forKey: "conversation") as? NSManagedObject,
+                      owner.value(forKey: "id") as? UUID == conversationID else { return false }
+                owner.setValue(true, forKey: "hideEarlierPhotos")
             }
             message.setValue("sending", forKey: "status")
             // New attempt, new identity — see the header. Nothing preserves the
@@ -6641,7 +6650,9 @@ actor ConversationStore {
     /// compares against a different attempt: it never matches, so the row stays
     /// red permanently and re-opening the thread rewrites the same
     /// non-matching value.
-    func fetchMessages(for conversationID: UUID) async throws -> [MessageRecord] {
+    /// With a limit, fetch from the newest end so old messages and their
+    /// attachments never fault into memory. Both paths return oldest first.
+    func fetchMessages(for conversationID: UUID, newestLimit: Int? = nil) async throws -> [MessageRecord] {
         try await ensureLoaded()
         let contextLease = try await newReadContextLease()
         defer { contextLease.finish() }
@@ -6652,9 +6663,13 @@ actor ConversationStore {
             request.predicate = NSPredicate(
                 format: "conversation.id == %@", conversationID as CVarArg
             )
+            if let newestLimit {
+                guard newestLimit > 0 else { return [] }
+                request.fetchLimit = newestLimit
+            }
             request.sortDescriptors = [
-                NSSortDescriptor(key: "createdAt", ascending: true),
-                NSSortDescriptor(key: "id", ascending: true)
+                NSSortDescriptor(key: "createdAt", ascending: newestLimit == nil),
+                NSSortDescriptor(key: "id", ascending: newestLimit == nil)
             ]
             // Authoritative read by construction — see `fetchConversations`: a
             // fresh background context holds no registered objects, so a
@@ -6663,7 +6678,8 @@ actor ConversationStore {
             // refresh dance, no merge-timing dependency — the reload is
             // deterministic (a user turn can never keep its "sending" spinner
             // after the reply already landed).
-            let objects = try context.fetch(request)
+            var objects = try context.fetch(request)
+            if newestLimit != nil { objects.reverse() }
             return objects.map { MessageRecord(managedObject: $0) }
         }
         Self.logFetchIfSlow("fetch.messages", start: start, rows: records.count)

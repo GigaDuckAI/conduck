@@ -151,21 +151,17 @@ struct AppIdentityHeader: View {
             identity
             DisclosureGroup(isExpanded: $showsChanges) {
                 VStack(alignment: .leading, spacing: 10) {
-                    #if os(macOS)
-                    Text(LocalizedStringResource("settings.whatsNew.mac",
-                    defaultValue: "If a chat disappears while you’re replying from the menu bar, you can retry in a new chat with the same gateway.",
-                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    #else
-                    Text(LocalizedStringResource("settings.whatsNew.ios",
-                    defaultValue: "Voice retries stay with the chat you chose. Late replies on Apple Watch or in Shortcuts no longer change where your next message goes.",
-                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    Text(LocalizedStringResource("settings.whatsNew.math",
+                        defaultValue: "Read fractions, powers and other LaTeX formulas directly in AI replies, including in earlier chats.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    #if os(iOS)
+                    Text(LocalizedStringResource("settings.whatsNew.photos",
+                        defaultValue: "See upload progress when sending photos. If the upload stalls, you can stop it and retry from the chat.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     #endif
-                    Text(LocalizedStringResource("settings.whatsNew.recovery",
-                    defaultValue: "Conduck recovers more recordings and Work attachments after a restart and avoids sending interrupted shares twice.",
-                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    Text(LocalizedStringResource("settings.whatsNew.connection",
-                    defaultValue: "Pairing and file server checks now handle changes to addresses and credentials more safely.",
-                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    Text(LocalizedStringResource("settings.whatsNew.history",
+                        defaultValue: "Conduck skips older photos outside the conversation context when preparing your next message.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 }
                 .font(.subheadline)
                 .foregroundStyle(AppColors.textSecondary)

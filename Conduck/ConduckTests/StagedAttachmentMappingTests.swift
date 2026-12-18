@@ -515,6 +515,71 @@ final class StagedAttachmentMappingTests: XCTestCase {
     #if os(iOS)
 
     @MainActor
+    func testStalledPhotoCannotBeSentSilentlyOrResurrectedByLateData() {
+        let coordinator = ComposerAttachmentCoordinator()
+        let photo = StagedAttachment(kind: .loading)
+        let sibling = StagedAttachment(kind: .image(Data([1])))
+        coordinator.staged = [photo, sibling]
+        let progress = Progress(totalUnitCount: 100)
+        coordinator.trackPickerLoad(progress, for: photo.id)
+        let start = ContinuousClock.now
+        progress.completedUnitCount = 10
+        XCTAssertTrue(coordinator.samplePickerLoad(photo.id, now: start + .seconds(90)))
+        XCTAssertTrue(coordinator.samplePickerLoad(photo.id, now: start + .seconds(140)),
+                      "a slow fetch receives a fresh idle window when it advances")
+        XCTAssertFalse(coordinator.samplePickerLoad(photo.id, now: start + .seconds(210)))
+        XCTAssertTrue(progress.isCancelled)
+        XCTAssertNil(coordinator.progressByID[photo.id])
+        coordinator.finishPickerLoad(photo.id, data: Data([2]), vm: nil, ref: .builtin(.openclaw))
+        XCTAssertTrue(coordinator.staged.first?.isFailed == true)
+        XCTAssertFalse(coordinator.isPreparingAttachments)
+        XCTAssertFalse(coordinator.beginAttachmentDispatch(), "a partial send needs explicit removal")
+        coordinator.remove(photo.id)
+        XCTAssertEqual(coordinator.staged.map(\.id), [sibling.id])
+        XCTAssertTrue(coordinator.beginAttachmentDispatch())
+        coordinator.endAttachmentDispatch()
+    }
+
+    @MainActor
+    func testPickerStillNeedsItsCallbackAfterReportingOneHundredPercent() {
+        let coordinator = ComposerAttachmentCoordinator()
+        let photo = StagedAttachment(kind: .loading)
+        coordinator.staged = [photo]
+        let progress = Progress(totalUnitCount: 1)
+        coordinator.trackPickerLoad(progress, for: photo.id)
+        progress.completedUnitCount = 1
+        let now = ContinuousClock.now
+        XCTAssertTrue(coordinator.samplePickerLoad(photo.id, now: now))
+        XCTAssertFalse(coordinator.samplePickerLoad(photo.id, now: now + .seconds(120)))
+        XCTAssertTrue(coordinator.staged.first?.isFailed == true)
+    }
+
+    @MainActor
+    func testPickerBoundsEndlessProgressAndRejectsLateCallbacksAfterNavigation() {
+        let coordinator = ComposerAttachmentCoordinator()
+        let first = StagedAttachment(kind: .loading)
+        let second = StagedAttachment(kind: .loading)
+        coordinator.staged = [first, second]
+        let progress = Progress(totalUnitCount: 1_000)
+        let otherProgress = Progress(totalUnitCount: 100)
+        coordinator.trackPickerLoad(progress, for: first.id)
+        coordinator.trackPickerLoad(otherProgress, for: second.id)
+        let now = ContinuousClock.now
+        for seconds in stride(from: 100, through: 500, by: 100) {
+            progress.completedUnitCount += 1
+            XCTAssertTrue(coordinator.samplePickerLoad(first.id, now: now + .seconds(seconds)))
+        }
+        progress.completedUnitCount += 1
+        XCTAssertFalse(coordinator.samplePickerLoad(first.id, now: now + .seconds(600)))
+        XCTAssertFalse(otherProgress.isCancelled)
+        coordinator.discardForNavigation(from: UUID(), to: UUID())
+        XCTAssertTrue(otherProgress.isCancelled)
+        coordinator.finishPickerLoad(second.id, data: Data([2]), vm: nil, ref: .builtin(.openclaw))
+        XCTAssertTrue(coordinator.staged.isEmpty)
+        XCTAssertFalse(coordinator.isPreparingAttachments)
+    }
+
+    @MainActor
     func testCoordinatorFreezesRemoveAndClearsOnlyExactSealedIDs() throws {
         let coordinator = ComposerAttachmentCoordinator()
         let sealed = StagedAttachment(kind: .image(Data([0x01])))

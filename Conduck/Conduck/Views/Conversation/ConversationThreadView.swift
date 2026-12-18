@@ -512,6 +512,7 @@ struct ConversationThreadView: View {
                             message: message,
                             showsGatewayWaitIndicator: viewModel.showsGatewayWaitIndicator,
                             allowsNewAttempts: allowsNewAttempts,
+                            canRetryNow: viewModel.canRetryNow,
                             boundRef: viewModel.boundRef,
                             speakState: speaker.speakState(for: message.id),
                             usedFallbackVoice: speaker.usedFallbackVoice(for: message.id),
@@ -571,7 +572,7 @@ struct ConversationThreadView: View {
                     // (`thinkingIndicator`), so it can own the whole wait —
                     // including one the background session has not sent yet.
                     if viewModel.showsGatewayWaitIndicator {
-                        thinkingIndicator
+                        thinkingIndicator(in: proxy)
                             .id(Self.thinkingAnchorID)
                     }
 
@@ -828,8 +829,38 @@ struct ConversationThreadView: View {
     /// the gateway never had. The fallback is `.sending`, the conservative
     /// direction: under-claiming corrects itself a moment later, over-claiming
     /// invites a user to blame their own server for their own radio.
-    private var thinkingIndicator: some View {
+    @ViewBuilder
+    private func thinkingIndicator(in proxy: ScrollViewProxy) -> some View {
         let phase = viewModel.liveTurnPhase ?? .sending
+        #if os(iOS)
+        if let upload = PhotoUploadPresentation(phase: phase, progress: viewModel.photoUploadProgress) {
+            photoUploadIndicator(upload, in: proxy)
+        } else {
+            phaseIndicator(phase)
+        }
+        #else
+        phaseIndicator(phase)
+        #endif
+    }
+
+    #if os(iOS)
+    /// Keep a measured upload distinct from waiting for the AI. A long pause
+    /// only changes the hint. The composer still owns the single Stop button.
+    private func photoUploadIndicator(_ upload: PhotoUploadPresentation, in proxy: ScrollViewProxy) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let stalled = upload.needsGuidance(at: context.date)
+            let elapsed = viewModel.liveTurnPhaseSince.map { context.date.timeIntervalSince($0) } ?? 0
+            PhotoUploadIndicator(upload: upload, elapsed: elapsed, showsGuidance: stalled && viewModel.canStopLiveTurn)
+            // Both the progress bar and the later hint grow the row below
+            // the old scroll anchor. Follow only if the reader stayed there.
+            .onChange(of: stalled, initial: true) { _, _ in
+                if isAtBottom { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
+            }
+        }
+    }
+    #endif
+
+    private func phaseIndicator(_ phase: ThinkingPhase) -> some View {
         let label = ThinkingIndicator.label(
             phase: phase,
             backendName: viewModel.backendDisplayName
@@ -1596,6 +1627,62 @@ struct MessageWorkCaptureNotice: Identifiable, Equatable {
 
 // MARK: - MessageBubble
 
+#if os(iOS)
+/// The same measured row represents a slow upload and a stalled one. Only
+/// the hint changes, so receiving more bytes never restarts the elapsed clock.
+struct PhotoUploadIndicator: View {
+    let upload: PhotoUploadPresentation
+    let elapsed: TimeInterval
+    let showsGuidance: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "photo")
+                    .accessibilityHidden(true)
+                Text(String(localized: "Uploading", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+                Text((Double(upload.percent) / 100).formatted(.percent.locale(AppLocalization.locale)))
+                    .monospacedDigit()
+                    .fixedSize()
+                Spacer(minLength: 0)
+                if elapsed > 3 {
+                    Text(ThinkingStage.clock(elapsed))
+                        .font(.caption.monospacedDigit())
+                        .fixedSize()
+                        .foregroundStyle(AppColors.textTertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .font(.callout)
+            .accessibilityElement(children: .combine)
+            Capsule()
+                .fill(AppColors.textTertiary.opacity(0.25))
+                .overlay(alignment: .leading) {
+                    GeometryReader { geometry in
+                        Capsule()
+                            .fill(AppColors.brandAmber)
+                            .frame(width: geometry.size.width * upload.fraction)
+                    }
+                }
+                .frame(height: 4)
+                .accessibilityHidden(true)
+            if showsGuidance {
+                Text(String(localized: "chat.upload.noProgress",
+                            defaultValue: "No recent progress. Check your connection or tap Stop.",
+                            bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundStyle(AppColors.textSecondary)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 6)
+        .frame(maxWidth: 360, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+#endif
+
 /// Isolated agent-reply Markdown surface. `Equatable` on `(messageID, text)` so
 /// SwiftUI skips re-rendering it (and re-touching Textual's selection/layout layer)
 /// when the parent `MessageBubble` rebuilds for unrelated state (`showsGatewayWaitIndicator`,
@@ -1607,7 +1694,7 @@ struct MessageWorkCaptureNotice: Identifiable, Equatable {
 /// what preserves Textual's internal `@State` lifecycle. Base text color is the
 /// constant `AppColors.textPrimary` (Textual's default inline style sets no base
 /// color), so it isn't part of the equality key.
-private struct AgentMarkdownBody: View, Equatable {
+struct AgentMarkdownBody: View, Equatable {
     let messageID: UUID
     let text: String
 
@@ -1616,7 +1703,7 @@ private struct AgentMarkdownBody: View, Equatable {
     }
 
     var body: some View {
-        StructuredText(markdown: text)
+        StructuredText(text, parser: ReplyMathParser())
             // Reply text is untrusted: markup attachment URLs are refused (so a
             // `![](https://…)` in an answer can never originate a fetch) and a
             // link tap only reaches the system for a web/mail scheme — any other
@@ -1647,6 +1734,7 @@ private struct MessageBubble: View, Equatable {
     /// entire pre-dispatch window — exactly the window it exists to cover.
     let showsGatewayWaitIndicator: Bool
     let allowsNewAttempts: Bool
+    let canRetryNow: Bool
     /// The conversation's bound gateway ref — resolves the file-server snapshot
     /// for an assistant-bubble download-chip tap. Nil before the VM resolves it
     /// (a download falls back to the Settings default ref).
@@ -1746,6 +1834,7 @@ private struct MessageBubble: View, Equatable {
         lhs.message == rhs.message
             && lhs.showsGatewayWaitIndicator == rhs.showsGatewayWaitIndicator
             && lhs.allowsNewAttempts == rhs.allowsNewAttempts
+            && lhs.canRetryNow == rhs.canRetryNow
             && lhs.boundRef == rhs.boundRef
             && lhs.speakState == rhs.speakState
             && lhs.usedFallbackVoice == rhs.usedFallbackVoice
@@ -1997,6 +2086,7 @@ private struct MessageBubble: View, Equatable {
                         .foregroundStyle(AppColors.error)
                     }
                     .inlineLinkButton()
+                    .disabled(!canRetryNow)
                 }
                 if allowsNewAttempts && presentation.offersResendWithoutPhoto {
                     Button(action: onResendWithoutPhoto) {
@@ -2005,6 +2095,7 @@ private struct MessageBubble: View, Equatable {
                             .foregroundStyle(AppColors.brandAmber)
                     }
                     .inlineLinkButton()
+                    .disabled(!canRetryNow)
                 }
                 if allowsNewAttempts && presentation.offersKeepChattingWithoutPhotos {
                     Button(action: onKeepChattingWithoutPhotos) {

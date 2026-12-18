@@ -139,6 +139,50 @@ final class ConversationHistoryAssemblerTests: XCTestCase {
         return seeded
     }
 
+    /// Dropping the current turn after an already limited fetch would silently
+    /// lose the oldest photo that still belongs in context. Include an older
+    /// photo, two identical consecutive prompts and a missing local blob.
+    func testBoundedHistoryMatchesFullFetchAtPhotoBoundary() async throws {
+        let store = makeStore()
+        let convo = try await store.createConversation(backend: "openclaw")
+        let cap = Constants.contextMaxTurns
+        let photo = Data("lens detail".utf8)
+        var imageMap: [UUID: [String]] = [:]
+        for i in 0...cap {
+            let hasPhoto = i < 2 || i == cap - 1
+            let data = i == cap - 1 ? Data() : photo
+            let record = try await store.appendMessage(
+                role: "user", text: i == cap ? "again" : "question \(i)",
+                conversationID: convo.id, sourceDevice: "phone",
+                attachments: hasPhoto ? [imageDraft(data: data)] : []
+            )
+            if hasPhoto && !data.isEmpty {
+                imageMap[record.id] = [DataURIBuilder.jpegDataURI(from: data)]
+            }
+        }
+        let current = try await store.appendMessage(
+            role: "user", text: "again", conversationID: convo.id, sourceDevice: "phone",
+            attachments: [imageDraft(data: Data("current".utf8))]
+        )
+        let all = try await store.fetchMessages(for: convo.id)
+        let limited = try await store.fetchMessages(for: convo.id, newestLimit: cap + 1)
+        XCTAssertEqual(limited.map(\.id), all.suffix(cap + 1).map(\.id))
+        let expected = ConverseRequest.priorTurns(
+            from: all, excludingNewUserText: current.text, dataURIsByMessageID: imageMap
+        )
+        let outgoing = try await ConversationHistoryAssembler.assemble(
+            conversationID: convo.id, excludingUserMessageID: current.id,
+            excludingNewUserText: current.text, boundRef: nil, store: store
+        )
+        XCTAssertEqual(outgoing.turns.count, cap)
+        XCTAssertEqual(outgoing.shape.inlineImageCount, 1)
+        XCTAssertEqual(imageURLs(of: try XCTUnwrap(outgoing.turns.first)), [DataURIBuilder.jpegDataURI(from: photo)])
+        XCTAssertEqual(bareText(of: try XCTUnwrap(outgoing.turns.last)), "again")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        XCTAssertEqual(try encoder.encode(outgoing.turns), try encoder.encode(expected.turns))
+    }
+
     // MARK: - 1. THE regression: prior-turn images resolve inline
 
     func testAssembleResolvesPriorTurnImageIntoInlineImagePart() async throws {

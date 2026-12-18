@@ -722,6 +722,13 @@ final class ConversationDetailViewModel {
     /// reads as "the agent is working" belongs on `showsGatewayWaitIndicator`.
     var isAwaitingReply = false
 
+    /// Keep a second local action out of the first await without signaling
+    /// reply completion (and its haptic) on a rejected or stopped preparation.
+    private var ownsSendPreparation = false
+    var canRetryNow: Bool {
+        !ownsSendPreparation && !isAwaitingReply && !showsGatewayWaitIndicator
+    }
+
     /// True from the moment a send is ACCEPTED locally (the user row is durable
     /// and `onLocalAcceptance(true)` has fired) until `beginInFlight` makes the
     /// turn live, or the pre-dispatch route check refuses it. The composer
@@ -768,7 +775,7 @@ final class ConversationDetailViewModel {
     /// either side. `InFlightTurnRegistry` is `@Observable` with in-memory stored
     /// state, so reading it here registers a real SwiftUI dependency.
     var liveTurnStartedAt: Date? {
-        inFlightStartedAt ?? InFlightTurnRegistry.shared.liveSince(conversationID)
+        inFlightStartedAt ?? liveTurn?.startedAt ?? InFlightTurnRegistry.shared.liveSince(conversationID)
     }
 
     /// The single DISPLAY gate for the in-flight row: whether the thread shows
@@ -803,8 +810,13 @@ final class ConversationDetailViewModel {
     /// The stamp is MONOTONE at its source — nothing ever clears it — so a row
     /// cannot walk back out of "answering" and re-imply that nothing was sent.
     var liveTurnDispatchedAt: Date? {
-        InFlightTurnRegistry.shared.dispatchedSince(conversationID)
+        if let liveTurn { return liveTurn.dispatchedAt }
+        return InFlightTurnRegistry.shared.dispatchedSince(conversationID)
     }
+
+    /// Measured bytes for the photo-bearing chat POST, from its initial zero
+    /// through the last partial upload. Other requests keep the normal phase.
+    var photoUploadProgress: PhotoUploadProgress? { liveTurn?.progress }
 
     /// The in-flight phase for the live turn, and the stamp its elapsed clock
     /// counts from — nil when nothing is live on this device.
@@ -872,15 +884,13 @@ final class ConversationDetailViewModel {
         // to the Stop control in the same pass.
         isPreparingLiveTurn = false
         inFlightStartedAt = date
-        // The EXACT turn this VM has in flight, retained so a Stop cancels that
-        // turn and no other. REQUIRED, not defaulted: every dispatch knows its
-        // id by the time it gets here (the optimistic user row is already
-        // written), and a default would let a future call site claim the
-        // in-flight state without saying what it claimed it for — which is
-        // exactly the conversation-wide guess this field exists to replace.
-        inFlightUserMessageID = userMessageID
+        #if !os(macOS)
+        // Make Stop real in the same main-actor turn that exposes it, even
+        // though preparing a retry can still involve several network probes.
+        inFlightTurn = ConverseTurnHandle(userMessageID: userMessageID, startedAt: date)
+        #endif
         inFlightClaim = InFlightTurnRegistry.shared.noteBegan(
-            conversationID, lane: .viewModel, isCancellable: true, at: date)
+            conversationID, lane: .viewModel, isCancellable: true, turn: inFlightTurn, at: date)
         #if os(macOS)
         // macOS sends on an ephemeral FOREGROUND session: it fails fast when
         // there is no route, `data(for:)` exposes no byte edge, and nothing ever
@@ -900,22 +910,25 @@ final class ConversationDetailViewModel {
         inFlightStartedAt = nil
         // Dropped with the claim, never separately: a retained id outliving the
         // turn would aim the next Stop at a message that already resolved.
-        inFlightUserMessageID = nil
+        inFlightTurn = nil
         if let token = inFlightClaim { InFlightTurnRegistry.shared.noteEnded(token) }
         inFlightClaim = nil
     }
 
-    /// The user `Message.id` of the turn THIS VM currently has in flight, or nil
-    /// between turns. Written by `beginInFlight`, cleared by `endInFlight`, and
-    /// read only by `cancelInFlight` — which needs it because the background
-    /// session's conversation-wide cancel picks the first in-flight task in the
-    /// conversation, and sibling turns can overlap (a Watch relay or a Shortcut
-    /// running alongside an in-app send). Cancelling by conversation there stops
-    /// a bystander's turn and, worse for the ledger, attributes the cancel to
-    /// the wrong attempt.
-    ///
-    /// `@ObservationIgnored` — bookkeeping for one method, never a view input.
-    @ObservationIgnored private var inFlightUserMessageID: UUID?
+    /// Only the originating VM may pass its handle into the transport. A
+    /// re-opened VM can still read progress and stop the exact same attempt.
+    private var inFlightTurn: ConverseTurnHandle?
+    private var liveTurn: ConverseTurnHandle? {
+        inFlightTurn ?? InFlightTurnRegistry.shared.activeTurn(conversationID)
+    }
+
+    /// A preflight Stop has no URLSession completion to release the durable
+    /// user row. Leave the text and all attachments available to retry.
+    private func settleStoppedPreparation() async {
+        guard let turn = inFlightTurn, turn.stoppedBeforeHandoff else { return }
+        await ConversationStore.shared.markPendingUserTurn(messageID: turn.userMessageID, to: "failed")
+        await reload()
+    }
 
     /// Whether a cancel qualified by `token` applies to the turn identified by
     /// `current`. A pure function rather than an inline guard because the
@@ -4120,6 +4133,15 @@ final class ConversationDetailViewModel {
             return
         }
         isAwaitingReply = true   // atomic claim on MainActor — no await between guard and set
+        #else
+        // A send and a retry on the same VM must not replace each other's
+        // preparation handle. Other dispatchers retain independent claims.
+        guard !ownsSendPreparation, !isAwaitingReply, inFlightTurn == nil else {
+            onLocalAcceptance?(false)
+            return
+        }
+        ownsSendPreparation = true
+        defer { ownsSendPreparation = false }
         #endif
 
         // Capture the established conversation route ONCE before processing any
@@ -4387,8 +4409,6 @@ final class ConversationDetailViewModel {
         // same turn.
         beginInFlight(userMessageID: userMessageID)
         #if !os(macOS)
-        // macOS already claimed `isAwaitingReply` synchronously at the top (race
-        // guard); only the non-macOS path sets it here.
         isAwaitingReply = true
         #endif
 
@@ -4649,6 +4669,7 @@ final class ConversationDetailViewModel {
                 // conversation-wide flip would alias a concurrent sibling
                 // turn's status — e.g. a long headless think in this thread).
                 userMessageID: userMessageID,
+                turn: inFlightTurn,
                 // Implicit-only pointer: in-app call sites never pass true, so
                 // an iOS in-app turn never stamps; the delegate stamps only
                 // when this rides true (quick-capture lane).
@@ -4662,9 +4683,8 @@ final class ConversationDetailViewModel {
             // would keep it for retry).
             quickStampMessageIDs.remove(userMessageID)
         } catch is CancellationError {
-            // User cancelled — drop the indicator, leave the user bubble, no
-            // agent bubble. The delegate's live-cancel path flips the turn to
-            // `failed` (Retry chip) — nothing to do here.
+            // After handoff the transport owns the status flip.
+            await settleStoppedPreparation()
         } catch {
             // Terminal failure — the shared handler. The background delegate
             // ALSO persists its classification (authoritative writer); the
@@ -5039,6 +5059,47 @@ final class ConversationDetailViewModel {
         await BackgroundFileTransfer.shared.deleteFile(snapshot: snapshot, storedKey: storedKey)
     }
 
+    /// A stale tap cannot change the image policy of a busy conversation.
+    /// The store commits that change together with a successful retry claim.
+    func claimRetry(
+        _ message: MessageRecord,
+        omittingPhotos: Bool,
+        store: ConversationStore = .shared
+    ) async -> Bool {
+        guard canRetryNow, message.role == "user", message.status == "failed" else { return false }
+        // A terminal refusal is eligible only when dropping the photo changes
+        // what will go out on the wire.
+        if !omittingPhotos, let failureCode = message.failureCode {
+            let storedFailure = AppError.from(errorCode: failureCode, message: nil)
+            guard storedFailure.isRetryable else {
+                setSendError(storedFailure, messageID: message.id)
+                return false
+            }
+        }
+        clearSendError()
+        #if os(macOS)
+        guard inFlightTask == nil else { return false }
+        isAwaitingReply = true
+        #else
+        ownsSendPreparation = true
+        defer { ownsSendPreparation = false }
+        #endif
+
+        guard await store.beginRetry(
+            messageID: message.id, omittingPhotosIn: omittingPhotos ? conversationID : nil
+        ) else {
+            #if os(macOS)
+            isAwaitingReply = false
+            #endif
+            do { try await store.validateConversationProjectActivity(conversationID: conversationID) }
+            catch let error as WorkDeskStoreError { setSendNotice(error.localizedDescription) }
+            catch { reportComposerDispatchRejection() }
+            return false
+        }
+        beginInFlight(userMessageID: message.id)
+        return true
+    }
+
     /// Re-fire a failed user turn using its STORED content (text + persisted
     /// attachments) — no re-processing of source files (the bytes are already
     /// in the store). Flips the turn back to `sending`, re-resolves prior-turn
@@ -5061,51 +5122,9 @@ final class ConversationDetailViewModel {
         omittingPhotos: Bool = false,
         fromPopover: Bool = false
     ) async {
-        guard message.role == "user", message.status == "failed" else { return }
-        // A plain re-fire of a TERMINAL failure sends the identical request into
-        // the identical refusal — a certificate this device won't accept, a
-        // rejected token, a URL that isn't an AI endpoint. The affordance is
-        // gated where it's offered, so reaching here on a terminal code means a
-        // caller that gates only on role/status; re-assert the stored verdict
-        // rather than burn a request or no-op silently under the user's tap.
-        //
-        // `omittingPhotos` is EXEMPT: dropping the photo makes it a materially
-        // different request, which is the whole point of "Resend without photo"
-        // on a photo decline — a verdict about the photo cannot govern a send
-        // that no longer carries one.
-        if !omittingPhotos, let failureCode = message.failureCode {
-            let storedFailure = AppError.from(errorCode: failureCode, message: nil)
-            guard storedFailure.isRetryable else {
-                setSendError(storedFailure, messageID: message.id)
-                return
-            }
-        }
-        clearSendError()
-
-        #if os(macOS)
-        guard inFlightTask == nil, !isAwaitingReply else { return }
-        isAwaitingReply = true
-        #endif
-
-        // ATOMIC retry claim, FIRST — before any await below. The CAS
-        // (`failed` → `sending`) makes two rapid taps — or "Try again" racing
-        // "Resend without photo" — dispatch exactly once: the loser sees the
-        // status already claimed and aborts (fail-fast, no silent retry). The
-        // stored failure classification is KEPT by the claim (frozen rule:
-        // cleared only on success); the early-return paths below flip back
-        // with the status-only writer so it survives a failed pre-flight.
-        guard await ConversationStore.shared.beginRetry(messageID: message.id) else {
-            #if os(macOS)
-            isAwaitingReply = false
-            #endif
-            do { try await ConversationStore.shared.validateConversationProjectActivity(conversationID: conversationID) }
-            catch let error as WorkDeskStoreError { setSendNotice(error.localizedDescription) }
-            catch { reportComposerDispatchRejection() }
-            return
-        }
         // CLAIM THE TURN AT THE CAS, not at the dispatch far below. A retry
-        // re-uses the ORIGINAL message row and `beginRetry` writes only the
-        // status column — `createdAt` still says 09:00 for a turn re-fired at
+        // re-uses the ORIGINAL message row and `beginRetry` leaves its time
+        // intact — `createdAt` still says 09:00 for a turn re-fired at
         // 11:00. So from the instant that row reads `sending` again, every
         // surface resolving delivery state from the aggregate sees an unresolved
         // turn two hours old, and without a local claim the resolver returns
@@ -5128,7 +5147,7 @@ final class ConversationDetailViewModel {
         // is a racing write against an account-wide column, so a stale clear
         // landing after a later acknowledgement — or the reverse — would
         // silence a live failure with no way for the user to get the mark back.
-        beginInFlight(userMessageID: message.id)
+        guard await claimRetry(message, omittingPhotos: omittingPhotos) else { return }
         await reload()
 
         // Route the retry by THIS conversation's bound backend (per-conversation
@@ -5256,10 +5275,21 @@ final class ConversationDetailViewModel {
             .count
         if let fileSnapshot = existingInputLane {
             for storedKey in retryReferences.storedKeys {
-                let outcome = await BackgroundFileTransfer.shared.probeExists(
-                    snapshot: fileSnapshot,
-                    storedKey: storedKey
-                )
+                let probe: @Sendable () async -> FileProbeOutcome = {
+                    await BackgroundFileTransfer.shared.probeExists(snapshot: fileSnapshot, storedKey: storedKey)
+                }
+                let outcome: FileProbeOutcome
+                if let inFlightTurn {
+                    do {
+                        outcome = try await inFlightTurn.probe(probe)
+                    } catch {
+                        await settleStoppedPreparation()
+                        endInFlight()
+                        return
+                    }
+                } else {
+                    outcome = await probe()
+                }
                 if outcome == .missing {
                     #if os(macOS)
                     isAwaitingReply = false
@@ -5550,12 +5580,14 @@ final class ConversationDetailViewModel {
                 priorTurnInlineTextFileCount: priorShape?.inlineTextFileCount ?? 0,
                 // Exact per-message flips — same rationale as sendUserTurn.
                 userMessageID: userMessageID,
+                turn: inFlightTurn,
                 // Inherited quick-lane provenance — see sendUserTurn's twin.
                 stampsActiveConversation: stampsQuickPointer
             )
             // Terminal success — drop the provenance entry.
             quickStampMessageIDs.remove(userMessageID)
         } catch is CancellationError {
+            await settleStoppedPreparation()
         } catch {
             // Terminal failure — the shared handler (classification + banner
             // in one place; see recordSendFailure).
@@ -5652,10 +5684,6 @@ final class ConversationDetailViewModel {
     /// this turn's own photos are dropped by the explicit `omittingPhotos`
     /// retry. Non-destructive: stored attachments and the UI keep the images.
     func resendWithoutPhoto(_ message: MessageRecord) async {
-        // Persist BEFORE dispatch (banner-before-send rule); `retry`'s own
-        // reload repaints — an explicit reload here would double the full
-        // store/settings fan-out for one tap.
-        await ConversationStore.shared.setHideEarlierPhotos(conversationID: conversationID, true)
         await retry(message, omittingPhotos: true)
     }
 
@@ -5702,15 +5730,9 @@ final class ConversationDetailViewModel {
     /// every such cancel. `canStopLiveTurn` has already established that this
     /// device holds a usable handle before any of this is reachable from the UI.
     ///
-    /// The non-macOS arm cancels by EXACT user `Message.id` whenever this VM
-    /// holds one (`inFlightUserMessageID`, retained from the dispatch that
-    /// claimed the in-flight state). The conversation-wide call survives only as
-    /// the fallback for a VM with nothing retained — a Stop arriving for a turn
-    /// this instance did not dispatch. That distinction matters twice over:
-    /// sibling turns can overlap in one conversation (a Watch relay or a
-    /// Shortcut running beside an in-app send), so a conversation-wide cancel
-    /// can stop a bystander's turn, and it would credit the cancel to that
-    /// bystander's attempt in the ledger.
+    /// An in-process iPhone send has a handle even after navigating away
+    /// and back. Only a task known solely through the session probe needs
+    /// the conversation-scoped fallback.
     func cancelInFlight(expecting token: Date? = nil) {
         guard Self.cancelApplies(expecting: token, current: liveTurnStartedAt) else { return }
         #if os(macOS)
@@ -5719,8 +5741,10 @@ final class ConversationDetailViewModel {
         // when the session data task is torn down.
         inFlightTask?.cancel()
         #else
-        if let inFlightUserMessageID {
-            BackgroundRemoteAgent.shared.cancel(userMessageID: inFlightUserMessageID)
+        if let liveTurn {
+            if liveTurn.requestStop() {
+                BackgroundRemoteAgent.shared.cancel(userMessageID: liveTurn.userMessageID)
+            }
         } else {
             BackgroundRemoteAgent.shared.cancel(conversationID: conversationID)
         }

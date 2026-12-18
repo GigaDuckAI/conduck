@@ -13,12 +13,10 @@
 // THE CONTRACT: render, or fall back to the plain code block that shows the
 // source. Either is a pass. Only a hang is a failure.
 //
-// WHERE THE BOUND LIVES: not in the app. `StructuredText` is Textual's, and the
-// gate is `MathComplexity.isWithinBudget`, consulted at the ONE reachable math
-// entry point — the ` ```math ` fence case in `BlockContent`. Over budget falls
-// through to `CodeBlock`. Conduck never enables the `$…$` syntax extension
-// (`StructuredText(markdown:)` defaults `syntaxExtensions: []` and the app passes
-// none), so the fence is the whole live surface. The fork is pinned by REVISION
+// Textual gates both fenced math and its syntax extension with MathComplexity.
+// ReplyMathParser uses the extension only on isolated formulas. Exercise
+// the fenced fallback below and the full reply path in ReplyMathRenderTests.
+// The fork is pinned by REVISION
 // for exactly this reason; `testTheTextualDependencyIsPinnedByRevision` keeps a
 // floating pin from quietly reintroducing an unbounded typesetter.
 //

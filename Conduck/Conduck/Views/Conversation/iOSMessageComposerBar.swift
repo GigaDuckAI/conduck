@@ -144,6 +144,9 @@ struct iOSMessageComposerBar: View {
     /// True while any staged attachment is still loading — Send is disabled so a
     /// partial payload never ships (key UX decision #6).
     private var hasLoadingAttachment: Bool { attachments.hasLoadingItem }
+    /// A failed local pick has no bytes. Require explicit removal so the
+    /// caption and healthy siblings cannot go out silently without the photo.
+    private var hasFailedPhoto: Bool { attachments.contains(where: \.isFailed) }
 
     /// True while any `.serverFile` tile is still uploading OR has failed its
     /// upload, OR any `.needsSetup` tile is staged — Send is disabled (strict
@@ -175,6 +178,7 @@ struct iOSMessageComposerBar: View {
         viewModel?.isAwaitingReply == true
             || viewModel?.showsGatewayWaitIndicator == true
             || hasLoadingAttachment
+            || hasFailedPhoto
             || hasBlockingUpload
             || attachmentPreparationInProgress
             || sendSubmissionInProgress
@@ -224,6 +228,17 @@ struct iOSMessageComposerBar: View {
                 onSetUp: onSetUpAttachment
             )
             .allowsHitTesting(!sendSubmissionInProgress)
+
+            if hasFailedPhoto {
+                Text(String(localized: "composer.attach.photoLoadFailed",
+                            defaultValue: "A photo couldn’t load. Remove the attachment, then choose the photo again.",
+                            bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+                    .font(.caption)
+                    .foregroundStyle(AppColors.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+            }
 
             // Capture status slot — recording, transcribing, preparing voice,
             // and the capture error, all in ONE phase-keyed group so every edge

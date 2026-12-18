@@ -86,7 +86,13 @@ enum ConversationHistoryAssembler {
         dispatchFileLaneID: String? = nil,
         store: ConversationStore = .shared
     ) async throws -> ConverseRequest.AssembledPriorTurns {
-        let allMessages = try await store.fetchMessages(for: conversationID)
+        // Reserve one slot for a just-saved current turn. Older rows, including
+        // photo thumbnails and full JPEGs, are outside the request regardless
+        // of image policy. Never load and base64 the entire chat to send it.
+        let recent = try await store.fetchMessages(
+            for: conversationID, newestLimit: Constants.contextMaxTurns + 1
+        )
+        let history = ConverseRequest.historyWindow(recent, excludingNewUserText: excludingNewUserText)
 
         // Resolve each prior turn's USER-side image bytes into data-URIs.
         // The `!isServerReference` predicate is deliberate: agent-reply OUTPUT
@@ -97,7 +103,7 @@ enum ConversationHistoryAssembler {
         // are likewise dropped; a turn only enters the map with ≥1 real URI,
         // so `priorTurns`' honesty floor handles the rest.
         var dataURIsByMessageID: [UUID: [String]] = [:]
-        for message in allMessages where message.id != excludingUserMessageID {
+        for message in history where message.id != excludingUserMessageID {
             let hasUserImages = message.attachments.contains { $0.isImage && !$0.isServerReference }
             guard hasUserImages else { continue }
             guard let bytes = try? await store.loadAttachmentData(for: message.id) else { continue }
@@ -127,7 +133,7 @@ enum ConversationHistoryAssembler {
         #endif
 
         let assembled = ConverseRequest.priorTurns(
-            from: allMessages,
+            from: recent,
             excludingNewUserText: excludingNewUserText,
             dataURIsByMessageID: dataURIsByMessageID,
             folder: conversationID.uuidString,

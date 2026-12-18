@@ -3,9 +3,9 @@
 // Conduck
 // WatchConversationThreadView.swift
 //
-// Watch conversation thread. PLAINTEXT chat bubbles
-// (user-right / agent-left); NO Markdown render on Watch ("Watch —
-// plaintext only"). Per-message tap-to-speak routes the bubble text through
+// Watch conversation thread. User messages are literal. Agent replies show
+// plain prose with link labels and locally typeset equations. Per-message
+// tap-to-speak routes the bubble text through
 // `ReplySanitizer.spoken(_:)` + route-aware `WatchReplySpeaker`.
 //
 // Graceful no-op if the conversation UUID was deleted on another device — the
@@ -1128,20 +1128,17 @@ struct WatchConversationThreadView: View {
                     attachmentView(for: attachment, isUser: isUser, messageID: message.id)
                 }
 
-                // PLAINTEXT — no Markdown render on Watch, but AGENT
-                // turns collapse Markdown links to their label
-                // (`ReplySanitizer.linkCollapsed`): a raw `[name](target)` is
-                // wrap-noise on a 40mm line AND the target can leak the
-                // gateway host's filesystem path. User turns render verbatim
-                // (their own words, links unlikely). When the turn is
-                // attachment-only (empty text), skip the empty Text so the
-                // placeholder IS the bubble body rather than an empty line.
+                // An attachment alone needs no empty text line.
                 if !message.text.isEmpty || message.attachments.isEmpty {
-                    Text(isUser ? message.text : ReplySanitizer.linkCollapsed(message.text))
-                        .font(.caption)
-                        .foregroundStyle(isUser ? .white : .primary)
-                        .multilineTextAlignment(isUser ? .trailing : .leading)
-                        .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
+                    if isUser {
+                        Text(verbatim: message.text)
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    } else {
+                        WatchReplyText(text: message.text).equatable()
+                    }
                 }
 
                 // Tap-to-speak — ASSISTANT (agent) replies only, docked at the

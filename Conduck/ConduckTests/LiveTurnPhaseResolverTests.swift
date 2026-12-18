@@ -90,6 +90,32 @@ final class LiveTurnPhaseResolverTests: XCTestCase {
         XCTAssertNotEqual(resolved?.phase, .waitingForNetwork)
     }
 
+    #if os(iOS)
+    func testPhotoProgressNeverOverridesAnOfflineOrCompletedPhase() throws {
+        let progress = PhotoUploadProgress(sent: 999, expected: 1_000, lastProgressAt: claimed)
+        let upload = try XCTUnwrap(PhotoUploadPresentation(phase: .sending, progress: progress))
+        XCTAssertEqual(upload.percent, 99, "100% would falsely signal completion")
+        XCTAssertEqual(upload.fraction, 0.999, accuracy: 0.0001)
+        for phase in [ThinkingPhase.waitingForNetwork, .answering, .transcribing] {
+            XCTAssertNil(PhotoUploadPresentation(phase: phase, progress: progress))
+        }
+        XCTAssertNil(PhotoUploadPresentation(phase: .sending, progress: nil))
+    }
+
+    func testPhotoGuidanceCoversZeroBytesAndResetsAsSoonAsBytesMove() throws {
+        let waiting = try XCTUnwrap(PhotoUploadPresentation(
+            phase: .sending, progress: PhotoUploadProgress(sent: 0, expected: 10_000, lastProgressAt: claimed)))
+        XCTAssertEqual(waiting.percent, 0)
+        XCTAssertFalse(waiting.needsGuidance(at: claimed.addingTimeInterval(29)))
+        XCTAssertTrue(waiting.needsGuidance(at: claimed.addingTimeInterval(30)))
+        let resumed = try XCTUnwrap(PhotoUploadPresentation(
+            phase: .sending, progress: PhotoUploadProgress(sent: 10, expected: 10_000, lastProgressAt: departed)))
+        XCTAssertEqual(resumed.percent, 0, "a small advance can stay in the same percentage bucket")
+        XCTAssertFalse(resumed.needsGuidance(at: departed))
+        XCTAssertTrue(resumed.needsGuidance(at: departed.addingTimeInterval(30)))
+    }
+    #endif
+
     // MARK: - What the phases actually say
 
     func testWaitingForNetworkNeverNamesTheGateway() {

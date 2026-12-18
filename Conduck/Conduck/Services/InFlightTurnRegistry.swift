@@ -29,6 +29,84 @@
 
 import Foundation
 
+/// Byte counts for the whole encoded chat request, including its inline
+/// photos. The separate optional file-server upload is not part of this body.
+nonisolated struct PhotoUploadProgress: Equatable, Sendable {
+    let sent: Int64
+    let expected: Int64
+    let lastProgressAt: Date
+}
+
+/// One in-process send or retry. A newly opened thread must be able to stop
+/// the same preparation even when there's no URLSession task to find yet.
+/// The transport arms its own serial-queue cancellation check BEFORE taking
+/// ownership here. Stop therefore always meets one guard or the other.
+@MainActor @Observable
+final class ConverseTurnHandle: Equatable {
+    nonisolated static func == (lhs: ConverseTurnHandle, rhs: ConverseTurnHandle) -> Bool {
+        lhs === rhs
+    }
+
+    nonisolated let userMessageID: UUID
+    let startedAt: Date
+    private(set) var progress: PhotoUploadProgress?
+    private(set) var dispatchedAt: Date?
+    @ObservationIgnored private var handedOff = false
+    @ObservationIgnored private(set) var stoppedBeforeHandoff = false
+    @ObservationIgnored private var cancelProbe: (() -> Void)?
+
+    init(userMessageID: UUID, startedAt: Date) {
+        self.userMessageID = userMessageID
+        self.startedAt = startedAt
+    }
+
+    /// The two file-server checks are the only network waits before handoff.
+    /// Interrupt the active one, and refuse dispatch even if it ignores cancel.
+    func probe<Result: Sendable>(
+        _ operation: @escaping @Sendable () async -> Result
+    ) async throws -> Result {
+        guard !stoppedBeforeHandoff else { throw CancellationError() }
+        let task = Task { await operation() }
+        cancelProbe = { task.cancel() }
+        defer { cancelProbe = nil }
+        let result = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !stoppedBeforeHandoff else { throw CancellationError() }
+        return result
+    }
+
+    /// True only when the caller must also stop the transport by message ID.
+    func requestStop() -> Bool {
+        guard !handedOff else { return true }
+        stoppedBeforeHandoff = true
+        cancelProbe?()
+        return false
+    }
+
+    func handOff(photoBodyBytes: Int64?, at date: Date = Date()) -> Bool {
+        guard !stoppedBeforeHandoff, !handedOff else { return false }
+        handedOff = true
+        if let bytes = photoBodyBytes, bytes > 0 {
+            progress = PhotoUploadProgress(sent: 0, expected: bytes, lastProgressAt: date)
+        }
+        return true
+    }
+
+    func noteUpload(sent: Int64, at date: Date) {
+        guard let current = progress, sent > current.sent, sent < current.expected else { return }
+        progress = PhotoUploadProgress(sent: sent, expected: current.expected, lastProgressAt: date)
+    }
+
+    func noteDispatched(at date: Date) {
+        guard dispatchedAt == nil else { return }
+        progress = nil
+        dispatchedAt = date
+    }
+}
+
 @Observable @MainActor
 final class InFlightTurnRegistry {
 
@@ -69,6 +147,10 @@ final class InFlightTurnRegistry {
         let startedAt: Date
         let lane: Lane
         let isCancellable: Bool
+        // The VM / transport own the handle. A live owner is stronger evidence
+        // than the age of a parked upload, but a registry entry cannot keep
+        // its own evidence alive.
+        weak var turn: ConverseTurnHandle?
         /// When this turn's request body left the device, or nil while nothing
         /// has been sent yet. MONOTONE: set once and never cleared, which is
         /// what makes the system's out-of-process connection retries irrelevant
@@ -224,6 +306,7 @@ final class InFlightTurnRegistry {
         _ id: UUID,
         lane: Lane,
         isCancellable: Bool,
+        turn: ConverseTurnHandle? = nil,
         dispatchedAt: Date? = nil,
         at: Date = Date()
     ) -> ClaimToken {
@@ -237,6 +320,7 @@ final class InFlightTurnRegistry {
             startedAt: at,
             lane: lane,
             isCancellable: isCancellable,
+            turn: turn,
             dispatchedAt: dispatchedAt
         )
         return token
@@ -244,23 +328,11 @@ final class InFlightTurnRegistry {
 
     /// Record that this conversation's request body has left the device.
     ///
-    /// Stamps the EARLIEST non-expired claim for the conversation IN ANY LANE,
-    /// not the caller's own lane: on iOS the composer mints a `.viewModel`
-    /// claim several awaits before the background delegate sees the first byte,
-    /// and that earlier claim is the one every surface reads. Stamping the
-    /// background lane's own (later, reconcile-minted) claim instead would
-    /// leave the row the user is watching permanently unstamped.
+    /// An in-app dispatch stamps its exact claim, including when a second
+    /// request in the same conversation is still uploading. Without a handle,
+    /// stamp the earliest matching claim that isn't owned by a different turn.
     ///
-    /// CONVERSATION-SCOPED, NOT TURN-SCOPED — stated plainly because the
-    /// distinction shows up when two turns overlap in one conversation. The
-    /// departure of the younger turn lands on the older turn's claim, exactly
-    /// as `BackgroundRemoteAgent.liveConversationIDs` OR-folds departure across
-    /// the tasks sharing a conversation. That is the accepted design: the
-    /// registry's whole vocabulary is per conversation, and the alternative —
-    /// threading a task identity from the transport through to a claim token —
-    /// buys a sharper answer for a rare shape at the cost of coupling the two.
-    ///
-    /// TOTAL: a departure is never dropped. When no non-expired claim survives
+    /// For an unowned session task when no non-expired claim survives
     /// — the turn parked longer than `claimTTL` and no list reload ran
     /// `reconcile()` in between — this MINTS one rather than returning. The
     /// caller's departure edge fires once per task and never again, so a
@@ -284,13 +356,18 @@ final class InFlightTurnRegistry {
         _ id: UUID,
         lane: Lane = .backgroundConverse,
         isCancellable: Bool = true,
+        turn: ConverseTurnHandle? = nil,
         at: Date = Date()
     ) {
+        turn?.noteDispatched(at: at)
         pruneExpired(now: at)
         let candidate = entries
-            .filter { $0.value.conversationID == id && !Self.isExpired($0.value, now: at) }
+            .filter { $0.value.conversationID == id && $0.value.turn === turn }
             .min { $0.value.startedAt < $1.value.startedAt }
         guard let candidate else {
+            // A late delegate callback for an ended in-process turn cannot
+            // resurrect it or stamp another attempt on the same message.
+            guard turn == nil else { return }
             entries[ClaimToken()] = Entry(
                 conversationID: id,
                 startedAt: at,
@@ -314,6 +391,15 @@ final class InFlightTurnRegistry {
 
     // MARK: - Queries
 
+    /// A thread re-opened during preparation has no task of its own. Prefer
+    /// the oldest local send with an exact handle to a coarser session probe.
+    func activeTurn(_ id: UUID, now: Date = Date()) -> ConverseTurnHandle? {
+        entries.values
+            .filter { $0.conversationID == id && $0.isCancellable && !Self.isExpired($0, now: now) }
+            .compactMap(\.turn)
+            .min { $0.startedAt < $1.startedAt }
+    }
+
     /// EARLIEST non-expired claim for the conversation — so a row's elapsed
     /// clock reports the oldest live turn, which is the one the user is waiting
     /// on.
@@ -333,16 +419,8 @@ final class InFlightTurnRegistry {
     /// own (a lane that stamps at creation), this returns nil rather than
     /// borrowing it.
     ///
-    /// THE GUARANTEE THAT BUYS IS NARROWER THAN IT LOOKS, and the honest
-    /// statement of it is: the stamp is conversation-scoped. `noteDispatched`
-    /// writes a departure onto the conversation's OLDEST live claim whichever
-    /// turn departed, and the background lane's probe OR-folds departure across
-    /// the tasks sharing a conversation before `reconcile()` ever sees it. So
-    /// with two overlapping turns the younger one's departure does move this
-    /// row, and the read side cannot undo that — it only declines to reach
-    /// ACROSS claims for a stamp. Sharpening it would mean carrying a task
-    /// identity from the transport into a claim token, which is a design change
-    /// and not a doc fix.
+    /// In-process phone sends stamp their own claims. A background probe
+    /// returning after a relaunch still reports one aggregate per conversation.
     func dispatchedSince(_ id: UUID, now: Date = Date()) -> Date? {
         entries.values
             .filter { $0.conversationID == id && !Self.isExpired($0, now: now) }
@@ -395,6 +473,7 @@ final class InFlightTurnRegistry {
     /// The lanes that stamp at claim time are unaffected: their two dates are
     /// the same instant, so `max` returns what the old expression returned.
     private static func isExpired(_ entry: Entry, now: Date) -> Bool {
+        if entry.turn != nil { return false }
         let anchor = max(entry.startedAt, entry.dispatchedAt ?? entry.startedAt)
         return now.timeIntervalSince(anchor) > claimTTL
     }

@@ -152,6 +152,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         /// entry the dictionary iterates to first — cancelling one turn and
         /// attributing the stop to the other.
         let userMessageID: UUID?
+        let turn: ConverseTurnHandle?
+        var photoUpload: PhotoUploadReporter?
         var continuation: CheckedContinuation<String, Error>?
         /// Set by `cancel(...)` — i.e. WE asked for this task to
         /// stop. `URLError.cancelled` (-999) is reported identically whether the
@@ -163,6 +165,29 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
     /// Outstanding turns keyed by `URLSessionTask.taskIdentifier`. Resolved
     /// exactly once by `urlSession(_:task:didCompleteWithError:)`.
     private var inFlight: [Int: InFlightTurn] = [:]
+
+    /// The delegate can deliver dozens of chunks per second. Publish the
+    /// first immediately and each new percentage. Within one percent, keep
+    /// the stall clock fresh without repainting for each chunk. Completion
+    /// bypasses this reporter and advances the phase to answering.
+    struct PhotoUploadReporter {
+        let expected: Int64
+        private var lastSent: Int64 = 0
+        private var lastPublishedAt: Date?
+
+        init(expected: Int64) { self.expected = expected }
+
+        mutating func shouldPublish(sent: Int64, at now: Date) -> Bool {
+            guard sent > lastSent, sent < expected else { return false }
+            if let lastPublishedAt, (0..<0.25).contains(now.timeIntervalSince(lastPublishedAt)),
+               Int(Double(sent) * 100 / Double(expected)) == Int(Double(lastSent) * 100 / Double(expected)) {
+                return false
+            }
+            lastSent = sent
+            lastPublishedAt = now
+            return true
+        }
+    }
 
     /// Response data accumulator per task (delegate may split the payload
     /// across multiple `didReceive data:` callbacks). Bounded by
@@ -481,6 +506,9 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         // an uncorrelated row could never be closed, retried against, or counted
         // as a retry of anything.
         userMessageID: UUID? = nil,
+        // Present for a live in-app send or retry. Never serialized or
+        // needed to finish a background task after process death.
+        turn: ConverseTurnHandle? = nil,
         // Headless replies may refresh the per-device quick-capture
         // pointer only while it still names their conversation.
         // Explicit surfaces (in-app VM, share drain, CarPlay) keep the
@@ -527,10 +555,17 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         // call sites remembering. Nil (no ready lane, a lane that cannot hold a
         // nested collection, or an unwitnessed absence) means this turn carries
         // no location line and gets no automatic delivery.
-        let outboxKey = await BackgroundFileTransfer.mintWitnessedOutboxKey(
-            conversationID: conversationID,
-            snapshot: fileTransferSnapshot
-        )
+        let probe: @Sendable () async -> String? = {
+            await BackgroundFileTransfer.mintWitnessedOutboxKey(
+                conversationID: conversationID, snapshot: fileTransferSnapshot)
+        }
+        let outboxKey: String?
+        if let turn {
+            guard turn.userMessageID == userMessageID else { throw AppError.remoteAgentInvalidResponse }
+            outboxKey = try await turn.probe(probe)
+        } else {
+            outboxKey = await probe()
+        }
 
         let body = ConverseRequest(
             messages: RemoteAgentClient.assembleMessages(
@@ -673,6 +708,16 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         if let userMessageID { armPendingDispatch(userMessageID) }
         defer { if let userMessageID { disarmPendingDispatch(userMessageID) } }
 
+        // Until this MainActor handoff Stop marks the live preparation. From
+        // here it reaches the serial queue above, even during the ledger write.
+        // A stopped preparation must leave neither a body file nor an attempt.
+        let hasPhotos = !newUserImageDataURIs.isEmpty || metadata.requestHadHistoryImages == true
+        let photoBodyBytes = hasPhotos ? Int64(bodyData.count) : nil
+        if let turn, !(await turn.handOff(photoBodyBytes: photoBodyBytes)) {
+            try? FileManager.default.removeItem(at: bodyURL)
+            throw CancellationError()
+        }
+
         // Open the ledger row. BEST-EFFORT, and deliberately last: nil means the
         // turn dispatches unmeasured, never that it does not dispatch.
         //
@@ -735,6 +780,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
                         metadataString: metadataString,
                         conversationID: conversationID,
                         userMessageID: userMessageID,
+                        turn: turn,
+                        photoBodyBytes: photoBodyBytes,
                         attemptContext: attemptContext,
                         continuation: nil
                     )
@@ -756,6 +803,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
                     metadataString: metadataString,
                     conversationID: conversationID,
                     userMessageID: userMessageID,
+                    turn: turn,
+                    photoBodyBytes: photoBodyBytes,
                     attemptContext: attemptContext,
                     continuation: continuation
                 ) else {
@@ -782,6 +831,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         metadataString: String,
         conversationID: UUID,
         userMessageID: UUID?,
+        turn: ConverseTurnHandle?,
+        photoBodyBytes: Int64?,
         attemptContext: GatewayAttemptContext?,
         continuation: CheckedContinuation<String, Error>?
     ) -> Bool {
@@ -821,6 +872,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             taskIdentifier: task.taskIdentifier,
             conversationID: conversationID,
             userMessageID: userMessageID,
+            turn: turn,
+            photoBodyBytes: photoBodyBytes,
             bodyFileURL: bodyURL
         )
         task.resume()
@@ -867,9 +920,9 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
     ///    metadata — the only place a turn that outlived a process kill exists,
     ///    and precisely the turn most likely to be parked.
     ///
-    /// All three are marked/searched, not just the first that hits: a turn can
-    /// legitimately be registered AND live, and the pending mark is cheap
-    /// insurance against a dispatch that has not reached its recheck yet.
+    /// Once the serial queue has seen a pending claim without a live task it
+    /// will refuse the dispatch. An asynchronous lookup after that point can
+    /// only find a later retry that reuses the same user message ID.
     func cancel(userMessageID: UUID) {
         queue.async {
             // Only an ARMED id may be marked — see `pendingDispatchCancels`.
@@ -888,6 +941,7 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
                 }
                 return
             }
+            if self.pendingDispatchIDs.contains(userMessageID) { return }
             self.session.getAllTasks { tasks in
                 let matches = tasks.filter { task in
                     task.taskDescription
@@ -905,9 +959,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
 
     /// DEPRECATED-IN-SPIRIT conversation-scoped fallback, kept for the callers
     /// that genuinely cannot name a turn (a lane holding only a thread id). It
-    /// picks `inFlight.values.first(where:)`, so with two overlapping turns in
-    /// one conversation it cancels whichever entry the dictionary iterates to
-    /// first and the wrong turn can be attributed as cancelled. Prefer
+    /// has only one shared phase for overlapping tasks. Prefer the lowest
+    /// task identifier to make the choice stable and stop one task only. Use
     /// `cancel(userMessageID:)` — the ledger's cancel attribution is only as
     /// exact as the cancel that produced it.
     ///
@@ -935,7 +988,9 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             // cannot otherwise tell our cancel from a peer-side stream reset,
             // and calling a reset a "cancel" suppresses the classification the
             // user needs — see the `.cancelled` branch in `didCompleteWithError`.
-            if let entry = self.inFlight.values.first(where: { $0.conversationID == conversationID }) {
+            if let entry = self.inFlight.values
+                .filter({ $0.conversationID == conversationID })
+                .min(by: { $0.taskIdentifier < $1.taskIdentifier }) {
                 self.inFlight[entry.taskIdentifier]?.cancelRequested = true
                 self.cancelRequestedTaskIDs.insert(entry.taskIdentifier)
                 // Find the live task by identifier and cancel it. The delegate's
@@ -954,13 +1009,13 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
                         .flatMap { try? RemoteAgentBackgroundMetadata.decode($0) }
                         .flatMap { UUID(uuidString: $0.conversationID) } == conversationID
                 }
-                guard !matches.isEmpty else { return }
+                guard let target = matches.min(by: { $0.taskIdentifier < $1.taskIdentifier }) else { return }
                 // Note the intent on `queue` BEFORE cancelling: the completion
                 // callback runs there too, so a note taken after `cancel()`
                 // could lose the race and be read as a resurrection.
                 self.queue.async {
-                    for task in matches { self.cancelRequestedTaskIDs.insert(task.taskIdentifier) }
-                    for task in matches { task.cancel() }
+                    self.cancelRequestedTaskIDs.insert(target.taskIdentifier)
+                    target.cancel()
                 }
             }
         }
@@ -1076,6 +1131,7 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
     /// the process alive for a row nobody is looking at.
     private func noteBodyDeparted(taskIdentifier id: Int, taskDescription: String?) {
         guard bodyFullySentTaskIDs.insert(id).inserted else { return }
+        let turn = inFlight[id]?.turn
         let conversationID = inFlight[id]?.conversationID
             ?? taskDescription
                 .flatMap { try? RemoteAgentBackgroundMetadata.decode($0) }
@@ -1088,7 +1144,7 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             // with no list reload in between — and the registry then has to mint
             // one from these two facts.
             InFlightTurnRegistry.shared.noteDispatched(
-                conversationID, lane: .backgroundConverse, isCancellable: true)
+                conversationID, lane: .backgroundConverse, isCancellable: true, turn: turn)
         }
     }
 
@@ -1100,12 +1156,16 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         taskIdentifier: Int,
         conversationID: UUID,
         userMessageID: UUID?,
+        turn: ConverseTurnHandle?,
+        photoBodyBytes: Int64?,
         bodyFileURL: URL
     ) {
         inFlight[taskIdentifier] = InFlightTurn(
             taskIdentifier: taskIdentifier,
             conversationID: conversationID,
             userMessageID: userMessageID,
+            turn: turn,
+            photoUpload: photoBodyBytes.map { PhotoUploadReporter(expected: $0) },
             continuation: continuation
         )
         responseBuffers[taskIdentifier] = Data()
@@ -1150,21 +1210,24 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
     ) {
         let id = task.taskIdentifier
         let departed = totalBytesSent > 0
-        // Unknown expected length (`NSURLSessionTransferSizeUnknown`) degrades
-        // to the safety threshold rather than never latching: a row stuck on
-        // "Sending…" through a healthy turn would be the honest-but-useless
-        // failure mode, and any-byte is still a truthful floor.
-        let fullySent = totalBytesExpectedToSend > 0
-            ? totalBytesSent >= totalBytesExpectedToSend
-            : departed
         guard departed else { return }
         // `taskDescription` is read here, on the delegate queue, and carried as
         // a plain String — decoding it is deferred to the one callback that
         // actually needs it, so the common progress tick costs no JSON parse.
         let description = task.taskDescription
+        let now = Date()
         queue.async {
             self.anyBytesDepartedTaskIDs.insert(id)
-            guard fullySent else { return }
+            // A file-backed photo request has a known encoded length even
+            // when the system's expected byte count is still unknown.
+            let expected = self.inFlight[id]?.photoUpload?.expected ?? totalBytesExpectedToSend
+            if expected > 0, totalBytesSent < expected {
+                if let turn = self.inFlight[id]?.turn,
+                   self.inFlight[id]?.photoUpload?.shouldPublish(sent: totalBytesSent, at: now) == true {
+                    Task { @MainActor in turn.noteUpload(sent: totalBytesSent, at: now) }
+                }
+                return
+            }
             self.noteBodyDeparted(taskIdentifier: id, taskDescription: description)
         }
     }

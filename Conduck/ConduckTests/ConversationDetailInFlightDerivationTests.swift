@@ -226,4 +226,145 @@ final class ConversationDetailInFlightDerivationTests: XCTestCase {
         XCTAssertFalse(vm.canStopLiveTurn,
                        "The composer must render a disabled Send here, not a Stop that lies.")
     }
+
+    // MARK: - Phone preparation and upload
+
+    #if os(iOS)
+    func testStopFromReopenedThreadDuringFileProbeCannotDispatchOrStopSibling() async throws {
+        let id = UUID()
+        let now = Date()
+        let turn = ConverseTurnHandle(userMessageID: UUID(), startedAt: now)
+        let sibling = ConverseTurnHandle(userMessageID: UUID(), startedAt: now.addingTimeInterval(1))
+        registry.noteBegan(id, lane: .viewModel, isCancellable: true, turn: turn, at: now)
+        registry.noteBegan(id, lane: .viewModel, isCancellable: true, turn: sibling, at: sibling.startedAt)
+        let reopened = makeViewModel(id)
+        let token = try XCTUnwrap(reopened.inFlightTurnToken)
+        XCTAssertTrue(reopened.canStopLiveTurn)
+        do {
+            _ = try await turn.probe {
+                await reopened.cancelInFlight(expecting: token)
+                // Simulate a probe that returned successfully despite Stop.
+                return true
+            }
+            XCTFail("The stopped probe must not allow request assembly to continue.")
+        } catch is CancellationError {}
+        XCTAssertFalse(turn.handOff(photoBodyBytes: 1200))
+        XCTAssertNil(turn.progress)
+        XCTAssertTrue(sibling.handOff(photoBodyBytes: 1200))
+    }
+
+    func testStopBetweenProbeAndDispatchDoesNotPoisonRetryOfSameMessage() {
+        let id = UUID()
+        let now = Date()
+        let message = UUID()
+        let turn = ConverseTurnHandle(userMessageID: message, startedAt: now)
+        let token = registry.noteBegan(id, lane: .viewModel, isCancellable: true, turn: turn, at: now)
+        let reopened = makeViewModel(id)
+        reopened.cancelInFlight(expecting: now)
+        XCTAssertFalse(turn.handOff(photoBodyBytes: nil))
+        registry.noteEnded(token)
+
+        let retry = ConverseTurnHandle(userMessageID: message, startedAt: now.addingTimeInterval(1))
+        registry.noteBegan(id, lane: .viewModel, isCancellable: true, turn: retry, at: retry.startedAt)
+        reopened.cancelInFlight(expecting: now) // stale tap
+        XCTAssertTrue(retry.handOff(photoBodyBytes: nil))
+        XCTAssertNil(reopened.photoUploadProgress, "A text request has no photo progress.")
+        XCTAssertTrue(retry.requestStop(), "After handoff, Stop must reach the transport.")
+    }
+
+    func testPhotoProgressFollowsExactTurnThroughReopenAndHandoff() {
+        let id = UUID()
+        let now = Date()
+        let turn = ConverseTurnHandle(userMessageID: UUID(), startedAt: now)
+        let token = registry.noteBegan(id, lane: .viewModel, isCancellable: true, turn: turn, at: now)
+        XCTAssertTrue(turn.handOff(photoBodyBytes: 1200, at: now))
+        let reopened = makeViewModel(id)
+        XCTAssertEqual(
+            reopened.photoUploadProgress,
+            PhotoUploadProgress(sent: 0, expected: 1200, lastProgressAt: now)
+        )
+        let advanced = now.addingTimeInterval(2)
+        turn.noteUpload(sent: 300, at: advanced)
+        turn.noteUpload(sent: 200, at: now.addingTimeInterval(5))
+        turn.noteUpload(sent: 300, at: now.addingTimeInterval(6))
+        // A separate background send on the same thread already finished uploading.
+        registry.noteDispatched(id, at: now.addingTimeInterval(7))
+        XCTAssertNil(reopened.liveTurnDispatchedAt)
+        XCTAssertEqual(
+            reopened.photoUploadProgress,
+            PhotoUploadProgress(sent: 300, expected: 1200, lastProgressAt: advanced)
+        )
+        let finished = now.addingTimeInterval(10)
+        registry.noteDispatched(id, turn: turn, at: finished)
+        turn.noteUpload(sent: 900, at: finished) // callback queued before completion
+        XCTAssertEqual(reopened.liveTurnDispatchedAt, finished)
+        XCTAssertNil(reopened.photoUploadProgress)
+        registry.noteEnded(token)
+        XCTAssertNil(registry.activeTurn(id))
+    }
+
+    func testPhotoProgressThrottlesBurstsButKeepsReportingSlowMovement() {
+        var reporter = BackgroundRemoteAgent.PhotoUploadReporter(expected: 1_000_000)
+        let now = Date()
+        XCTAssertTrue(reporter.shouldPublish(sent: 1, at: now))
+        XCTAssertFalse(reporter.shouldPublish(sent: 2, at: now.addingTimeInterval(0.01)))
+        XCTAssertTrue(reporter.shouldPublish(sent: 3, at: now.addingTimeInterval(1)))
+        XCTAssertFalse(reporter.shouldPublish(sent: 3, at: now.addingTimeInterval(12)))
+        XCTAssertTrue(reporter.shouldPublish(sent: 4, at: now.addingTimeInterval(13)))
+        XCTAssertFalse(reporter.shouldPublish(sent: 1_000_000, at: now.addingTimeInterval(14)))
+    }
+
+    func testBurstEndingJustBeforeAStallPublishesItsLatestPercentage() {
+        var reporter = BackgroundRemoteAgent.PhotoUploadReporter(expected: 100_000)
+        let now = Date()
+        XCTAssertTrue(reporter.shouldPublish(sent: 1_000, at: now))
+        XCTAssertTrue(reporter.shouldPublish(sent: 90_000, at: now.addingTimeInterval(0.1)))
+        XCTAssertFalse(reporter.shouldPublish(sent: 90_001, at: now.addingTimeInterval(0.11)))
+    }
+
+    func testBusyThreadCannotEnablePhotoOmissionThroughAStaleRetry() async throws {
+        let store = ConversationStore(inMemory: true)
+        let conversation = try await store.createConversation(backend: "openclaw")
+        let message = try await store.appendMessage(
+            role: "user", text: "caption", conversationID: conversation.id,
+            sourceDevice: "phone", status: "failed"
+        )
+        let vm = makeViewModel(conversation.id)
+        vm.isAwaitingReply = true
+        let busyClaim = await vm.claimRetry(message, omittingPhotos: true, store: store)
+        XCTAssertFalse(busyClaim)
+        vm.isAwaitingReply = false
+
+        let token = registry.noteBegan(conversation.id, lane: .backgroundConverse, isCancellable: true)
+        let reopenedClaim = await vm.claimRetry(message, omittingPhotos: true, store: store)
+        XCTAssertFalse(reopenedClaim)
+        let unchanged = try await store.fetchConversation(id: conversation.id)
+        XCTAssertEqual(unchanged?.hideEarlierPhotos, false)
+        registry.noteEnded(token)
+
+        let claimed = await vm.claimRetry(message, omittingPhotos: true, store: store)
+        XCTAssertTrue(claimed)
+        let updated = try await store.fetchConversation(id: conversation.id)
+        XCTAssertEqual(updated?.hideEarlierPhotos, true)
+        XCTAssertFalse(vm.canRetryNow)
+    }
+
+    func testPhotoOmissionRollsBackOnFailedSaveAndLostRetryClaim() async throws {
+        let store = ConversationStore(inMemory: true)
+        let conversation = try await store.createConversation(backend: "openclaw")
+        let message = try await store.appendMessage(
+            role: "user", text: "caption", conversationID: conversation.id,
+            sourceDevice: "phone", status: "failed"
+        )
+        await store._failNextRetrySaveForTesting()
+        let failed = await store.beginRetry(messageID: message.id, omittingPhotosIn: conversation.id)
+        XCTAssertFalse(failed)
+        let ordinaryRetry = await store.beginRetry(messageID: message.id)
+        XCTAssertTrue(ordinaryRetry)
+        let staleRetry = await store.beginRetry(messageID: message.id, omittingPhotosIn: conversation.id)
+        XCTAssertFalse(staleRetry)
+        let unchanged = try await store.fetchConversation(id: conversation.id)
+        XCTAssertEqual(unchanged?.hideEarlierPhotos, false)
+    }
+    #endif
 }

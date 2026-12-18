@@ -13,10 +13,10 @@
 //
 // Picker loading uses `PhotosPickerItem.loadTransferable(type: Data.self,
 // completionHandler:)` — the PROGRESS overload — so each in-flight library
-// fetch updates the strip's determinate bar; on completion the same staged tile
-// is swapped in place from `.loading` to `.image` (or `.failed`). Send is
-// disabled by the composer while any item is `.loading` (partial-payload
-// guard). No `maxSelectionCount` is set on the picker — no cap (locked).
+// fetch updates the strip's determinate bar. A stalled Photos fetch can be
+// cancelled safely here, before any chat request exists. Loading or failed
+// picks block Send until they resolve or the user removes them. No
+// `maxSelectionCount` is set on the picker — no cap (locked).
 //
 // UTType set: ONE unified "Choose Files…" importer accepts everything; the
 // classifier (not the picker) decides routing. iOS-only.
@@ -109,7 +109,12 @@ final class ComposerAttachmentCoordinator {
     /// PhotosPicker owns its asynchronous load through `Progress`, not a Swift
     /// `Task`. Retain those handles so removing/tearing down staging cancels the
     /// underlying load as well as removing the visible placeholder.
-    private var pickerLoadProgresses: [UUID: Progress] = [:]
+    private struct PickerLoad {
+        let progress: Progress
+        let startedAt: ContinuousClock.Instant
+        var lastProgressAt: ContinuousClock.Instant
+    }
+    @ObservationIgnored private var pickerLoads: [UUID: PickerLoad] = [:]
     /// Stable app-temp staging files (one per staged server item, keyed by item
     /// id), copied from the user's security-scoped pick so the async upload +
     /// send both read a plain file. Cleaned up on remove / after the turn clears.
@@ -176,6 +181,7 @@ final class ComposerAttachmentCoordinator {
         guard !dispatchInProgress,
               !isPreparingAttachments,
               !staged.hasLoadingItem,
+              !staged.contains(where: \.isFailed),
               !staged.hasUploadingItem,
               !staged.hasFailedUpload,
               !staged.hasNeedsSetupItem else {
@@ -252,7 +258,7 @@ final class ComposerAttachmentCoordinator {
     /// uses the owner captured on the tile at stage time, never live picker state.
     func remove(_ id: UUID) {
         guard !dispatchInProgress else { return }
-        pickerLoadProgresses.removeValue(forKey: id)?.cancel()
+        pickerLoads.removeValue(forKey: id)?.progress.cancel()
         releaseServerResources(for: id, wasHandedOff: false)
         staged.removeAll { $0.id == id }
         progressByID[id] = nil
@@ -263,8 +269,8 @@ final class ComposerAttachmentCoordinator {
     func clearDiscarded() {
         for task in preparationTasks.values { task.cancel() }
         preparationTasks.removeAll()
-        for progress in pickerLoadProgresses.values { progress.cancel() }
-        pickerLoadProgresses.removeAll()
+        for load in pickerLoads.values { load.progress.cancel() }
+        pickerLoads.removeAll()
         for id in staged.map(\.id) {
             releaseServerResources(for: id, wasHandedOff: false)
         }
@@ -296,7 +302,7 @@ final class ComposerAttachmentCoordinator {
         staged.removeAll { sealedIDs.contains($0.id) }
         for id in sealedIDs {
             progressByID[id] = nil
-            pickerLoadProgresses.removeValue(forKey: id)?.cancel()
+            pickerLoads.removeValue(forKey: id)?.progress.cancel()
             preparationTasks.removeValue(forKey: id)?.cancel()
         }
         if staged.isEmpty {
@@ -533,6 +539,7 @@ final class ComposerAttachmentCoordinator {
         do {
             try await Task.detached { try original.write(to: tmp, options: .atomic) }.value
         } catch {
+            guard !Task.isCancelled else { return }
             staged.append(StagedAttachment(kind: .image(original)))
             return
         }
@@ -833,42 +840,69 @@ final class ComposerAttachmentCoordinator {
 
             let progress = item.loadTransferable(type: Data.self) { [weak self] result in
                 Task { @MainActor in
-                    guard let self else { return }
-                    self.pickerLoadProgresses[id] = nil
-                    self.progressByID[id] = nil
-                    guard let index = self.staged.firstIndex(where: { $0.id == id }) else { return }
-                    switch result {
-                    case .success(let data?):
-                        // Drop the loading placeholder, then stage the resolved
-                        // bytes via the dual-route helper (image processing +
-                        // eager upload happen there). A fresh tile is appended,
-                        // so siblings + ordering are unaffected for the user.
-                        self.staged.remove(at: index)
-                        await self.stageImage(data, vm: vm, ref: ref)
-                    case .success(nil), .failure:
-                        self.staged[index].kind = .failed
-                    }
+                    self?.finishPickerLoad(id, data: try? result.get(), vm: vm, ref: ref)
                 }
             }
-            // Seed the determinate bar; observe completion fraction.
-            pickerLoadProgresses[id] = progress
-            progressByID[id] = progress.fractionCompleted
-            observeProgress(progress, for: id)
+            trackPickerLoad(progress, for: id)
         }
         // Clear the selection so a subsequent identical pick re-fires.
         pickerSelection.removeAll()
     }
 
-    /// Poll the `Progress` fraction onto the strip's determinate bar. KVO on
-    /// `Progress` is the canonical path; a lightweight timer keeps it Sendable-
-    /// simple without a stored observer.
-    private func observeProgress(_ progress: Progress, for id: UUID) {
+    /// Only the first terminal event owns the tile. The picker can still call
+    /// back with data after cancellation, including after a conversation switch.
+    func finishPickerLoad(_ id: UUID, data: Data?, vm: ConversationDetailViewModel?, ref: RemoteAgentRef) {
+        guard let index = takePickerPlaceholder(id) else { return }
+        guard let data, !data.isEmpty else {
+            staged[index].kind = .failed
+            return
+        }
+        staged.remove(at: index)
+        schedulePreparation {
+            await self.stageImage(data, vm: vm, ref: ref)
+        }
+    }
+
+    private func takePickerPlaceholder(_ id: UUID) -> Int? {
+        guard pickerLoads.removeValue(forKey: id) != nil else { return nil }
+        progressByID[id] = nil
+        return staged.firstIndex { $0.id == id && $0.isLoading }
+    }
+
+    func trackPickerLoad(_ progress: Progress, for id: UUID) {
+        let now = ContinuousClock.now
+        pickerLoads[id] = PickerLoad(progress: progress, startedAt: now, lastProgressAt: now)
+        progressByID[id] = 0
         Task { @MainActor [weak self] in
-            while let self, self.progressByID[id] != nil, !progress.isFinished {
-                self.progressByID[id] = progress.fractionCompleted
-                try? await Task.sleep(nanoseconds: 120_000_000)
+            while self?.samplePickerLoad(id) == true {
+                do { try await Task.sleep(for: .milliseconds(120)) }
+                catch { return }
             }
         }
+    }
+
+    /// A reported fraction of 1 is not the completion callback. Keep watching
+    /// even then. Give a slow iCloud fetch time while it advances and bound a
+    /// provider that never calls back. Neither limit applies to gateway sends.
+    @discardableResult
+    func samplePickerLoad(_ id: UUID, now: ContinuousClock.Instant = .now) -> Bool {
+        guard let load = pickerLoads[id] else { return false }
+        let reported = load.progress.fractionCompleted
+        let fraction = reported.isFinite ? min(1, reported) : 0
+        let advanced = fraction > (progressByID[id] ?? 0)
+        if load.progress.isCancelled || load.startedAt.duration(to: now) >= .seconds(600)
+            || (!advanced && load.lastProgressAt.duration(to: now) >= .seconds(120)) {
+            if let index = takePickerPlaceholder(id) {
+                staged[index].kind = .failed
+            }
+            load.progress.cancel()
+            return false
+        }
+        if advanced {
+            pickerLoads[id]?.lastProgressAt = now
+            progressByID[id] = fraction
+        }
+        return true
     }
 
     // MARK: - Server-file staging (file-transfer route)
