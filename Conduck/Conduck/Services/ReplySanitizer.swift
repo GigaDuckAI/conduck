@@ -5,7 +5,7 @@
 //
 // Shared preparation of UNTRUSTED remote text — agent replies from the user's
 // gateway, transcripts from a BYO speech-to-text endpoint — for the surfaces
-// that speak or render it. Three entry points, three jobs:
+// that speak or render it.
 //
 //   • `spoken(_:)` — the TTS strip. Agent replies arrive as Markdown (the
 //     gateway's upstream LLM renders ` **bold** `, fenced code, links, lists,
@@ -18,8 +18,9 @@
 //   • `linkCollapsed(_:)` — the glance transform for surfaces that show the
 //     WHOLE reply: `[label](target)` → `label`, every other construct verbatim.
 //   • `displayLine(_:maxLength:fallback:)` — the display PROJECTION for LABEL
-//     surfaces (notification bodies, conversation titles, list rows, CarPlay
+//     surfaces (conversation titles, list rows, CarPlay
 //     rows, VoiceOver labels). See "two policies" below.
+//   • `notificationPreview` — link labels only, then the safe display line.
 //
 // This is intentionally pure Foundation (no `AVFoundation`, no platform
 // import) so it compiles into every target — including the watchOS app —
@@ -181,6 +182,135 @@ enum ReplySanitizer {
     /// not scale beyond the scan itself.
     static func linkCollapsed(_ text: String) -> String {
         collapseMarkdownLinks(in: text)
+    }
+
+    /// A link can straddle the lock-screen cut. Remove its full destination
+    /// first, then apply the same control filtering, limit and empty fallback
+    /// as any safe label. Other surfaces keep their existing link semantics.
+    nonisolated static func notificationPreview(_ reply: String, maxLength: Int, fallback: String) -> String {
+        displayLine(notificationLabels(reply) ?? "", maxLength: maxLength, fallback: fallback)
+    }
+
+    /// One forward pass over scalar indices. The stack only stores open label
+    /// positions. Excess nesting falls back to the generic notification instead
+    /// of risking an exposed path. A truncated target consumes the remainder.
+    nonisolated private static func notificationLabels(_ text: String) -> String? {
+        guard text.utf8.contains(UInt8(ascii: "[")) else { return text }
+        let scalars = text.unicodeScalars
+        let end = scalars.endIndex
+        var cursor = scalars.startIndex
+        var emitted = cursor
+        var openings: [String.Index] = []
+        var visible = String.UnicodeScalarView()
+        var codeTicks = 0
+
+        func next() -> Unicode.Scalar {
+            defer { scalars.formIndex(after: &cursor) }
+            return scalars[cursor]
+        }
+
+        while cursor < end {
+            let index = cursor
+            let c = next()
+            // Inside a label, brackets in inline code are literal. A matching
+            // backtick run ends the span, including when a shorter run occurs
+            // inside. Avoid searching the remaining reply for each opener.
+            if c == "`", !openings.isEmpty {
+                var width = 1
+                while cursor < end && scalars[cursor] == "`" {
+                    _ = next()
+                    width += 1
+                }
+                if codeTicks == 0 { codeTicks = width }
+                else if codeTicks == width { codeTicks = 0 }
+                continue
+            }
+            if codeTicks > 0 { continue }
+            if c == "\\", cursor < end { _ = next(); continue }
+            if c == "[" {
+                guard openings.count < 64 else { return nil }
+                openings.append(index)
+                continue
+            }
+            guard c == "]", let open = openings.popLast(), cursor < end else { continue }
+            let destination = scalars[cursor]
+            guard destination == "(" || destination == ":" else { continue }
+            let afterLabel = cursor
+            _ = next()
+            if destination == ":" {
+                // A definition can start a line within a quote or list. Include
+                // the container markers in the removed span, but keep ordinary
+                // prose such as “Status [ok]: ready” exactly as written.
+                var start = open
+                while start > scalars.startIndex,
+                      " \t>+-*0123456789.)".unicodeScalars.contains(scalars[scalars.index(before: start)]) {
+                    scalars.formIndex(before: &start)
+                }
+                guard start == scalars.startIndex || "\r\n".unicodeScalars.contains(
+                    scalars[scalars.index(before: start)]
+                ) else { continue }
+                while cursor < end && scalars[cursor].properties.isWhitespace { _ = next() }
+                // A reference destination is a single token (or enclosed in
+                // angles), optionally followed by a quoted title. Two ordinary
+                // words indicate prose such as "[Note]:\nMeet at 5". Leave the
+                // cursor at the first word so links later in it still collapse.
+                let first = scalars[cursor...].prefix { !$0.properties.isWhitespace }
+                let rest = scalars[first.endIndex...].drop(while: { $0 == " " || $0 == "\t" })
+                if let second = rest.first, CharacterSet.alphanumerics.contains(second),
+                   first.allSatisfy(CharacterSet.alphanumerics.contains) {
+                    continue
+                }
+                while cursor < end && scalars[cursor] != "\n" && scalars[cursor] != "\r" { _ = next() }
+                if start >= emitted { visible.append(contentsOf: scalars[emitted..<start]) }
+            } else {
+                // A filename can contain parentheses, escaped delimiters, and
+                // an angle-enclosed URL or quoted title where ')' is literal.
+                let targetStart = cursor
+                while cursor < end && scalars[cursor].properties.isWhitespace { _ = next() }
+                var angle = cursor < end && scalars[cursor] == "<"
+                var titleQuote: Unicode.Scalar?
+                var afterSpace = cursor != targetStart
+                var depth = 1
+                while cursor < end && depth > 0 {
+                    let scalar = next()
+                    if scalar == "\\", cursor < end { _ = next() }
+                    else if angle { if scalar == ">" { angle = false } }
+                    else if let quote = titleQuote {
+                        if scalar == quote { titleQuote = nil }
+                    }
+                    else if depth == 1, afterSpace, scalar == "\"" || scalar == "'" {
+                        titleQuote = scalar
+                    }
+                    else if scalar == "(" { depth += 1 }
+                    else if scalar == ")" { depth -= 1 }
+                    afterSpace = scalar.properties.isWhitespace
+                }
+                if open >= emitted {
+                    var start = open
+                    if open > emitted, scalars[scalars.index(before: open)] == "!" {
+                        scalars.formIndex(before: &start)
+                    }
+                    visible.append(contentsOf: scalars[emitted..<start])
+                    var label = scalars.index(after: open)
+                    while label < index {
+                        if scalars[label] == "\\", scalars.index(after: label) < index,
+                           "[]\\".unicodeScalars.contains(scalars[scalars.index(after: label)]) {
+                            scalars.formIndex(after: &label)
+                        }
+                        visible.append(scalars[label])
+                        scalars.formIndex(after: &label)
+                    }
+                } else {
+                    // A nested image has already emitted the opening bracket.
+                    visible.append(contentsOf: scalars[emitted..<afterLabel])
+                }
+            }
+            emitted = cursor
+        }
+        guard codeTicks == 0 else { return nil }
+        guard emitted != scalars.startIndex else { return text }
+        visible.append(contentsOf: scalars[emitted..<end])
+        return String(visible)
     }
 
     // MARK: - Display projection

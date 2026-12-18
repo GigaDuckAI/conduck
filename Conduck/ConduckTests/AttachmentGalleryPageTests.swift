@@ -32,6 +32,44 @@ import UniformTypeIdentifiers
 @MainActor
 final class AttachmentGalleryPageTests: XCTestCase {
 
+    #if os(iOS)
+    func testDoubleTapCentersTheDetailInAnInsetImageThenReturnsToFit() {
+        let fitted = CGSize(width: 390, height: 600)
+        let viewport = CGSize(width: 390, height: 844)
+        let point = CGPoint(x: 255, y: 200)
+        let zoom = AttachmentGalleryZoom.doubleTap(at: point, scale: 1, fitted: fitted, viewport: viewport)
+        XCTAssertGreaterThan(zoom.scale, 1)
+        XCTAssertEqual((point.x - fitted.width / 2) * zoom.scale + zoom.offset.width, 0, accuracy: 0.001)
+        XCTAssertEqual((point.y - fitted.height / 2) * zoom.scale + zoom.offset.height, 0, accuracy: 0.001)
+        let reset = AttachmentGalleryZoom.doubleTap(
+            at: .zero, scale: zoom.scale, fitted: fitted, viewport: viewport)
+        XCTAssertEqual(reset, .fit)
+    }
+
+    func testDoubleTapAtPhotoEdgeDoesNotPanPastItOrShiftTheLetterboxedAxis() {
+        let fitted = CGSize(width: 400, height: 200)
+        let viewport = CGSize(width: 400, height: 800)
+        let topLeft = AttachmentGalleryZoom.doubleTap(at: .zero, scale: 1, fitted: fitted, viewport: viewport)
+        XCTAssertEqual(topLeft.offset.height, 0)
+        XCTAssertEqual(topLeft.offset.width - fitted.width * topLeft.scale / 2, -viewport.width / 2)
+        let bottomRight = AttachmentGalleryZoom.doubleTap(
+            at: CGPoint(x: 400, y: 200), scale: 1, fitted: fitted, viewport: viewport)
+        XCTAssertEqual(bottomRight.offset.height, 0)
+        XCTAssertEqual(bottomRight.offset.width + fitted.width * bottomRight.scale / 2, viewport.width / 2)
+    }
+
+    func testPinchingBackAfterAnEdgePanKeepsPhotoInView() {
+        let fitted = CGSize(width: 400, height: 600)
+        let viewport = CGSize(width: 400, height: 800)
+        let pan = AttachmentGalleryZoom.bounded(
+            CGSize(width: -900, height: 900), scale: 2, fitted: fitted, viewport: viewport)
+        XCTAssertEqual(pan, CGSize(width: -200, height: 200))
+        let shrink = AttachmentGalleryZoom.bounded(pan, scale: 1.2, fitted: fitted, viewport: viewport)
+        XCTAssertEqual(shrink, CGSize(width: -40, height: 0))
+        XCTAssertEqual(AttachmentGalleryZoom.bounded(shrink, scale: 1, fitted: fitted, viewport: viewport), .zero)
+    }
+    #endif
+
     // MARK: - Page mapping
 
     private func makeImageAttachment(sequence: Int, thumbnail: Data?) -> AttachmentRecord {

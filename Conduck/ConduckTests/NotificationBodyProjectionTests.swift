@@ -20,7 +20,7 @@
 //
 // TWO LAYERS, because neither is sufficient alone:
 //
-//   1. VALUE PINS against `ReplySanitizer.displayLine` at the cap the posters
+//   1. VALUE PINS against `ReplySanitizer.notificationPreview` at the cap the posters
 //      actually use (`Constants.replyNotificationBodyCharacterCount`). These
 //      answer "does the projection hold at this cap" — including at the cap
 //      BOUNDARY, where a bare `prefix` strands a bidi opener whose terminator
@@ -73,13 +73,82 @@ final class NotificationBodyProjectionTests: XCTestCase {
         XCTAssertLessThan(cap, Int.max)
     }
 
+    func testNotificationHidesDestinationsAcrossTheCutAndKeepsLabels() {
+        let target = "/private/Files(1)/" + String(repeating: "private", count: cap)
+        let reply = "Saved [report](\(target)).\n![chart](https://example.test/hidden)"
+        XCTAssertEqual(
+            ReplySanitizer.notificationPreview(reply, maxLength: cap, fallback: fallback),
+            "Saved report. chart"
+        )
+        XCTAssertEqual(
+            ReplySanitizer.notificationPreview(#"[title](/dir/file\)name) done"#, maxLength: cap, fallback: fallback),
+            "title done"
+        )
+    }
+
+    func testNotificationWithNoVisibleLabelKeepsTheFallback() {
+        let reply = "![](/private/chart.png) [\u{202E}](/private/truncated"
+        XCTAssertEqual(ReplySanitizer.notificationPreview(reply, maxLength: cap, fallback: fallback), fallback)
+    }
+
+    func testNotificationOnlyShowsLabelsForNestedAndEscapedSyntax() {
+        let fixtures = [
+            ("[Report [final]](/private/path)", "Report [final]"),
+            (#"[Report \] final](/private/path)"#, "Report ] final"),
+            ("[Report](<https://host/name)secret>) ready", "Report ready"),
+            ("[Report](https://host/name(1)/secret)\nDone", "Report Done"),
+            ("[report][link]\n[link]: /private/path", "[report][link]"),
+            ("[report]\n[report]:\n  https://host/private", "[report]"),
+            ("> [report][r]\n>\n> [r]: /private/client.pdf", "> [report][r] >"),
+            ("Ready\n- [r]: https://host/private", "Ready"),
+            ("Ready\n> 1. [r]:\n>   /private/file", "Ready"),
+            ("Status [ok]: ready", "Status [ok]: ready")
+        ]
+        for (input, expected) in fixtures {
+            XCTAssertEqual(ReplySanitizer.notificationPreview(input, maxLength: cap, fallback: fallback), expected)
+        }
+    }
+
+    func testNotificationWithExtremeLabelNestingUsesTheSafeFallback() {
+        let reply = String(repeating: "[", count: 10_000) + "file](/private/path)"
+        XCTAssertEqual(ReplySanitizer.notificationPreview(reply, maxLength: cap, fallback: fallback), fallback)
+    }
+
+    func testCodeInLinkLabelsAndQuotedTitlesCannotExposeDestinations() {
+        let fixtures = [
+            ("[Press `]` to exit](/private/file) now", "Press `]` to exit now"),
+            ("[Press ``a`]`` here](/private/file)", "Press ``a`]`` here"),
+            (#"[report](file "a ) b") ready"#, "report ready"),
+            (#"[report](<file> 'a ) b') ready"#, "report ready"),
+            (#"[report](file "a \" ) b") ready"#, "report ready"),
+            (#"[a](https://example.test "(")"# + "\nOk", "a Ok"),
+            ("[press ` here](/private/file)", fallback)
+        ]
+        for (input, expected) in fixtures {
+            XCTAssertEqual(ReplySanitizer.notificationPreview(input, maxLength: cap, fallback: fallback), expected)
+        }
+    }
+
+    func testBracketedNoteIsProseWhileReferenceDestinationsStayHidden() {
+        let fixtures = [
+            ("[Note]:\nMeet at 5", "[Note]: Meet at 5"),
+            ("[Note]: Read the [report](/private/path)", "[Note]: Read the report"),
+            ("Ready\n[report]: /private/name truncated", "Ready"),
+            ("Ready\n[report]:\n  <https://example.test/private path>", "Ready"),
+            ("Ready\n[report]: file \"hidden title\"", "Ready")
+        ]
+        for (input, expected) in fixtures {
+            XCTAssertEqual(ReplySanitizer.notificationPreview(input, maxLength: cap, fallback: fallback), expected)
+        }
+    }
+
     /// A reply that embeds every bidi control yields a body carrying none of
     /// them, while the human-readable words survive.
     func testBidiControlsNeverReachTheNotificationBody() {
         let reply = Self.bidiControlScalars
             .map { "before\(Character($0))after" }
             .joined(separator: " ")
-        let body = ReplySanitizer.displayLine(reply, maxLength: cap, fallback: fallback)
+        let body = ReplySanitizer.notificationPreview(reply, maxLength: cap, fallback: fallback)
 
         for scalar in Self.bidiControlScalars {
             XCTAssertFalse(
@@ -102,7 +171,7 @@ final class NotificationBodyProjectionTests: XCTestCase {
         XCTAssertFalse(cut.unicodeScalars.contains("\u{202C}"), "Test input no longer exercises the boundary.")
 
         for maxLength in [1, 2, cap - 1, cap, cap + 1] {
-            let body = ReplySanitizer.displayLine(reply, maxLength: maxLength, fallback: fallback)
+            let body = ReplySanitizer.notificationPreview(reply, maxLength: maxLength, fallback: fallback)
             XCTAssertFalse(
                 body.unicodeScalars.contains { Self.isBidiControl($0) },
                 "A bidi control survived at maxLength \(maxLength)."
@@ -117,7 +186,7 @@ final class NotificationBodyProjectionTests: XCTestCase {
     func testAllControlReplyYieldsTheFixedFallback() {
         let controlOnly = "\u{202E}\u{0000}\u{001B}\u{200F}\u{2066}\u{009F}\u{007F}"
         XCTAssertEqual(
-            ReplySanitizer.displayLine(controlOnly, maxLength: cap, fallback: fallback),
+            ReplySanitizer.notificationPreview(controlOnly, maxLength: cap, fallback: fallback),
             fallback
         )
     }
@@ -128,7 +197,7 @@ final class NotificationBodyProjectionTests: XCTestCase {
         let stored = "\u{202E}reversed\u{202C}\nsecond line\ttabbed"
         let before = Array(stored.unicodeScalars)
 
-        _ = ReplySanitizer.displayLine(stored, maxLength: cap, fallback: fallback)
+        _ = ReplySanitizer.notificationPreview(stored, maxLength: cap, fallback: fallback)
 
         XCTAssertEqual(Array(stored.unicodeScalars), before)
         XCTAssertTrue(stored.unicodeScalars.contains("\u{202E}"))
@@ -140,7 +209,7 @@ final class NotificationBodyProjectionTests: XCTestCase {
     func testBodyIsOneTrimmedLineInsideTheBudget() {
         let reply = "   \n\n  Line one.\r\nLine two.\u{2028}Line three.  \t \n  "
             + String(repeating: " word", count: cap)
-        let body = ReplySanitizer.displayLine(reply, maxLength: cap, fallback: fallback)
+        let body = ReplySanitizer.notificationPreview(reply, maxLength: cap, fallback: fallback)
 
         XCTAssertLessThanOrEqual(body.count, cap)
         XCTAssertFalse(body.contains("\n"))
@@ -159,7 +228,7 @@ final class NotificationBodyProjectionTests: XCTestCase {
     func testRightToLeftScriptSurvivesTheNotificationBody() {
         let reply = "مرحبا שלום"
         XCTAssertEqual(
-            ReplySanitizer.displayLine(reply, maxLength: cap, fallback: fallback),
+            ReplySanitizer.notificationPreview(reply, maxLength: cap, fallback: fallback),
             reply
         )
     }
@@ -206,10 +275,11 @@ final class NotificationBodyProjectionTests: XCTestCase {
         for site in sites {
             let source = try strippedSource(at: site)
             XCTAssertTrue(
-                source.contains("maxLength: Constants.replyNotificationBodyCharacterCount"),
+                source.contains("ReplySanitizer.notificationPreview(")
+                    && source.contains("maxLength: Constants.replyNotificationBodyCharacterCount"),
                 """
                 \(site) no longer caps its notification body inside \
-                `ReplySanitizer.displayLine`. The body is untrusted agent text on a lock \
+                `ReplySanitizer.notificationPreview`. The body is untrusted agent text on a lock \
                 screen: cutting before projecting can sever a bidi opener from its \
                 terminator and leave the opener governing everything the banner shows.
                 """
@@ -218,7 +288,7 @@ final class NotificationBodyProjectionTests: XCTestCase {
                 source.contains("reply.prefix("),
                 """
                 \(site) cuts the raw reply with `prefix` again. Pass the whole reply to \
-                `ReplySanitizer.displayLine` and let it take the cut.
+                `ReplySanitizer.notificationPreview` and let it take the cut.
                 """
             )
         }

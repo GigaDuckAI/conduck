@@ -119,6 +119,30 @@ enum WatchScreenshotSeed {
     static func seedConversationsIfNeeded() async {
         do {
             let existing = try await ConversationStore.shared.fetchConversations()
+            if ProcessInfo.processInfo.arguments.contains("-ConduckQAReadingSample") {
+                let question = "How far away is the storm?"
+                let id: UUID
+                if let saved = existing.first(where: { $0.titleSnippet == question }) {
+                    id = saved.id
+                } else {
+                    guard existing.isEmpty else { return }
+                    id = try await ConversationStore.shared.createConversation(backend: "openclaw").id
+                    _ = try await ConversationStore.shared.appendMessage(
+                        role: "user", text: question, conversationID: id, sourceDevice: "iphone-text", status: "sent")
+                    _ = try await ConversationStore.shared.appendMessage(
+                        role: "agent", text: #"""
+                        ## Storm distance
+                        - Time: **6 seconds**
+                        - Sound: **343 m/s**
+
+                        Use `d = v × t`.
+                        \[d = 343 \times 6\]
+                        **About 2 km away.**
+                        """#, conversationID: id, sourceDevice: "iphone", status: "sent")
+                }
+                await WatchReplyDeepLinkCoordinator.shared.requestDeepLink(to: id)
+                return
+            }
             guard existing.isEmpty else {
                 WatchLog.note(.nav, "screenshot.seed.skip", ["have": existing.count])
                 return

@@ -13,7 +13,7 @@ import XCTest
 final class UsageShareFormatTests: XCTestCase {
 
     private func percent(_ value: Double) -> String {
-        value.formatted(.percent.precision(.fractionLength(0)))
+        value.formatted(.percent.precision(.fractionLength(0)).locale(AppLocalization.locale))
     }
 
     func testShareIsThePlainRoundedPercentInTheMiddle() {

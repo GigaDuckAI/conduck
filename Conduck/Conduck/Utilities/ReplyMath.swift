@@ -4,7 +4,7 @@
 // Textual's math extension runs *after* Markdown, so only pass it one isolated,
 // literal expression at a time. Leave the stored reply, copying, speech and the
 // rest of the Markdown document (including its single selection context) alone.
-// On the Watch the same scanner supplies local math, but prose remains plain.
+// The Watch can style the surrounding prose while the equations are masked.
 
 import Foundation
 import SwiftUI
@@ -14,13 +14,19 @@ import Textual
 @MainActor
 struct ReplyMathParser: MarkupParser {
     let plainText: Bool
+    private let stylePlainText: (@MainActor (String) -> AttributedString)?
 
-    init(plainText: Bool = false) {
+    init(plainText: Bool = false, stylePlainText: (@MainActor (String) -> AttributedString)? = nil) {
         self.plainText = plainText
+        self.stylePlainText = stylePlainText
     }
 
     private func prose(_ text: String) -> AttributedString {
-        if plainText { return AttributedString(ReplySanitizer.linkCollapsed(text)) }
+        if plainText {
+            // The styled Watch path hides link targets after identifying code,
+            // so an expression such as `array[i](x)` keeps its brackets.
+            return stylePlainText?(text) ?? AttributedString(ReplySanitizer.linkCollapsed(text))
+        }
         let parser = AttributedStringMarkdownParser(baseURL: nil)
         let document = (try? parser.attributedString(for: text)) ?? AttributedString(text)
         guard text.contains("```") || text.contains("~~~") else { return document }
@@ -59,6 +65,15 @@ struct ReplyMathParser: MarkupParser {
                 continue
             }
             guard run.link == nil, run.imageURL == nil else { return prose(input) }
+            // Markdown can recognize a nested fence (e.g. "> ~~~txt") that
+            // the source scanner missed. Restore its literal code, never the
+            // object replacement character used for a math attachment.
+            let isCode: Bool
+            if case .codeBlock = run.presentationIntent?.components.first?.kind {
+                isCode = true
+            } else {
+                isCode = run.inlinePresentationIntent?.contains(.code) == true
+            }
             let attributes = run.attributes
             var tail = text[...]
             while let match = tail.range(of: token) {
@@ -68,7 +83,7 @@ struct ReplyMathParser: MarkupParser {
                 let before = tail[..<match.lowerBound]
                 output.append(AttributedString(String(before), attributes: attributes))
                 tail = tail[match.upperBound...]
-                if run.inlinePresentationIntent?.contains(.code) != true,
+                if !isCode,
                    !(plainText && span.containsPath),
                    let attachment = span.attachment() {
                     if span.display && !plainText && !before.isEmpty {

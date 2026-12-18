@@ -51,6 +51,28 @@ from the machine under test.
    App Store capture — so on that launch its absence is expected and proves
    nothing.
 
+## Reading and gallery samples
+
+On an iPhone or iPad simulator, pair `-ConduckQAScreenshotMode` with
+`-ConduckQAReadingSample code`, `table`, or `math` to open a single
+prewritten answer in the in-memory store. Choose the app language first
+on a fresh install. No gateway request is needed to read the sample.
+
+- In `code`, copy each Python example and check the indentation and the
+  separate confirmation marks.
+- In `table`, swipe to the Weight column, then select text in a cell.
+- In `math`, check the inline distances and both equations. The final
+  answer is **90 cm**. Copy the message to check the original LaTeX.
+- Use `photo` or `gallery` with `-ConduckQASeedImagePath /absolute/path.png`
+  for a captionless message. Its menu should omit **Copy message** while
+  the text reply still offers it. In the gallery, double-tap near an edge,
+  pan and rotate the device. The image should stay visible on the same
+  page. Pinch back to fit and swipe to the next page. Both pages use the
+  same image, so check the counter.
+- On a fresh Watch simulator, combine `-ConduckWatchQAScreenshotMode` and
+  `-ConduckQAReadingSample` without a value. Turn the Digital Crown to see
+  headings, list items, inline code and a display equation in one reply.
+
 ## What QA mode does NOT change
 
 The send path is real. A typed turn goes through the normal

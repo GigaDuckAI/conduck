@@ -58,4 +58,52 @@ final class WatchReplyMathTests: XCTestCase {
     func testInlineEquationsKeepLineBreaks() throws {
         XCTAssertNotEqual(try render("Step 1\n\\(x\\)\nStep 2"), try render("Step 1\\(x\\)Step 2"))
     }
+
+    func testWristStylesHeadingsListsAndBoldAcrossAnInlineEquation() throws {
+        let source = #"""
+        ## Решение
+
+        - **Ответ: \(d_1=90\text{ см}\).**
+        * See [notes](/private/home/notes.md)
+        3. Use `d_1`.
+        """#
+        let output = WatchReplyText.document(for: source)
+        XCTAssertEqual(String(output.characters), "Решение\n\n• Ответ: \u{FFFC}.\n• See notes\n3. Use d_1.")
+        XCTAssertFalse(output.runs.contains { $0.link != nil || $0.imageURL != nil })
+        let heading = try XCTUnwrap(output.runs.first)
+        XCTAssertEqual(heading.font, Font.system(.footnote, design: .default).bold())
+        let answer = try XCTUnwrap(output.runs.first { String(output[$0.range].characters).contains("Ответ") })
+        XCTAssertEqual(answer.font, Font.system(.caption, design: .default).bold())
+        let code = try XCTUnwrap(output.runs.first { String(output[$0.range].characters) == "d_1" })
+        XCTAssertEqual(code.font, Font.system(.caption, design: .monospaced))
+        _ = try render(source, named: "Watch formatted reply")
+    }
+
+    func testCodeFencesIdentifiersAndUnrecognizedMathRemainLiteral() {
+        let source = #"""
+        file_name_1 and **unfinished
+        ``a_`b` **keep**``
+        ```swift
+        # Header
+        - **literal** $x$
+        ```
+        \[\unknown{**unchanged**}\]
+        """#
+        let output = WatchReplyText.document(for: source)
+        XCTAssertEqual(String(output.characters), source.replacingOccurrences(
+            of: "``a_`b` **keep**``", with: "a_`b` **keep**"))
+    }
+
+    func testHeavyFormattingFallsBackToSanitizedTextWithEquationsIntact() {
+        let body = String(repeating: "**heavy** ", count: 300)
+        let source = body + #"[file](/private/file.txt) \(x\)"#
+        XCTAssertEqual(String(WatchReplyText.document(for: source).characters), body + "file \u{FFFC}")
+    }
+
+    func testCodeKeepsCallSyntaxAndLinkLabelsCanContainCode() {
+        let source = #"`array[i](x)` and [`read_me[1]`](/private/hidden) plus `$x$ **bold**`"#
+        let output = WatchReplyText.document(for: source)
+        XCTAssertEqual(String(output.characters), "array[i](x) and read_me[1] plus $x$ **bold**")
+        XCTAssertFalse(output.runs.contains { $0.link != nil || $0.imageURL != nil })
+    }
 }

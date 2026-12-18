@@ -4,8 +4,8 @@
 // AttachmentFullScreenView.swift
 //
 // The full-screen image gallery: one component, ONE cursor, and two containers.
-// Each page is a pinch-zoom (Magnify + Drag, double-tap reset) on a black
-// ground under a header that names what is on screen.
+// Each page supports pinch and pan on a black ground under a shared header.
+// Double-tap toggles between fit and detail on iOS, and resets zoom on Mac.
 //
 // TWO CONTAINERS, ONE COMPONENT. `.tabViewStyle(.page)` does not exist on
 // native macOS, so a `TabView` there falls through to the default tab-bar style
@@ -696,9 +696,44 @@ private actor MessageAttachmentBytesLoader {
 
 // MARK: - Zoomable page
 
+#if os(iOS)
+/// SwiftUI scales about the fitted image's center. Move the tapped detail
+/// toward the viewport center, stopping at the picture's edge so the zoom
+/// never introduces blank space. A letterboxed axis can stay centered.
+nonisolated struct AttachmentGalleryZoom: Equatable {
+    let scale: CGFloat
+    let offset: CGSize
+
+    static let fit = Self(scale: 1, offset: .zero)
+
+    static func doubleTap(
+        at point: CGPoint, scale: CGFloat, fitted: CGSize, viewport: CGSize
+    ) -> Self {
+        guard scale <= 1, fitted.width > 0, fitted.height > 0,
+              viewport.width > 0, viewport.height > 0 else { return .fit }
+        let detail: CGFloat = 2.5
+        let target = CGSize(
+            width: (fitted.width / 2 - point.x) * detail,
+            height: (fitted.height / 2 - point.y) * detail
+        )
+        return Self(scale: detail, offset: bounded(target, scale: detail, fitted: fitted, viewport: viewport))
+    }
+
+    static func bounded(_ offset: CGSize, scale: CGFloat, fitted: CGSize, viewport: CGSize) -> CGSize {
+        func clamp(_ distance: CGFloat, length: CGFloat, available: CGFloat) -> CGFloat {
+            let limit = max(0, (length * scale - available) / 2)
+            return min(limit, max(-limit, distance))
+        }
+        return CGSize(
+            width: clamp(offset.width, length: fitted.width, available: viewport.width),
+            height: clamp(offset.height, length: fitted.height, available: viewport.height)
+        )
+    }
+}
+#endif
+
 /// One page of the gallery: renders the thumbnail instantly, loads and swaps to
-/// full bytes while it is resident, and supports pinch-zoom + drag +
-/// double-tap-reset.
+/// full bytes while it is resident, and supports pinch, pan and double-tap.
 private struct ZoomableImagePage: View {
     let thumbnailData: Data?
     /// True while this page may hold a decoded full image. Flipping it false
@@ -707,6 +742,10 @@ private struct ZoomableImagePage: View {
     let fullDecodeMaxPixel: Int?
     let loadFullBytes: @Sendable () async throws -> Data
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @State private var fittedSize: CGSize = .zero
+    #endif
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -730,15 +769,27 @@ private struct ZoomableImagePage: View {
     private var displayedImage: Image? { fullImage ?? thumbnailImage }
 
     var body: some View {
-        GeometryReader { _ in
+        GeometryReader { viewport in
             ZStack {
                 if let image = displayedImage {
                     image
                         .resizable()
                         .scaledToFit()
+                        #if os(iOS)
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { fittedSize = $0 }
+                        .onChange(of: [fittedSize, viewport.size]) {
+                            // Rotation and iPad window resizing can move a
+                            // previously valid edge pan outside the new photo.
+                            guard scale > 1 else { return }
+                            let adjusted = AttachmentGalleryZoom.bounded(
+                                offset, scale: scale, fitted: fittedSize, viewport: viewport.size)
+                            offset = adjusted
+                            lastOffset = adjusted
+                        }
+                        #endif
                         .scaleEffect(scale)
                         .offset(offset)
-                        .gesture(magnify)
+                        .gesture(magnify(in: viewport.size))
                         // Pan only WHEN zoomed in. An always-active one-finger
                         // DragGesture (even one that no-ops at scale 1) keeps its
                         // recognizer claiming the touch and blocks the parent
@@ -746,8 +797,16 @@ private struct ZoomableImagePage: View {
                         // can't page between images. Gate the recognizer off
                         // (`.none`) at scale 1 so swipes reach the TabView, and on
                         // (`.all`) once zoomed so the drag can pan.
-                        .simultaneousGesture(drag, including: scale > 1 ? .all : .none)
+                        .simultaneousGesture(drag(in: viewport.size), including: scale > 1 ? .all : .none)
+                        #if os(iOS)
+                        .onTapGesture(count: 2, coordinateSpace: .local) { point in
+                            let zoom = AttachmentGalleryZoom.doubleTap(
+                                at: point, scale: scale, fitted: fittedSize, viewport: viewport.size)
+                            setZoom(scale: zoom.scale, offset: zoom.offset)
+                        }
+                        #else
                         .onTapGesture(count: 2) { resetZoom() }
+                        #endif
                 } else if didFail {
                     failureView
                 } else {
@@ -860,35 +919,50 @@ private struct ZoomableImagePage: View {
         }
     }
 
-    private var magnify: some Gesture {
+    private func magnify(in viewport: CGSize) -> some Gesture {
         MagnifyGesture()
             .onChanged { value in
                 scale = max(1, min(lastScale * value.magnification, 6))
+                #if os(iOS)
+                // Shrinking a photo also shrinks the available pan distance.
+                offset = AttachmentGalleryZoom.bounded(lastOffset, scale: scale, fitted: fittedSize, viewport: viewport)
+                #endif
             }
             .onEnded { _ in
                 lastScale = scale
+                lastOffset = offset
                 if scale <= 1 { resetZoom() }
             }
     }
 
-    private var drag: some Gesture {
+    private func drag(in viewport: CGSize) -> some Gesture {
         DragGesture()
             .onChanged { value in
                 guard scale > 1 else { return }
-                offset = CGSize(
+                let target = CGSize(
                     width: lastOffset.width + value.translation.width,
                     height: lastOffset.height + value.translation.height
                 )
+                #if os(iOS)
+                offset = AttachmentGalleryZoom.bounded(target, scale: scale, fitted: fittedSize, viewport: viewport)
+                #else
+                offset = target
+                #endif
             }
             .onEnded { _ in lastOffset = offset }
     }
 
     private func resetZoom() {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-            scale = 1
-            lastScale = 1
-            offset = .zero
-            lastOffset = .zero
+        setZoom(scale: 1, offset: .zero)
+    }
+
+    /// Pinch and drag must both begin at the double-tap destination.
+    private func setZoom(scale: CGFloat, offset: CGSize) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8)) {
+            self.scale = scale
+            lastScale = scale
+            self.offset = offset
+            lastOffset = offset
         }
     }
 

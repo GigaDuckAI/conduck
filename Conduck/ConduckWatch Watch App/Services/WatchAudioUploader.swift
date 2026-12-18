@@ -1370,14 +1370,14 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
                 }()
                 // The body is the agent's reply — untrusted text on an OS-owned,
                 // app-branded surface that persists in Notification Center and
-                // mirrors to the paired iPhone's lock screen. `displayLine`
-                // projects it to one line with no control or bidi scalars and
+                // mirrors to the paired iPhone's lock screen. `notificationPreview`
+                // keeps link labels, projects to one line without control or bidi scalars and
                 // takes the cut ITSELF: cutting first can sever a bidi opener
                 // from its terminator and leave the opener governing everything
                 // the banner still shows. The stored reply is untouched.
                 postNotification(
                     title: replyTitle,
-                    body: ReplySanitizer.displayLine(
+                    body: ReplySanitizer.notificationPreview(
                         reply,
                         maxLength: Constants.replyNotificationBodyCharacterCount,
                         // A reply of nothing but control scalars projects to

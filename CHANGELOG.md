@@ -7,18 +7,26 @@ and build number Apple shows — and matches `v<version>-<build>` in this
 repository. Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
-## [1.7.2-21] — equations in chat and clearer photo uploads (unreleased)
+## [1.8-22] — easier reading and clearer photo uploads (unreleased)
 
 ### Added
 
 - AI replies on iPhone, iPad, Mac and Apple Watch display common LaTeX
   formulas inline and on separate lines. Existing replies use the same
   local renderer. Scroll wide equations horizontally on Apple Watch.
+- Copy an individual code block and scroll wide tables sideways on iPhone,
+  iPad and Mac. More compact headings leave more room for the answer.
+- Apple Watch formats headings, bold text, lists and inline code in replies.
+- Double-tap a photo in the iPhone or iPad gallery to zoom in at that spot.
+  Double-tap again to see the whole picture.
 - On iPhone and iPad, photo messages show upload progress and offer guidance
   when the upload stops advancing.
 
 ### Fixed
 
+- Notification previews show the labels of Markdown links without their
+  destinations.
+- Attachment-only messages no longer offer to copy empty text.
 - Stop works during preparation of a photo message, including after
   leaving and reopening the chat.
 - A stalled photo selection on iPhone or iPad can be removed and tried

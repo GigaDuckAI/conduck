@@ -10867,6 +10867,64 @@
         }
       }
     },
+    "bubble.code.copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar código"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードをコピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制代码"
+          }
+        }
+      }
+    },
+    "bubble.code.languageFallback" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コード"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代码"
+          }
+        }
+      }
+    },
     "bubble.copy.copied" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -33662,31 +33720,60 @@
         }
       }
     },
-    "settings.whatsNew.history" : {
+    "settings.whatsNew.reading" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck skips older photos outside the conversation context when preparing your next message."
+            "value" : "Copy a single code block, scroll wide tables sideways and scan answers with more compact headings."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al preparar tu próximo mensaje, Conduck omite las fotos antiguas que quedan fuera del contexto de la conversación."
+            "value" : "Copia un bloque de código, desplázate por las tablas anchas en horizontal y lee las respuestas con títulos más compactos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "次のメッセージを準備するとき、会話の文脈に含まれない古い写真の処理を省きます。"
+            "value" : "コードブロックごとのコピーや、横長の表の横スクロールに対応しました。見出しもコンパクトになりました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "准备下一条消息时，Conduck 会跳过对话上下文范围以外的旧照片。"
+            "value" : "可以单独复制代码块，左右滚动查看宽表格。更紧凑的标题让回复更易浏览。"
+          }
+        }
+      }
+    },
+    "settings.whatsNew.gallery" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double-tap a photo to zoom in or out. On Apple Watch, headings, lists and bold text make replies easier to follow."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca dos veces una foto para ampliarla o reducirla. En el Apple Watch, los títulos, las listas y las negritas facilitan la lectura de las respuestas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真をダブルタップすると拡大・縮小できます。Apple Watch では見出し、リスト、太字で回答が読みやすくなりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点两下照片即可放大或缩小。Apple Watch 上的回复支持标题、列表和粗体，阅读更轻松。"
           }
         }
       }

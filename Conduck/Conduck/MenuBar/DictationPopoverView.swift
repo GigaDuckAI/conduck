@@ -1324,6 +1324,7 @@ struct DictationPopoverView: View {
 
     /// The popover's scroll cap for a settled reply (a taller answer scrolls).
     private static let replyHeightCap: CGFloat = 260
+    @State private var replyMarkdownParser = ReplyMarkdownParser()
 
     /// Long / code-heavy replies: the popover is a GLANCE surface (340pt wide),
     /// so a many-paragraph or fenced-code answer reads better full-size (the
@@ -1346,7 +1347,7 @@ struct DictationPopoverView: View {
     private func replyView(reply: MessageRecord) -> some View {
         let long = isLongReply(reply)
         return ScrollView {
-            StructuredText(reply.text, parser: ReplyMathParser())
+            StructuredText(reply.text, parser: replyMarkdownParser)
                 // Reply text is untrusted: markup attachment URLs are refused (so a
                 // `![](https://…)` in an answer can never originate a fetch) and a
                 // link tap only reaches the system for a web/mail scheme — any other
@@ -1355,6 +1356,7 @@ struct DictationPopoverView: View {
                 .appliesUntrustedMarkdownPolicy()
                 .foregroundStyle(AppColors.textPrimary)
                 .textual.textSelection(.enabled)
+                .replyFormatting(parser: replyMarkdownParser, source: reply.text, messageID: reply.id)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // Threshold the write: feeding every sub-point height back into the
                 // ScrollView's own `.frame(height:)` is a measure→constrain→remeasure
@@ -1821,6 +1823,7 @@ struct DictationPopoverView: View {
                     didCopy: didCopy,
                     size: 14,
                     tint: AppColors.textTertiary,
+                    messageText: reply.text,
                     onCopy: { copyTapped(reply: reply, vm: vm) },
                     onSaveToWork: { saveReplyToWork(reply, conversationID: vm.conversationID) }
                 )

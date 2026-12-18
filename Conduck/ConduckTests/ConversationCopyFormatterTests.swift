@@ -8,6 +8,7 @@
 // and the never-leak guarantee (no `storedKey`, no `extractedText` contents).
 
 import XCTest
+import SwiftUI
 @testable import Conduck
 
 final class ConversationCopyFormatterTests: XCTestCase {
@@ -51,6 +52,30 @@ final class ConversationCopyFormatterTests: XCTestCase {
             createdAt: Date(timeIntervalSince1970: 1_000),
             isServerReference: isServerReference,
             storedKey: storedKey)
+    }
+
+    @MainActor
+    func testAttachmentOnlyMenuKeepsThreadCopyWithoutBlankingTheClipboard() {
+        var copied = "prior clipboard"
+        func menu(_ text: String) -> MessageActionsMenu {
+            MessageActionsMenu(
+                didCopy: false, tint: .gray, messageText: text,
+                onCopy: { copied = text },
+                onSaveToWork: {},
+                onCopyConversation: { copied = "whole thread" }
+            )
+        }
+        for caption in ["", " \n\t\u{00a0}\u{3000}"] {
+            let actions = menu(caption)
+            XCTAssertNil(actions.copyMessageAction)
+            actions.copyMessageAction?()
+            XCTAssertEqual(copied, "prior clipboard")
+        }
+        menu("").onCopyConversation?()
+        XCTAssertEqual(copied, "whole thread")
+        let code = "    **π**\n"
+        menu(code).copyMessageAction?()
+        XCTAssertEqual(copied, code)
     }
 
     // MARK: - Turn labels + joining

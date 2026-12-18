@@ -193,6 +193,17 @@ enum QAMode {
             // branches because the two seed builders return distinct turn types.
             let threadCount: Int
             if isScreenshotMode {
+                if let sample = stringValue(for: "-ConduckQAReadingSample"),
+                   let turns = readingSample(sample) {
+                    let id = try await seedThread(backend: "openclaw", turns: turns)
+                    await MainActor.run {
+                        NotificationCenter.default.post(
+                            name: .openConversationDeepLink, object: nil,
+                            userInfo: [NotificationDeepLink.conversationIDKey: id.uuidString]
+                        )
+                    }
+                    return
+                }
                 let threads = screenshotSeedThreads()
                 var seededIDs: [UUID] = []
                 for thread in threads {
@@ -339,6 +350,76 @@ enum QAMode {
             ])))
         }
         return threads
+    }
+
+    /// Deterministic fixtures for comparing reply layouts and gestures. Only
+    /// entered from the in-memory screenshot store. No model request is made.
+    private static func readingSample(_ name: String) -> [AttachedSeedTurn]? {
+        let question: String
+        let answer: String
+        switch name {
+        case "photo", "gallery":
+            guard let image = seedImageDraft(sequence: 0) else { return nil }
+            var pages = [image]
+            if name == "gallery", let second = seedImageDraft(sequence: 1) { pages.append(second) }
+            return [("user", "", "iphone-text", pages),
+                    ("agent", "The **90 cm** result checks out.", "iphone", [])]
+        case "code":
+            question = "How can I estimate the distance to a storm?"
+            answer = #"""
+            # Count the seconds
+            Light reaches you almost instantly. Sound travels about **343 metres per second** at room temperature.
+
+            ## A quick estimate
+            - Count from the flash to the thunder.
+              - Three seconds is about one kilometre.
+              - Six seconds is about two.
+
+            ```python
+            def distance_km(seconds):
+                return seconds * 0.343
+            ```
+
+            Try a six-second delay.
+
+            ```python
+            print(distance_km(6))
+            ```
+
+            The storm is about **2.06 km** away.
+            """#
+        case "table":
+            question = "Compare three prime lenses for portraits."
+            answer = #"""
+            # Choosing a portrait lens
+            The longer the lens, the farther back you stand for the same framing.
+
+            | Lens | Framing | Best setting | Background | Working distance | Weight |
+            | --- | --- | --- | --- | --- | --- |
+            | 35 mm | Wide | Indoors | Detailed | Close | Light |
+            | 50 mm | Natural | Studio | Soft | Medium | Light |
+            | 85 mm | Tight | Outdoors | Smooth | Far | Medium |
+
+            **My pick** is the 50 mm. It works in most rooms and gives a natural perspective.
+            """#
+        case "math":
+            question = "Where should the lamp go for a sharp image?"
+            answer = #"""
+            # The thin lens equation
+            For a focal length of \(54\) cm and a screen \(135\) cm away, use
+
+            \[\frac1{d_1}+\frac1{135}=\frac1{54}\]
+
+            ## Solve for the lamp
+            Subtract the screen term from both sides.
+
+            \[\frac1{d_1}=\frac1{54}-\frac1{135}=\frac1{90}\]
+
+            Place the lamp **90 cm** from the lens.
+            """#
+        default: return nil
+        }
+        return attachless([("user", question, "iphone-text"), ("agent", answer, "iphone")])
     }
 
     /// The lead screenshot thread — an attachment showcase. The user turn sends

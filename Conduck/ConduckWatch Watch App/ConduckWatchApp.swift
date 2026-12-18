@@ -225,6 +225,10 @@ struct ConduckWatchApp: App {
                 }
             }
             .task {
+                #if DEBUG
+                // A static screenshot run never sends a request or a notification.
+                if WatchScreenshotSeed.isActive { return }
+                #endif
                 // Defer notification permission until UI is interactive — and
                 // skip entirely if a recording was triggered by intent or is
                 // in flight, otherwise this prompt would collide with the

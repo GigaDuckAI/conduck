@@ -159,9 +159,14 @@ struct AppIdentityHeader: View {
                         defaultValue: "See upload progress when sending photos. If the upload stalls, you can stop it and retry from the chat.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     #endif
-                    Text(LocalizedStringResource("settings.whatsNew.history",
-                        defaultValue: "Conduck skips older photos outside the conversation context when preparing your next message.",
+                    Text(LocalizedStringResource("settings.whatsNew.reading",
+                        defaultValue: "Copy a single code block, scroll wide tables sideways and scan answers with more compact headings.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    #if os(iOS)
+                    Text(LocalizedStringResource("settings.whatsNew.gallery",
+                        defaultValue: "Double-tap a photo to zoom in or out. On Apple Watch, headings, lists and bold text make replies easier to follow.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    #endif
                 }
                 .font(.subheadline)
                 .foregroundStyle(AppColors.textSecondary)

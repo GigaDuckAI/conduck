@@ -126,6 +126,14 @@ The official app is built from this same source, plus branding, signing, and the
 
 An unsigned simulator build can't save keys, so a gateway added there won't persist — see [QA mode](docs/qa/qa-mode.md) or [building for your own devices](CONTRIBUTING.md#building-from-source). If you redistribute a build, pick your own name and icons as [TRADEMARKS.md](TRADEMARKS.md) requires.
 
+### Reading replies in the 1.8 source build
+
+- **Math.** On iPhone, iPad, Mac and Apple Watch, Conduck renders common LaTeX expressions locally, including in past replies. Ask your AI to use `\(x_1\)` for inline math and `\[\frac{1}{2}\]` for a separate equation. Unsupported expressions stay readable as source.
+- **Code and tables.** On iPhone, iPad and Mac, tap or click the copy icon above a code block to copy just that example. Scroll sideways inside a wide table to read the remaining columns.
+- **Photos.** On iPhone and iPad, follow the upload in the chat. Open an image and double-tap the detail you want to inspect. Double-tap again to fit the whole picture.
+
+Try the [sample conversations](docs/qa/qa-mode.md#reading-and-gallery-samples) without sending a request to an AI.
+
 ## Contributing
 
 - Start with [CONTRIBUTING.md](CONTRIBUTING.md) — including the glossary, since *gateway* means something different here — then the [architecture document](docs/ai-context/spec.md) and the [project map](docs/ai-context/project-structure.md).

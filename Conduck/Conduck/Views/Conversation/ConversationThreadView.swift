@@ -1697,13 +1697,14 @@ struct PhotoUploadIndicator: View {
 struct AgentMarkdownBody: View, Equatable {
     let messageID: UUID
     let text: String
+    @State private var parser = ReplyMarkdownParser()
 
     static func == (lhs: AgentMarkdownBody, rhs: AgentMarkdownBody) -> Bool {
         lhs.messageID == rhs.messageID && lhs.text == rhs.text
     }
 
     var body: some View {
-        StructuredText(text, parser: ReplyMathParser())
+        StructuredText(text, parser: parser)
             // Reply text is untrusted: markup attachment URLs are refused (so a
             // `![](https://…)` in an answer can never originate a fetch) and a
             // link tap only reaches the system for a web/mail scheme — any other
@@ -1712,6 +1713,7 @@ struct AgentMarkdownBody: View, Equatable {
             .appliesUntrustedMarkdownPolicy()
             .foregroundStyle(AppColors.textPrimary)
             .textual.textSelection(.enabled)
+            .replyFormatting(parser: parser, source: text, messageID: messageID)
             // Mirror the user `Text` branch — take full natural height, no truncation.
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2839,6 +2841,7 @@ private struct MessageBubble: View, Equatable {
             MessageActionsMenu(
                 didCopy: didCopy,
                 tint: footerTint,
+                messageText: message.text,
                 onCopy: copyTapped,
                 onSaveToWork: onAddToWork,
                 onCopyConversation: menuCopyConversation

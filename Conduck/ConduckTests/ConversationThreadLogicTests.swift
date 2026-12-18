@@ -222,6 +222,9 @@ final class ConversationThreadLogicTests: XCTestCase {
 
     private func template(_ t: String) -> DateFormatter {
         let f = DateFormatter()
+        // The user can choose an app language independently of the device
+        // region. Resolve the expected date order and clock in that language.
+        f.locale = AppLocalization.locale
         f.setLocalizedDateFormatFromTemplate(t)
         return f
     }
@@ -240,7 +243,7 @@ final class ConversationThreadLogicTests: XCTestCase {
         let yesterday = fixedDate(2026, 5, 29, 9, 0)
         XCTAssertEqual(
             MessageRowFormatters.conversationListDate(from: yesterday, now: now),
-            String(localized: "Yesterday")
+            String(localized: "Yesterday", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         )
     }
 
@@ -249,7 +252,7 @@ final class ConversationThreadLogicTests: XCTestCase {
         let twoDaysAgo = fixedDate(2026, 5, 28, 9, 0)
         XCTAssertNotEqual(
             MessageRowFormatters.conversationListDate(from: twoDaysAgo, now: now),
-            String(localized: "Yesterday")
+            String(localized: "Yesterday", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         )
     }
 

@@ -310,9 +310,10 @@ final class UsageActivityChartCopyTests: XCTestCase {
 
         let label = UsageActivitySentence.periodLabel(clipped, unit: .week, calendar: calendar)
 
-        let start = clipped.periodStart.formatted(date: .abbreviated, time: .omitted)
+        let style = Date.FormatStyle(date: .abbreviated, time: .omitted, locale: AppLocalization.locale)
+        let start = clipped.periodStart.formatted(style)
         let end = calendar.date(byAdding: .day, value: 2, to: clipped.periodStart)!
-            .formatted(date: .abbreviated, time: .omitted)
+            .formatted(style)
         XCTAssertEqual(label, "\(start) – \(end)")
     }
 

@@ -2084,7 +2084,7 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
     /// The body is the agent's reply, which is untrusted text on an OS-owned,
     /// app-branded surface: it persists in Notification Center, mirrors to the
     /// paired Watch, and renders on a locked screen. So it goes through
-    /// `ReplySanitizer.displayLine` — one line, no control or bidi scalars, cut
+    /// `ReplySanitizer.notificationPreview` — link labels, one line, no control or bidi scalars, cut
     /// to `Constants.replyNotificationBodyCharacterCount`. The cut is the
     /// projection's own parameter rather than a `prefix` around it because
     /// cutting FIRST can drop a bidi terminator and leave its opener governing
@@ -2093,7 +2093,7 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
     static func postReplyNotification(_ reply: String, conversationID: UUID, backendRawValue: String?) async {
         let content = UNMutableNotificationContent()
         content.title = await Self.replyNotificationTitle(backendRawValue: backendRawValue)
-        content.body = ReplySanitizer.displayLine(
+        content.body = ReplySanitizer.notificationPreview(
             reply,
             maxLength: Constants.replyNotificationBodyCharacterCount,
             // A reply of nothing but control scalars projects to empty. A BLANK

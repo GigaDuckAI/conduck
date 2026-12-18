@@ -100,7 +100,7 @@ extension MessageActionButton where Label == AnyView {
 
 /// A visible menu keeps secondary actions discoverable without taking over
 /// text selection. File recovery belongs beside a relevant file problem,
-/// so every host offers only Copy and Save to Work here. The one host whose
+/// so every host offers Save to Work and, for text, Copy here. The one host whose
 /// bar has no room for a Copy-conversation item — the iPhone thread — hands
 /// in `onCopyConversation`, and the menu grows a separated thread-level row.
 /// The checkmark briefly acknowledges Copy even after the native menu closes.
@@ -108,18 +108,28 @@ struct MessageActionsMenu: View {
     let didCopy: Bool
     var size: CGFloat = 16
     let tint: Color
+    let messageText: String
     let onCopy: () -> Void
     let onSaveToWork: () -> Void
     /// Whole-thread copy. Nil where the bar already carries that action.
     var onCopyConversation: (() -> Void)? = nil
 
+    /// An attachment-only send has no caption to copy. Never replace the
+    /// clipboard with an empty value or announce success for that action.
+    /// Check visibility only: the caller still copies the original verbatim.
+    var copyMessageAction: (() -> Void)? {
+        messageText.contains { !$0.isWhitespace } ? onCopy : nil
+    }
+
     var body: some View {
         Menu {
-            Button(action: onCopy) {
-                Label(
-                    LocalizedStringResource("bubble.actions.copy", defaultValue: "Copy message", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                    systemImage: "doc.on.doc"
-                )
+            if let copyMessageAction {
+                Button(action: copyMessageAction) {
+                    Label(
+                        LocalizedStringResource("bubble.actions.copy", defaultValue: "Copy message", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                        systemImage: "doc.on.doc"
+                    )
+                }
             }
             Button(action: onSaveToWork) {
                 Label(
