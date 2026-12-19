@@ -50,7 +50,7 @@
 // SESSION OWNERSHIP + TERMINAL DEACTIVATION: the watch's ONE shared session is
 // arbitrated by `WatchAudioSessionCoordinator`. Each turn claims `.playback`
 // immediately before the category write; every turn terminal
-// (`fireCompletion` / `cancel()` / `stopInFlight()`) releases the claim via
+// (`fireCompletion` / `cancel()`) releases the claim via
 // `releaseAndDeactivate`, which — iff the claim is still live — schedules
 // `setActive(false, .notifyOthersOnDeactivation)` after a short grace. That
 // deactivation is the DUCK-RESTORE: a `.duckOthers` playback session left
@@ -89,7 +89,7 @@ import AVFoundation
 /// so the shared `ThreadSpeaker` state machine drives it identically to the
 /// iOS/macOS `ReplyVoice`.
 @MainActor
-final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate, SpeakEngine {
+final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate, StreamingSpeakEngine {
 
     /// True when the CURRENT output route survives the ambient dim. watchOS
     /// kills BUILT-IN-SPEAKER audio the moment the screen dims (hard platform
@@ -143,7 +143,7 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     /// decode error) can hand the WHOLE reply to the Apple fallback (a partial
     /// repeat is acceptable; a silently-lost tail is not — audio-time → text
     /// mapping is unreliable, so no truncation is attempted). Set in `speak`
-    /// after sanitize; cleared in `fireCompletion`/`cancel()`/`stopInFlight()`.
+    /// after sanitize; cleared in `fireCompletion`/`cancel()`.
     private var currentTurnText: String?
     private var currentTurnLanguage: String?
 
@@ -159,9 +159,14 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     /// the wrist's `seamStallGrace` so a wedged tail fetch Apple-speaks the
     /// remainder instead of silencing a seam for the full transport timeout.
     /// Nil for short replies (the proven single-POST `speakCloud` path) and
-    /// for the Apple voice. Torn down by `cancel()`/`stopInFlight()` and its
+    /// for the Apple voice. Torn down by `cancel()` and its
     /// own terminals.
     private var chunkQueue: SpeechChunkQueue?
+
+    /// One ownership claim spans the whole live reply, including pauses
+    /// between sentences. The stream remembers only unplayed segments for
+    /// a possible fallback and owns the one terminal callback.
+    private var liveStream: ReplySpeechStream?
 
     /// Monotonic turn token. Bumped on every `speak` / `cancel`. The async
     /// activate-completion + the cloud fetch capture the value at start and
@@ -226,7 +231,7 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     /// AFTER the empty-after-sanitize early return (that path fires the
     /// completion synchronously and must not leave an armed watchdog);
     /// disarmed on first audio (`fireStart`), on the terminal
-    /// (`fireCompletion`), and in `cancel()`/`stopInFlight()` (supersede +
+    /// (`fireCompletion`), and in `cancel()` (supersede +
     /// teardown). On expiry it kills the stalled leg WITHOUT firing and
     /// WITHOUT bumping the generation, then hands the WHOLE sanitized reply
     /// to `speakApple` — whose start + completion flow through the existing
@@ -253,8 +258,8 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     /// so the shared `ThreadSpeaker` spinner can never hang. Load-bearing pairing
     /// with the first-audio watchdog: the two are NEVER armed simultaneously
     /// (Apple-leg entry disarms the first-audio one FIRST), so they can't race
-    /// into a double handoff. Disarmed on `fireCompletion`/`cancel()`/
-    /// `stopInFlight()`/`pause()`; re-armed on `resume()` if an Apple leg is live.
+    /// into a double handoff. Disarmed on `fireCompletion`/
+    /// `cancel()`/`pause()`; re-armed on `resume()` if an Apple leg is live.
     private var appleInactivityWatchdog: Task<Void, Never>?
 
     /// Re-arm closure for the CURRENT Apple leg's inactivity watchdog — captured
@@ -345,25 +350,40 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
         onStateChange: (@MainActor @Sendable (SpeechActivity) -> Void)?,
         completion: @escaping @MainActor @Sendable (SpeakTerminal) -> Void
     ) {
-        // Supersede any prior turn: tear down its playback WITHOUT firing its
-        // completion (the caller has moved on), bump the generation so a late
-        // activation/fetch from the prior turn is inert, and abort its in-flight
-        // async work.
-        stopInFlight()
-        inFlight?.cancel()
-        inFlight = nil
-        generation += 1
-        let turn = generation
-
+        cancel()
         let spoken = sanitize ? ReplySanitizer.spoken(text) : text
         guard !spoken.isEmpty else {
-            // Empty after sanitize (e.g. an all-emoji reply). Nothing to play —
-            // fire the completion so the state machine returns to idle. No
-            // `.startedPlaying` (nothing plays). `.incomplete`: no audio.
             completion(.incomplete)
             return
         }
+        preparePlayback(spoken, onStateChange: onStateChange, completion: completion)
+    }
 
+    /// The caller feeds sanitized, stable phrases. Don't claim audio until
+    /// the first one arrives. Playback then shares the same route, frozen
+    /// voice, session arbitration and watchdogs as a complete reply.
+    func beginStream(
+        onStateChange: (@MainActor @Sendable (SpeechActivity) -> Void)? = nil,
+        completion: @escaping @MainActor @Sendable (SpeakTerminal) -> Void
+    ) -> ReplySpeechStream {
+        cancel()
+        let stream = ReplySpeechStream(
+            start: { [weak self] firstText in
+                self?.preparePlayback(firstText, onStateChange: onStateChange, completion: completion)
+            },
+            stop: { [weak self] in self?.cancel() },
+            completion: completion
+        )
+        liveStream = stream
+        return stream
+    }
+
+    private func preparePlayback(
+        _ spoken: String,
+        onStateChange: (@MainActor @Sendable (SpeechActivity) -> Void)?,
+        completion: @escaping @MainActor @Sendable (SpeakTerminal) -> Void
+    ) {
+        let turn = generation
         // Detect the reply's content language ONCE and freeze it for the whole
         // turn — every Apple leg (direct, cloud-fail, chunk-fallback, watchdog)
         // reuses this one hint so a fallback can't flip the voice mid-reply.
@@ -392,7 +412,7 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
         // empty-after-sanitize early return (an empty speak must not churn
         // session ownership) and before the chained category write, so the
         // claim is visible to the caller the moment `speak` returns.
-        // `stopInFlight()` above released the PRIOR turn's claim (possibly
+        // `cancel()` above released the PRIOR turn's claim (possibly
         // scheduling its deferred deactivation); this claim cancels that
         // pending teardown by the coordinator's contract, so back-to-back
         // speaks never bounce the session through setActive(false).
@@ -484,7 +504,14 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
                         self.fireCompletion(.incomplete)
                         return
                     }
-                    if useCloud, let apiKey {
+                    if let stream = self.liveStream {
+                        if useCloud, let apiKey {
+                            self.startCloudStream(stream, provider: provider, voice: voice,
+                                                  customModel: customModel, apiKey: apiKey, turn: turn)
+                        } else {
+                            self.startAppleStream(reason: cloudSelected ? .missingKey : nil)
+                        }
+                    } else if useCloud, let apiKey {
                         // LONG replies chunk (head synthesizes + speaks first,
                         // tail synthesizes underneath) so time-to-first-word
                         // stops scaling with reply length; short replies keep
@@ -519,10 +546,11 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     /// `resume()` continues from the same point — WITHOUT firing the completion
     /// and WITHOUT tearing down the player (no re-synthesis on resume). A no-op
     /// when nothing is playing. Keeps the session claim AND the active session —
-    /// deactivation belongs to the turn terminals (`fireCompletion`/`cancel()`/
-    /// `stopInFlight()`), so `resume()` continues without re-activation IPC.
+    /// deactivation belongs to the turn terminals (`fireCompletion`/
+    /// `cancel()`), so `resume()` continues without re-activation IPC.
     /// Mirrors `SpeechPlayer.pause`.
     func pause() {
+        liveStream?.pause()
         // Suspend the Apple inactivity watchdog (a paused synth emits no
         // progress ticks — expiry would wrongly settle a healthy paused turn).
         // PARTIAL disarm: keep the re-arm closure so `resume()` re-arms this
@@ -561,13 +589,14 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
             return PlaybackStatus(cloudPlayer: player)
         }
         if synthesizer.isPaused { return .pausedResumable }
-        if synthesizer.isSpeaking { return .active }
+        if synthesizer.isSpeaking || liveStream != nil { return .active }
         return .inactive
     }
 
     /// Resume playback paused by `pause()` from its position with NO re-fetch /
     /// re-synthesis. A no-op when nothing is paused. Mirrors `SpeechPlayer.resume`.
     func resume() {
+        liveStream?.resume()
         if let chunkQueue {
             // Resumes the paused chunk in place, or (paused between chunks)
             // un-parks the queue so the next ready chunk starts. Also covers
@@ -592,6 +621,8 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     /// so the coordinator schedules the deferred duck-restore deactivation
     /// (stale claim = no-op). Mirrors `ReplyVoice.cancel` / `SpeechPlayer.stop`.
     func cancel() {
+        liveStream?.invalidate()
+        liveStream = nil
         completion = nil
         onStart = nil
         stateChangeHandler = nil
@@ -623,6 +654,39 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     }
 
     // MARK: - Private playback
+
+    private func startCloudStream(
+        _ stream: ReplySpeechStream, provider: TTSProvider, voice: String?,
+        customModel: String?, apiKey: String, turn: Int
+    ) {
+        let synthesize = self.synthesize
+        chunkQueue = stream.useCloud(
+            policy: .wristConservative,
+            fetch: { _, text in
+                try await synthesize(text, provider, voice, customModel, apiKey)
+            },
+            players: AVChunkPlayerFactory(),
+            seamStallTimeout: Self.seamStallGrace,
+            onFirstAudio: { [weak self] in
+                guard let self, self.generation == turn else { return }
+                self.fireStart()
+            },
+            onFallback: { [weak self] in
+                guard let self, self.generation == turn else { return }
+                self.chunkQueue = nil
+                self.startAppleStream(reason: .chunkFailed)
+            }
+        )
+    }
+
+    private func startAppleStream(reason: TTSFallbackReason?) {
+        var signal = reason
+        liveStream?.useApple { [weak self] text in
+            guard let self else { return }
+            self.speakApple(text, language: self.currentTurnLanguage, reason: signal)
+            signal = nil
+        }
+    }
 
     /// Fetch cloud audio for `text` and play it via the local `AVAudioPlayer`.
     /// On ANY throw (or a `play()` that won't start) → fall back to Apple (whose
@@ -815,13 +879,17 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
             self.audioPlayer = nil
             // Route through the reason-carrying Apple entry — it arms the
             // inactivity watchdog so even a wedged Apple leg still settles.
-            self.speakApple(text, language: language, reason: .stallTimeout)
+            if self.liveStream != nil {
+                self.startAppleStream(reason: .stallTimeout)
+            } else {
+                self.speakApple(text, language: language, reason: .stallTimeout)
+            }
         }
     }
 
     /// Disarm sites mirror `ReplyVoice`: first audio (`fireStart`), the turn
     /// terminal (`fireCompletion` — covers the activation-failure branch too),
-    /// and `cancel()`/`stopInFlight()` (supersede + teardown). All main-actor,
+    /// and `cancel()` (supersede + teardown). All main-actor,
     /// so arm/fire/disarm are serialized.
     private func disarmFirstAudioWatchdog() {
         firstAudioWatchdog?.cancel()
@@ -880,39 +948,11 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
         appleInactivityRearm = nil
     }
 
-    /// Tear down any in-flight playback WITHOUT firing the previous completion
-    /// (replacing a clip mid-flight must not invoke the old caller's terminal).
-    /// Clears `completion`/`onStart` first so a synth `didCancel` is a no-op.
-    /// Releases the prior turn's session claim; on the supersede path the
-    /// deferred deactivation this schedules is cancelled by the new `speak`'s
-    /// immediate re-claim, so a supersede never bounces the session.
-    /// Mirrors `SpeechPlayer.stopInFlight`.
-    private func stopInFlight() {
-        completion = nil
-        onStart = nil
-        stateChangeHandler = nil
-        fallbackPending = false
-        currentTurnText = nil
-        currentTurnLanguage = nil
-        currentUtteranceID = nil
-        currentPlayerID = nil
-        disarmFirstAudioWatchdog()
-        disarmAppleInactivityWatchdog()
-        releaseSessionClaim()
-        chunkQueue?.cancel()
-        chunkQueue = nil
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
-        }
-        audioPlayer?.stop()
-        audioPlayer = nil
-    }
-
     /// Release this turn's session claim through the coordinator's terminal
     /// path — `releaseAndDeactivate`, which schedules the deferred duck-restore
     /// deactivation iff the claim is still live (stale claim = coordinator
     /// no-op). The SINGLE release site for every turn terminal — `cancel()`,
-    /// `stopInFlight()`, `fireCompletion()` — mirroring
+    /// `cancel()`, `fireCompletion()` — mirroring
     /// `WatchRecordingService.releaseSessionClaim` (whose posture differs:
     /// plain `release`, the recorder never deactivates).
     private func releaseSessionClaim() {
@@ -933,6 +973,11 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     private func fireCompletion(_ terminal: SpeakTerminal) {
         disarmFirstAudioWatchdog()
         disarmAppleInactivityWatchdog()
+        if let liveStream {
+            currentUtteranceID = nil
+            liveStream.playbackEnded(terminal)
+            return
+        }
         let pending = completion
         completion = nil
         onStart = nil
@@ -1057,7 +1102,7 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         // Reaching the funnel means the cancel was NOT caller-initiated
-        // (`cancel()`/`stopInFlight()` clear `completion` first) — the system
+        // (`cancel()` clear `completion` first) — the system
         // tore the utterance down mid-reply.
         let id = ObjectIdentifier(utterance)
         Task { @MainActor in

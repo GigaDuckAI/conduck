@@ -12,6 +12,9 @@ struct StreamRepliesSettingsSection: View {
         let name: String
     }
 
+    #if os(iOS)
+    @State private var carPlaySpeech = SettingsManager.shared.carPlayStartSpeakingEarly
+    #endif
     private let gateways: [Gateway]
     @State private var enabled = SettingsManager.shared.streamReplies
     @State private var overrides: [RemoteAgentRef: StreamRepliesOverride] = [:]
@@ -51,6 +54,9 @@ struct StreamRepliesSettingsSection: View {
     }
 
     private func reload() {
+        #if os(iOS)
+        carPlaySpeech = SettingsManager.shared.carPlayStartSpeakingEarly
+        #endif
         enabled = SettingsManager.shared.streamReplies
         overrides = Dictionary(uniqueKeysWithValues: gateways.map {
             ($0.id, SettingsManager.shared.streamRepliesOverride(for: $0.id))
@@ -67,7 +73,7 @@ struct StreamRepliesSettingsSection: View {
         }
     }
 
-    private var section: some View {
+    @ViewBuilder private var section: some View {
         #if os(macOS)
         SettingsCard {
             Button { selection.wrappedValue.toggle() } label: {
@@ -126,6 +132,30 @@ struct StreamRepliesSettingsSection: View {
             header
         } footer: {
             if !expanded || gateways.isEmpty { warning }
+        }
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            Section {
+                Toggle(isOn: Binding(get: { carPlaySpeech }, set: {
+                    SettingsManager.shared.carPlayStartSpeakingEarly = $0
+                    carPlaySpeech = $0
+                })) {
+                    Text(GatewayFieldTips.earlySpeech)
+                }
+                .tint(AppColors.brandAmber)
+                .accessibilityIdentifier("settings.carPlay.earlySpeech")
+            } header: {
+                Text(verbatim: "CarPlay")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(LocalizedStringResource(
+                        "settings.carPlay.earlySpeech.help",
+                        defaultValue: "Hear the first sentence while your AI continues. Switching to Maps stops speech and can interrupt the reply.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    if overrides.values.contains(.alwaysComplete) {
+                        Text(GatewayFieldTips.completeRepliesOnly)
+                    }
+                }
+            }
         }
         #endif
     }

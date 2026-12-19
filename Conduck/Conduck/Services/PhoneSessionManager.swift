@@ -74,6 +74,12 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
             self?.broadcastToWatchDebounced()
         }
 
+        NotificationCenter.default.addObserver(
+            forName: .streamRepliesDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.broadcastToWatchDebounced()
+        }
+
         // Agent-file courier. `ConversationStore` posts this the moment THIS
         // device's retroactive output scan attaches a file to a turn — which is
         // the only moment the wrist can learn about that file promptly, because
@@ -326,8 +332,17 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
         // always nil there), so the flag frequently never arrived and arrival
         // auto-speak silently stayed OFF. The Watch persists this to its App-Group
         // mirror and reads it FIRST in `readRepliesAloud()`, KVS as fallback.
-        payload[Constants.watchReadRepliesAloudKey] =
-            await SettingsManager.shared.getWatchReadRepliesAloud()
+        let stream = await MainActor.run {
+            let settings = SettingsManager.shared
+            return (settings.watchStreamReplies, settings.watchStartSpeakingEarly,
+                    settings.watchCompleteReplyRefs, Date().timeIntervalSinceReferenceDate,
+                    settings.getWatchReadRepliesAloud())
+        }
+        payload[Constants.watchReadRepliesAloudKey] = stream.4
+        payload[Constants.watchStreamRepliesKey] = stream.0
+        payload[Constants.watchStartSpeakingEarlyKey] = stream.1
+        payload[Constants.watchDisableStreamingRefsKey] = stream.2
+        payload[Constants.watchStreamingRevisionKey] = stream.3
 
         // Settings-courier MARKER — lets `session(_:didFinish:error:)` + the
         // Diagnostics outstanding-transfer count tell settings broadcasts apart

@@ -177,6 +177,17 @@ final class ConverseEventStreamTests: XCTestCase {
         }
     }
 
+    func testOnlyPostDoneConnectionTeardownCanBeIgnored() throws {
+        var stream = ConverseEventStream()
+        _ = try stream.append(Data(hello.utf8))
+        let closes = [URLError(.networkConnectionLost), URLError(.timedOut), URLError(.cancelled)]
+        for close in closes { XCTAssertFalse(stream.endedBeforeClose(close)) }
+        _ = try stream.append(Data("data: [DONE]\n\n".utf8))
+        for close in closes { XCTAssertTrue(stream.endedBeforeClose(close)) }
+        XCTAssertFalse(stream.endedBeforeClose(URLError(.serverCertificateUntrusted)))
+        XCTAssertNoThrow(try stream.finish())
+    }
+
     func testInterruptionRequiresAValidDraftAndAnExplicitRetry() throws {
         var stream = ConverseEventStream()
         XCTAssertFalse(stream.interrupted(by: URLError(.timedOut)))

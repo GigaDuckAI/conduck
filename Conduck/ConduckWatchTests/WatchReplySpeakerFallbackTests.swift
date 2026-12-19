@@ -509,3 +509,92 @@ final class WatchReplySpeakerFallbackTests: XCTestCase {
         XCTAssertEqual(rec.completions, 0)
     }
 }
+
+extension WatchReplySpeakerFallbackTests {
+    /// Actual incremental parser, segmenter, thread and engine with just the
+    /// final synth faked. Deliberately finish the first utterance BEFORE the
+    /// terminal frame. The thread remains owned while the model is thinking.
+    func testEarlySpeechBeforeDoneThenValidatedTailExactlyOnce() async throws {
+        seedTTS(providerID: Constants.ttsActiveProviderIDDefault, ttsApiKey: nil)
+        let apple = AppleLegRecorder()
+        let speaker = ThreadSpeaker(engine: WatchReplySpeaker(appleLeg: { apple.speak($0, $1, $2) }))
+        let id = UUID()
+        let live = WatchReplyStream(conversationID: id, userMessageID: UUID(), deliveryAttemptID: UUID(),
+                                    options: .init(showText: false, speak: true))
+        let part = "The **sky** is blue. The grass"
+        let bytes = Data("data: {\"choices\":[{\"delta\":{\"content\":\"\(part)\"}}]}\n\n".utf8)
+        XCTAssertFalse(live.receive(bytes))
+        XCTAssertTrue(live.speechReady)
+        live.claimSpeech(for: UUID(), active: true, using: speaker)
+        live.claimSpeech(for: id, active: false, using: speaker)
+        XCTAssertNil(speaker.speakingMessageID)
+        live.claimSpeech(for: id, active: true, using: speaker)
+        await drain(until: !apple.legs.isEmpty)
+        guard !apple.legs.isEmpty else { return XCTFail("First sentence did not reach synth before [DONE]") }
+        XCTAssertEqual(apple.texts, ["The sky is blue."])
+        XCTAssertTrue(live.preview.isEmpty)
+        apple.fireStart()
+        apple.fireDone()
+        XCTAssertEqual(speaker.speakingMessageID, live.messageID)
+        XCTAssertEqual(speaker.state, .playing)
+        XCTAssertTrue(live.receive(Data("data: {\"choices\":[{\"delta\":{\"content\":\" is green.\"}}]}\n\ndata: [DONE]\n\n".utf8)))
+        let data = try XCTUnwrap(live.resolve(body: nil, error: URLError(.cancelled)).body)
+        let text = try XCTUnwrap(JSONDecoder().decode(ConverseResponse.self, from: data).firstReplyContent)
+        live.landed(text)
+        XCTAssertEqual(apple.texts, ["The sky is blue.", "The grass is green."])
+        guard apple.legs.count == 2 else { return }
+        apple.fireStart(1)
+        apple.fireDone(1)
+        XCTAssertEqual(speaker.state, .idle)
+        XCTAssertTrue(live.claimedSpeech)
+    }
+
+    func testStopOrWristDropSuppressesFurtherLiveSpeech() async {
+        seedTTS(providerID: Constants.ttsActiveProviderIDDefault, ttsApiKey: nil)
+        for stopped in [false, true] {
+            let apple = AppleLegRecorder()
+            let speaker = ThreadSpeaker(engine: WatchReplySpeaker(appleLeg: { apple.speak($0, $1, $2) }))
+            let id = UUID()
+            let live = WatchReplyStream(conversationID: id, userMessageID: UUID(), deliveryAttemptID: UUID(),
+                                        options: .init(showText: false, speak: true))
+            _ = live.receive(Data("data: {\"choices\":[{\"delta\":{\"content\":\"The sky is blue. The grass\"}}]}\n\n".utf8))
+            live.claimSpeech(for: id, active: true, using: speaker)
+            await drain(until: !apple.legs.isEmpty)
+            guard !apple.legs.isEmpty else { return XCTFail("No speech before stop") }
+            apple.fireStart()
+            if stopped { live.cancel() }
+            else { speaker.stop() }
+            apple.fireDone()
+            live.landed("The sky is blue. The grass is green.")
+            XCTAssertEqual(apple.legs.count, 1)
+            XCTAssertEqual(speaker.state, .idle)
+            XCTAssertTrue(live.claimedSpeech)
+            XCTAssertEqual(live.cancelled, stopped, "Wrist drop releases audio only")
+        }
+    }
+
+    func testFailureCancelsPendingCloudAudioWithoutFallbackReplay() async {
+        seedCloudTTS()
+        let synth = HangingSynth()
+        let apple = AppleLegRecorder()
+        let engine = WatchReplySpeaker(
+            synthesize: { _, _, _, _, _ in try await synth.next() },
+            appleLeg: { apple.speak($0, $1, $2) }
+        )
+        let recorder = TurnRecorder()
+        let stream = engine.beginStream { terminal in
+            XCTAssertEqual(terminal, .incomplete)
+            recorder.recordDone()
+        }
+        stream.append("On the way to the park.")
+        await drain(until: synth.calls > 0)
+        XCTAssertGreaterThan(synth.calls, 0)
+        stream.fail()
+        synth.failAll()
+        await drain()
+        stream.append("Stale tail.")
+        stream.finish()
+        XCTAssertEqual(recorder.completions, 1)
+        XCTAssertTrue(apple.legs.isEmpty)
+    }
+}

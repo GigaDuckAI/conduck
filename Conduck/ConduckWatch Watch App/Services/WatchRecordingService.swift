@@ -594,13 +594,40 @@ final class WatchRecordingService {
     private var pendingTypedSend: Bool = false
 
     /// Where the in-flight turn ENTERED the pipeline (headless / Ask /
-    /// composer voice / composer text); nil when no turn is latched. Read
-    /// exactly once — at the TOP of `handleBackgroundReply`, BEFORE anything
-    /// reaches `clearInFlight` (which wipes it) — to feed the pure
+    /// composer voice / composer text); nil when no turn is latched. Used
+    /// at dispatch and at the top of `handleBackgroundReply` to feed the pure
     /// `WatchAutoSpeakVerdict`. Latched at every entry point; cleared on every
     /// terminal/reset boundary alongside the other pending markers, so a stale
     /// tag can never classify a later, unrelated reply.
     private var captureSource: WatchCaptureSource?
+
+    /// One volatile live turn, keyed by its candidate reply ID. The thread
+    /// may observe this but only the uploader writes a permanent reply.
+    private(set) var liveReply: WatchReplyStream?
+
+    /// watchOS may still report .active in the Always On state. Only
+    /// trade background delivery for streaming while the corresponding
+    /// thread is actually visible. A new draft may not have adopted its
+    /// conversation ID yet, so also try its immutable capture nonce.
+    @ObservationIgnored private var visibleThread: (owner: UUID, id: UUID?, capture: UUID?)?
+
+    func setThreadVisibility(owner: UUID, id: UUID?, capture: UUID?, visible: Bool) {
+        if visible {
+            visibleThread = (owner, id, capture)
+            if let liveReply, !canStream(to: liveReply.conversationID) { liveReply.detachSpeech() }
+        } else if visibleThread?.owner == owner {
+            // Drop even a pending first sentence. A stale visibility callback
+            // from a previous view cannot revoke the current view's audio.
+            liveReply?.detachSpeech()
+            visibleThread = nil
+        }
+    }
+
+    func canStream(to id: UUID) -> Bool {
+        guard let visibleThread else { return false }
+        if let threadID = visibleThread.id { return threadID == id }
+        return visibleThread.capture != nil && visibleThread.capture == captureRequestID
+    }
 
     /// Local correlation id for the in-flight wrist turn, minted at trigger
     /// time and logged (as a short prefix via `turnTag`) across
@@ -1464,9 +1491,13 @@ final class WatchRecordingService {
         // Task so an in-flight STT upload can never resurrect this turn —
         // `.cancel()` propagates into the async foreground URLSession upload;
         // the generation gate covers the background-daemon fallback, whose
-        // upload outlives Task cancellation. The `.waiting`-stage converse
-        // hop is deliberately untouched (wrist-drop resilience): by
-        // then the user turn is already in the store.
+        // upload outlives Task cancellation. Explicit Stop also cancels
+        // the foreground request and any prefetched audio immediately.
+        // Wrist dim alone never invokes this path.
+        if let liveReply {
+            liveReply.cancel()
+            clearInFlight()
+        }
         captureGeneration += 1
         processTask?.cancel()
         processTask = nil
@@ -2436,6 +2467,7 @@ final class WatchRecordingService {
         // turn that spins on every device is exactly the bug the `sending` write
         // exists to fix — in a new costume.
         var appendedUserTurnID: UUID?
+        let generation = captureGeneration
 
         do {
             // Resolve the conversation FIRST so we can route to
@@ -2527,13 +2559,28 @@ final class WatchRecordingService {
             )
             let priorTurns = assembledHistory.turns
 
+            guard generation == captureGeneration else { throw CancellationError() }
+            // Only a live, matching turn on an active wrist may opt out of
+            // the daemon-backed session. A deferred relay has no source.
+            if let deliveryID = userRecord.deliveryAttemptID,
+               let options = WatchSettingsReader.shared.streamingOptions(
+                   for: ref, source: captureSource,
+                   active: canStream(to: conversationID) && WKApplication.shared().applicationState == .active,
+                   conversationID: conversationID, inFlightConversationID: inFlightConversationID
+               ) {
+                liveReply = WatchReplyStream(
+                    conversationID: conversationID, userMessageID: userRecord.id,
+                    deliveryAttemptID: deliveryID, options: options, fingerprint: config.cert
+                )
+                ForegroundReplyRecovery.shared.begin(messageID: userRecord.id, deliveryAttemptID: deliveryID)
+            }
             // Persist in-flight markers for wrist-drop restoration.
             let startedAt = Date()
             persistInFlight(conversationID: conversationID, startedAt: startedAt)
             WatchLog.note(.converse, "converse.send", ["turn": turnTag, "priorTurns": priorTurns.count])
             state = .waiting(startedAt: startedAt)
 
-            // Start the background converse upload. The stamping verdict rides
+            // Start the converse upload. The stamping verdict rides
             // along so the reply-time pointer refresh obeys the same
             // implicit-only rule as the pre-hop stamp above.
             try await WatchAudioUploader.shared.uploadConverse(
@@ -2557,7 +2604,8 @@ final class WatchRecordingService {
                 // tag is a display fact, and the uploader is one layer too far
                 // from the composer to know that a bound recording is still voice.
                 inputMode: inputMode,
-                stampsActiveConversation: stampsQuickPointer
+                stampsActiveConversation: stampsQuickPointer,
+                stream: liveReply
             )
         } catch {
             // Log the cause BEFORE `clearInFlight()` wipes the turn tag.
@@ -2576,6 +2624,8 @@ final class WatchRecordingService {
                     )
                 )
             }
+            guard generation == captureGeneration else { return }
+            liveReply?.endRecovery()
             clearInFlight()
             let message = (error as? AppError)?.errorDescription
                 ?? (error as? WatchGatewayRefusal)?.message
@@ -2818,6 +2868,13 @@ final class WatchRecordingService {
     /// pinned-thread overlay / busy banner drops). Guards on conversation match
     /// so a stale reply for a different thread doesn't reset a newer turn.
     func handleBackgroundReply(_ reply: String, conversationID: UUID, messageID: UUID) {
+        // A previous request in the same conversation cannot settle or
+        // speak over this one. An early voice owns the entire reply,
+        // including an interrupted attempt that is now silent.
+        if let liveReply {
+            guard messageID == liveReply.messageID else { return }
+            liveReply.landed(reply)
+        }
         // AUTO-SPEAK VERDICT — computed FIRST, before ANY branch below reaches
         // `clearInFlight` (which wipes both `captureSource` and the in-flight
         // pin the verdict matches against). Pure decision (unit-tested in
@@ -2838,7 +2895,7 @@ final class WatchRecordingService {
             inFlightConversationID: inFlightConversationID,
             toggleOn: WatchSettingsReader.shared.readRepliesAloud()
         )
-        if speaks {
+        if speaks && liveReply?.claimedSpeech != true && liveReply?.detached != true {
             // Carry the EXACT reply (id + text) the converse delegate just
             // appended — the open thread speaks THIS reply, not the latest
             // agent bubble re-derived from a not-yet-refreshed array.
@@ -3023,11 +3080,26 @@ final class WatchRecordingService {
     private static let inFlightConversationKey = "watch.inFlight.conversationID"
     private static let inFlightStartedAtKey = "watch.inFlight.startedAt"
     private static let inFlightTurnKey = "watch.inFlight.turnID"
+    private static let foregroundWaitKey = "watch.inFlight.foreground"
+
+    /// A process restart cannot resume the ephemeral transfer. Remove
+    /// only its own wait marker before the thread tries to restore it.
+    /// The shared recovery writer checks exact delivery IDs in the store.
+    func recoverForegroundReplyAtLaunch() {
+        if appGroupDefaults.bool(forKey: Self.foregroundWaitKey), liveReply == nil {
+            if let marker = persistedInFlightMarker() {
+                forgetPersistedInFlight(forConversation: marker.conversationID)
+            }
+        }
+        ForegroundReplyRecovery.shared.recoverAtLaunch()
+    }
+
     private var appGroupDefaults: any DefaultsStore {
         SettingsDependencies.processDefault.defaults
     }
 
     private func persistInFlight(conversationID: UUID, startedAt: Date) {
+        appGroupDefaults.set(liveReply != nil, forKey: Self.foregroundWaitKey)
         appGroupDefaults.set(conversationID.uuidString, forKey: Self.inFlightConversationKey)
         appGroupDefaults.set(startedAt.timeIntervalSinceReferenceDate, forKey: Self.inFlightStartedAtKey)
         // Mirror the turn correlation id so a wrist-drop restoration re-attaches
@@ -3099,8 +3171,10 @@ final class WatchRecordingService {
     }
 
     private func clearInFlight() {
+        liveReply = nil
         appGroupDefaults.removeObject(forKey: Self.inFlightConversationKey)
         appGroupDefaults.removeObject(forKey: Self.inFlightStartedAtKey)
+        appGroupDefaults.removeObject(forKey: Self.foregroundWaitKey)
         appGroupDefaults.removeObject(forKey: Self.inFlightTurnKey)
         inFlightTurnID = nil
         // Reset-to-idle: also drop any unconsumed in-app Ask hint so a failed
@@ -3145,6 +3219,7 @@ final class WatchRecordingService {
               raw == conversationID.uuidString else { return }
         appGroupDefaults.removeObject(forKey: Self.inFlightConversationKey)
         appGroupDefaults.removeObject(forKey: Self.inFlightStartedAtKey)
+        appGroupDefaults.removeObject(forKey: Self.foregroundWaitKey)
         appGroupDefaults.removeObject(forKey: Self.inFlightTurnKey)
     }
 

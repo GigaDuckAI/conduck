@@ -105,20 +105,32 @@ struct DefaultGatewaySelectorRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Label {
-                Text(LocalizedStringResource(
-                    "settings.personalAI.default.selector.label",
-                    defaultValue: "Default for new chats"
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            Image(systemName: "brain.head.profile")
+                .foregroundStyle(AppColors.brandAmber)
+                .accessibilityHidden(true)
+            let title = Text(LocalizedStringResource(
+                "settings.personalAI.default.selector.label",
+                defaultValue: "Default for new chats",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 .foregroundStyle(AppColors.textPrimary)
-            } icon: {
-                Image(systemName: "brain.head.profile")
-                    .foregroundStyle(AppColors.brandAmber)
-            }
-            Spacer()
-            Text(defaultName)
+            let name = Text(verbatim: defaultName)
                 .font(.body)
                 .foregroundStyle(AppColors.brandAmber)
+            // Use a second line rather than squeezing the title into a
+            // few letters per line at narrow widths or large type sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    title.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    name.fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    name
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(AppColors.textTertiary)

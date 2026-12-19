@@ -41,6 +41,7 @@ enum SpeechLanguageDetector {
     /// whole-text property, so the leading prefix is plenty and keeps detection
     /// cheap on the main actor for very long replies.
     private static let inspectionPrefix = 2000
+    static let minimumLatinLetters = 12
 
     /// Detect the reply's dominant language and return a REGION-QUALIFIED BCP-47
     /// code (`"de-DE"`, `"ja-JP"`, `"zh-CN"`, …) that `AVSpeechSynthesisVoice`
@@ -85,7 +86,7 @@ enum SpeechLanguageDetector {
         } else if hasHan {
             floor = 4;  minTopProbability = 0.85; minMargin = 0.30
         } else if latinLetterCount * 2 >= letterCount {
-            floor = 12; minTopProbability = 0.70; minMargin = 0.20
+            floor = minimumLatinLetters; minTopProbability = 0.70; minMargin = 0.20
         } else {
             floor = 4;  minTopProbability = 0.70; minMargin = 0.20
         }

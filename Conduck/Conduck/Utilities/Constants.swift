@@ -1038,6 +1038,10 @@ enum Constants {
     /// in-app ASK captures auto-speak on arrival while the app is `.active`,
     /// and a reply-notification tap speaks on thread open. Composer sends
     /// never auto-speak (in-chat hard rule).
+    static let watchStreamingRevisionKey = "watch.streamingRevision"
+    static let watchStreamRepliesKey = "watch.streamReplies"
+    static let watchStartSpeakingEarlyKey = "watch.startSpeakingEarly"
+    static let watchDisableStreamingRefsKey = "watch.disableStreamingRefs"
     static let watchReadRepliesAloudKey = "watch.readRepliesAloud"
 
     /// App-Group UserDefaults key for the one-time Watch first-run welcome

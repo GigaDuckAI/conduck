@@ -866,7 +866,7 @@ struct ConversationThreadView: View {
             // The store flips this exact user row and inserts the durable
             // reply together. A reload can beat teardown of the live claim.
             if user.status == "sending" {
-                LiveReplyRow(turn: turn, status: thinkingIndicator(in: proxy)) {
+                LiveReplyRow(turn: turn, speaker: speaker, status: thinkingIndicator(in: proxy)) {
                     if !hasDisplayedDraft { hasDisplayedDraft = true }
                     if isAtBottom { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
                 }
@@ -1690,6 +1690,7 @@ struct MessageWorkCaptureNotice: Identifiable, Equatable {
 /// and accessibility cues while text is arriving under the Stop control.
 private struct LiveReplyRow<Status: View>: View {
     let turn: ConverseTurnHandle
+    let speaker: ThreadSpeaker
     let status: Status
     let onHeightChange: () -> Void
 
@@ -1701,7 +1702,28 @@ private struct LiveReplyRow<Status: View>: View {
             HStack {
                 VStack(alignment: .leading, spacing: 8) {
                     LiveReplyPreview(text: draft)
-                    status
+                    HStack(spacing: 8) {
+                        status
+                        let listening = turn.isListening
+                        MessageActionButton(
+                            accessibilityLabel: listening
+                                ? Text(LocalizedStringResource("speech.live.stop", defaultValue: "Stop speaking",
+                                                               locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                                : Text(LocalizedStringResource("bubble.speak.aloud", defaultValue: "Speak aloud",
+                                                               locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)),
+                            action: {
+                                #if os(iOS)
+                                guard UIApplication.shared.applicationState == .active else { return }
+                                #endif
+                                turn.toggleSpeech(using: speaker)
+                            }
+                        ) {
+                            Image(systemName: listening ? "speaker.wave.3.fill" : "speaker.wave.2.fill")
+                                .font(.system(size: 17))
+                                .foregroundStyle(listening ? AppColors.brandAmber : AppColors.textSecondary)
+                        }
+                        .accessibilityIdentifier("thread.live.speak")
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)

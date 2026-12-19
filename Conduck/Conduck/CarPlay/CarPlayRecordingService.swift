@@ -30,9 +30,9 @@
 //   g9.  Single audio-session activation per SESSION;
 //        never swap category mid-session.
 //   g10. `.voiceChat` mode (not `.spokenAudio`) — `CarPlayAudioSession`.
-//   g11. No `audio` in `UIBackgroundModes`. The converse hop is a BACKGROUND
-//        URLSession (survives suspension); the STT hop stays foreground inside
-//        a short `beginBackgroundTask`.
+//   g11. No `audio` in `UIBackgroundModes`. Complete replies use a background
+//        session. Early speech and STT each request a short execution allowance.
+//        Maps cuts off speech immediately, never replays the original request.
 //   g12. Fixed acks speak the device-language DEFAULT voice
 //        (`CarPlaySpeechService.selectVoice()`), never the user's picked
 //        voice — they have no watchdog to replace a silent one. Picked-voice
@@ -54,7 +54,7 @@
 // - Empty transcript / no-speech-detected: retry ONCE (speak the prompt, re-arm)
 //   before ending — see `consecutiveEmptyTurns`.
 // - Agent converse hop: STT success → append `user` turn (`sourceDevice
-//   "carplay"`) + stamp pointer + assemble priors → BACKGROUND converse hop
+//   "carplay"`) + assemble priors → converse hop
 //   (`CarPlayConverseUploader`). The agent turn is appended ONCE by the
 //   converse delegate; the delegate routes the reply back here to speak (when
 //   foreground + matching) or persist+sync only (unsolicited-audio guard).
@@ -185,6 +185,13 @@ final class CarPlayRecordingService {
     /// the instance flag.
     @MainActor static private(set) var anySessionActive = false
 
+    private static func claimVoiceSession() {
+        // Retire any phone speech (including pending synthesis) before
+        // acquiring the car microphone. A late chunk cannot restart it.
+        SpeechExclusivity.shared.claim(nil)
+        anySessionActive = true
+    }
+
     // MARK: - Voice control template
 
     private enum VoiceState {
@@ -259,11 +266,17 @@ final class CarPlayRecordingService {
     /// delegate carries it so a STALE reply (the session moved on or ended)
     /// never speaks or re-arms — the stale-reply guard. `0` = no live turn.
     @ObservationIgnored private var currentTurnToken: UInt64 = 0
+    @ObservationIgnored private var replyOwner = CarPlayConverseUploader.shared
+    @ObservationIgnored private var awaitingReply = false
+    @ObservationIgnored private var liveReply: CarPlayReplyStream?
+    @ObservationIgnored private var startStream: CarPlayReplyStream.Start = { onFirstAudio, completion in
+        CarPlaySpeechService.shared.beginAgentStream(onFirstAudio: onFirstAudio, completion: completion)
+    }
 
     /// The turn whose reply audio ACTUALLY began (the speak path's
     /// `onFirstAudio`, which is wired to real playback start on every arm) —
     /// half of the heard predicate behind the aural read-marker in
-    /// `speakReply`'s completion. A completion that arrives WITHOUT this latch
+    /// the reply completion. A completion that arrives WITHOUT this latch
     /// (stall-timeout settlement of a leg that never produced sound) must not
     /// mark the conversation read. Token-scoped, so a stale turn's latch can
     /// never vouch for a newer turn; cleared in `endSession` for hygiene.
@@ -294,9 +307,8 @@ final class CarPlayRecordingService {
     /// ONCE per session, on whichever terminal path fires first.
     @ObservationIgnored private var audioActivated = false
 
-    /// `true` once the scene reports it's no longer foreground. The converse
-    /// reply still completes + syncs (background session), but it is NOT spoken
-    /// (the unsolicited-audio guard) and the session ends silently.
+    /// True only when the scene may initiate playback. Leaving the scene
+    /// ends the voice session. An already dispatched reply may still save.
     @ObservationIgnored private(set) var isSceneActive = true
 
     /// Mic-mute state (call-style), per session. When `true` the microphone is
@@ -475,8 +487,8 @@ final class CarPlayRecordingService {
 
     // MARK: - System hooks
 
-    /// Short background task wrapping the FOREGROUND STT hop only (the converse
-    /// hop runs on a background URLSession that needs no `beginBackgroundTask`).
+    /// Short background task for the STT hop only. A streaming converse
+    /// owns its execution allowance separately through persistence.
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var interruptionObserver: NotificationToken?
     /// DIAGNOSTIC (CarPlay dashboard-fall investigation): observes audio
@@ -500,12 +512,24 @@ final class CarPlayRecordingService {
     }
 
     #if CONDUCK_TESTING
+    // A simulator test observes the request for a fixed voice announcement
+    // without activating the head unit, microphone or system synthesizer.
+    @ObservationIgnored private(set) var announcementForTesting: String?
+    @ObservationIgnored private var simulatedVoiceSession = false
     /// Exercise the live reply transition without activating the microphone.
-    init(awaitingReplyForTesting token: UInt64) {
+    init(
+        awaitingReplyForTesting token: UInt64,
+        owner: CarPlayConverseUploader = .shared,
+        startStream: CarPlayReplyStream.Start? = nil
+    ) {
+        simulatedVoiceSession = true
+        replyOwner = owner
+        if let startStream { self.startStream = startStream }
+        awaitingReply = true
         state = .processing
         currentTurnToken = token
         sessionActive = true
-        Self.anySessionActive = true
+        Self.claimVoiceSession()
     }
     #endif
 
@@ -529,7 +553,7 @@ final class CarPlayRecordingService {
         endBackgroundTask()
         invalidateTimers()
         tearDownCapture()
-        CarPlayConverseUploader.shared.setActiveService(nil)
+        replyOwner.setActiveService(nil)
         // Belt-and-braces: `endSession` above already cleared these when a session
         // was live; this covers a disconnect with no live session (idempotent).
         sessionConversationID = nil
@@ -558,21 +582,19 @@ final class CarPlayRecordingService {
 
     // MARK: - Scene activity (drives the unsolicited-audio guard)
 
-    /// The scene delegate reports foreground/background transitions. When the
-    /// app backgrounds mid-session (driver → Maps), the session ends silently
-    /// and `endSession` CANCELS any in-flight converse (`cancel(turnToken:)`)
-    /// — the turn is marked failed with a Retry chip on the phone, not
-    /// delivered later. Only a reply whose body already fully arrived before
-    /// the cancel lands is persisted (and takes the persist-only path via
-    /// `handleBackgroundReply`'s `isSceneActive` guard — synced, not spoken).
+    /// Revoke all playback authority immediately, including speech already
+    /// playing. A switch to Maps is not the driver's End button. Allow the
+    /// original dispatched request to finish and save in silence.
     func setSceneActive(_ active: Bool) {
         isSceneActive = active
-        if !active, sessionActive {
-            // Backgrounded mid-session: end silently. `endSession` cancels the
-            // in-flight converse AND any in-flight reply TTS — so a live chunk
-            // queue can't keep fetching / starting audio from the background
-            // after the deactivate below.
-            endSession(speak: nil)
+        if !active {
+            if sessionActive {
+                endSession(speak: nil, keepDispatched: true)
+            } else if state == .speaking {
+                // A fixed sign-off can still be playing after session end.
+                CarPlaySpeechService.shared.cancel()
+                state = .idle
+            }
             // Background path: no dismiss completion will fire (the scene is
             // backgrounded and may have torn the modal down), so free the audio
             // session DIRECTLY here. Idempotent — a later dismiss-completion
@@ -606,8 +628,8 @@ final class CarPlayRecordingService {
         // within a session, never across drives.
         consecutiveEmptyTurns = 0
         // Keep the process-wide mirror in lockstep (see `anySessionActive`).
-        Self.anySessionActive = true
-        CarPlayConverseUploader.shared.setActiveService(self)
+        Self.claimVoiceSession()
+        replyOwner.setActiveService(self)
         Task { await startListening(isFollowUp: false) }
     }
 
@@ -637,7 +659,7 @@ final class CarPlayRecordingService {
         // Keep the process-wide mirror in lockstep (see `anySessionActive`) —
         // the audio route is held here exactly as it is for a chat, so a
         // notification-tap auto-speak must stand down for a Work note too.
-        Self.anySessionActive = true
+        Self.claimVoiceSession()
         Task { await startListening(isFollowUp: false) }
     }
 
@@ -646,8 +668,21 @@ final class CarPlayRecordingService {
     /// (`endSession` guards on `sessionActive`, so this is safe in recording /
     /// processing / speaking and a no-op when no session is live). No TTS.
     func endFromButton() {
-        CarPlaySpeechService.shared.cancel()
-        endSession(speak: nil)
+        if sessionActive {
+            endSession(speak: nil)
+        } else if state == .speaking {
+            // End can also interrupt a fixed sign-off, whose session
+            // already ended. Do not rely on a late synthesizer callback
+            // to dismiss it or let one dismiss the next voice session.
+            CarPlaySpeechService.shared.cancel()
+            state = .idle
+        }
+    }
+
+    /// The system can remove the voice template before the scene resigns
+    /// active. Only an explicit End stops an already dispatched request.
+    func voiceModalDisappeared() {
+        endSession(speak: nil, keepDispatched: true)
     }
 
     /// Driver tapped the stable "Mute" / "Unmute" button — mic-mute, call-style.
@@ -1440,9 +1475,9 @@ final class CarPlayRecordingService {
 
     /// Compress → STT (foreground, short background-task wrap) → on success
     /// append the user turn + stamp the pointer + assemble priors + start the
-    /// BACKGROUND converse hop. Stays in `.processing` ("Thinking…") while the
+    /// converse hop. Stays in `.processing` ("Thinking…") while the
     /// converse hop runs; the converse delegate routes the reply back to
-    /// `speakReply(...)` (foreground + matching) or persist-only.
+    /// `handleBackgroundReply(...)` (foreground + matching) or persist-only.
     private func processRecording() async {
         // The listen this upload belongs to. Every hop below that resumes after
         // an `await` compares against it before touching session state — see
@@ -1700,8 +1735,7 @@ final class CarPlayRecordingService {
             // Privacy invariant: never log the transcript text.
             Self.log.info("STT success: \(response.text.count, privacy: .public) chars")
 
-            // STT hop landed — the converse hop is a background URLSession that
-            // needs no `beginBackgroundTask`; release the short wrap now.
+            // STT landed. The uploader owns any further execution allowance.
             endBackgroundTask()
 
             // (a) Before acting on the STT result at all. A slow response can
@@ -2238,7 +2272,7 @@ final class CarPlayRecordingService {
 
     /// Resolve-or-create the session's conversation, append the user turn,
     /// assemble client-owned priors, mint a fresh turn token, and start the
-    /// BACKGROUND converse hop. Stays in `.processing`.
+    /// converse hop. Stays in `.processing`.
     ///
     /// `isCurrentListen(attemptID)` after EVERY suspension, the same contract
     /// the capture→STT path keeps and for a sharper reason: `currentTurnToken`
@@ -2533,11 +2567,9 @@ final class CarPlayRecordingService {
                 return
             }
 
-            // AWAITED: the uploader opens this turn's gateway-attempt row at its
-            // final pre-transport boundary, after every preflight above has
-            // already succeeded. Nothing here changes for the driver — the
-            // upload is still a background one, and this returns as soon as the
-            // task is resumed.
+            // Choose the transport once, against this turn's bound gateway.
+            let early = SettingsManager.shared.carPlayStreamsSpeech(for: snapshot.ref)
+            awaitingReply = true
             try await CarPlayConverseUploader.shared.uploadConverse(
                 backend: snapshot.backend,
                 ref: snapshot.ref,
@@ -2553,6 +2585,7 @@ final class CarPlayRecordingService {
                 // conversation-wide fallback would alias a concurrent in-app
                 // turn in the same thread.
                 userMessageID: userRecord.id,
+                streamAttemptID: early ? userRecord.deliveryAttemptID : nil,
                 fileTransferLaneID: fileTransferLane?.durableLaneID,
                 outboxKey: outboxKey,
                 turnToken: dispatchTurnToken
@@ -2599,110 +2632,118 @@ final class CarPlayRecordingService {
 
     // MARK: - Converse-reply routing (called by CarPlayConverseUploader)
 
+    /// Streaming may still be receiving bytes after playback started.
+    /// The terminal claim closes on the first result, before any audio
+    /// callback can re-enter it. Message persistence lives in the delegate.
+    private func acceptsReply(_ token: UInt64?) -> Bool {
+        guard sessionActive, awaitingReply, let token, token != 0, token == currentTurnToken else {
+            return false
+        }
+        return state == .processing || (state == .speaking && liveReply != nil)
+    }
+
+    private var maySpeak: Bool {
+        isSceneActive && (isVoiceModalPresented?() ?? true)
+    }
+
+    func handleReplyDelta(_ delta: String, turnToken: UInt64) {
+        guard acceptsReply(turnToken) else { return }
+        guard maySpeak else {
+            // Never omit an arbitrary delta then start speaking mid-word
+            // if the template reappears. This session lost its authority.
+            endSession(speak: nil, keepDispatched: true)
+            return
+        }
+        if liveReply == nil {
+            liveReply = CarPlayReplyStream(start: startStream) { [weak self] in
+                self?.replyStarted(turnToken)
+            }
+        }
+        liveReply?.append(delta)
+    }
+
     /// The delegate supplies a timestamp only when it saved the reply.
-    /// A failed save ends the matching session silently. The gateway already
-    /// answered, so inviting a network retry could repeat an action.
+    /// No save means stop immediately, never invite a duplicate dispatch.
     func handleBackgroundReply(_ reply: String, conversationID: UUID, turnToken: UInt64?, replyStamp: Date?) {
-        guard sessionActive,
-              let turnToken,
-              turnToken == currentTurnToken,
-              state == .processing else {
-            // Stale / old-turn reply, or the session has moved on to a newer
-            // turn. The delegate already stored it (single owner). DROP SILENTLY —
-            // do NOT tear down a live session the driver may be mid-follow-up on.
-            return
-        }
-
-        guard isSceneActive, let replyStamp else {
+        guard let turnToken, acceptsReply(turnToken) else { return }
+        awaitingReply = false
+        guard maySpeak, let replyStamp else {
             endSession(speak: nil)
             return
         }
 
-        speakReply(reply, conversationID: conversationID, replyStamp: replyStamp)
-    }
-
-    /// The converse delegate hit an error. Speak it + end ONLY when foreground +
-    /// matching; otherwise drop silently (the user's turn is already stored).
-    func handleBackgroundError(_ error: AppError, turnToken: UInt64?) {
-        guard sessionActive,
-              let turnToken,
-              turnToken == currentTurnToken,
-              state == .processing else {
-            // Stale / old-turn error, or the session moved on. Drop silently —
-            // the user's turn is already stored; don't disturb a live session.
-            return
+        let completion: CarPlayReplyStream.Completion = { [weak self] terminal in
+            self?.replyFinished(terminal, token: turnToken, conversationID: conversationID, replyStamp: replyStamp)
         }
-
-        guard isSceneActive else {
-            // Backgrounded: don't speak the error. End silently.
-            endSession(speak: nil)
-            return
-        }
-
-        // The converse hop failed, so the ref this turn dispatched over is the
-        // one the phrase must answer for — see `sessionBoundRef`.
-        speakErrorAndEnd(error, ref: sessionBoundRef)
-    }
-
-    /// Speak the sanitized agent reply, then (on finish) wait for the HFP route
-    /// to settle and auto re-arm for the follow-up. Transitions to `.speaking`
-    /// on FIRST AUDIO, not on entry: the head chunk's cloud synthesis takes
-    /// seconds, and flipping the voice template to "Replying" over that
-    /// silence reads as a hang (founder field report) — the template stays on
-    /// the thinking visual until sound actually starts.
-    private func speakReply(_ reply: String, conversationID: UUID, replyStamp: Date) {
-        // DIAGNOSTIC (CarPlay dashboard-fall): timestamp the speaking entry +
-        // current audio route so the next run shows whether a route-change /
-        // interruption / sceneWillResignActive fires around TTS-start. Device-
-        // audio facts only — never the reply text.
-        let session = AVAudioSession.sharedInstance()
-        Self.log.info("speakReply ENTER: main=\(Thread.isMainThread, privacy: .public) state=\(String(describing: self.state), privacy: .public) out=[\(session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ","), privacy: .public)] cat=\(session.category.rawValue, privacy: .public) audioActivated=\(self.audioActivated, privacy: .public)")
-        let token = currentTurnToken
+        if liveReply?.finish(reply, completion: completion) == true { return }
+        // Complete JSON, no live deltas or no safe early sentence.
+        liveReply = nil
         CarPlaySpeechService.shared.speakAgent(reply, onFirstAudio: { [weak self] in
-            guard let self else { return }
-            Self.log.info("speakReply FIRST AUDIO: sessionActive=\(self.sessionActive, privacy: .public) tokenMatch=\(self.currentTurnToken == token, privacy: .public)")
-            // Latch "audio really began" for THIS turn — half of the heard
-            // predicate. BEFORE the `.processing` guard: a mid-synth mute parks
-            // the state on `.muted` while the reply keeps speaking, and that
-            // reply is still being heard.
-            if self.currentTurnToken == token {
-                self.replyAudioBeganToken = token
-            }
-            // Guarded to `.processing`: a mid-synth mute parks the state on
-            // `.muted` (the reply still speaks, mic-mute only) and must keep
-            // its visual; a stale turn / ended session must not repaint.
-            guard self.sessionActive, self.currentTurnToken == token,
-                  self.state == .processing else { return }
-            self.state = .speaking
-            self.voiceControlTemplate.activateVoiceControlState(withIdentifier: VoiceState.speaking)
-        }) { [weak self] terminal in
-            guard let self else { return }
-            Self.log.info("speakReply COMPLETION: sessionActive=\(self.sessionActive, privacy: .public) muted=\(self.isMicMuted, privacy: .public) tokenMatch=\(self.currentTurnToken == token, privacy: .public)")
-            // Guard: the session may have ended (Stop/Cancel) or moved on while
-            // TTS was playing. Only re-arm if this is still the live turn.
-            guard self.sessionActive, self.currentTurnToken == token else { return }
-            // HEARD-MARKER — the codebase's one AURAL read-state writer (every
-            // other writer needs proven ON-SCREEN exposure; see the
-            // `ReadStateStore` header invariant). Same false-read-averse bias:
-            // mark only when audio genuinely began for this turn AND the turn
-            // settled `.finished` (complete reply delivered). End mid-speech
-            // fires no completion; a watchdog gave-up or system-cancelled synth
-            // lands `.incomplete`; a never-spoken reply never reaches here —
-            // all of those stay unread. Stamped with the reply's OWN tail
-            // stamp so a newer tail that arrived during TTS stays unread.
-            // BEFORE the mute fork: a reply that spoke to the end while the
-            // mic was muted was still heard.
-            if terminal == .finished, self.replyAudioBeganToken == token {
-                ReadStateStore.shared.markViewed(conversationID, lastActivityAt: replyStamp)
-            }
-            if self.isMicMuted {
-                // Muted mid-reply: the reply was spoken (output is unaffected by a
-                // mic-mute); park passive on `.muted` instead of re-arming the mic.
-                self.state = .muted
-                self.voiceControlTemplate.activateVoiceControlState(withIdentifier: VoiceState.muted)
-            } else {
-                Task { await self.reArmAfterSettle() }
-            }
+            self?.replyStarted(turnToken)
+        }, completion: completion)
+    }
+
+    func handleBackgroundError(_ error: AppError, turnToken: UInt64?) {
+        guard let turnToken, acceptsReply(turnToken) else { return }
+        awaitingReply = false
+        guard maySpeak else {
+            endSession(speak: nil)
+            return
+        }
+        // A partial answer can sound authoritative. Explicitly tell the
+        // driver it was cut short. The exact failure stays on the phone.
+        if replyAudioBeganToken == turnToken {
+            endSession(speak: Self.replyInterrupted)
+        } else {
+            speakErrorAndEnd(error, ref: sessionBoundRef)
+        }
+    }
+
+    private static var replyInterrupted: String {
+        String(localized: "carplay.error.replyInterrupted.speak", defaultValue: "The reply was interrupted.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+    }
+
+    /// The head chunk's synthesis may take seconds. Stay on Thinking until
+    /// actual first audio, then paint Replying once for the whole answer.
+    private func replyStarted(_ token: UInt64) {
+        guard sessionActive, currentTurnToken == token, state == .processing else { return }
+        guard maySpeak else {
+            endSession(speak: nil, keepDispatched: true)
+            return
+        }
+        replyAudioBeganToken = token
+        state = .speaking
+        #if CONDUCK_TESTING
+        if simulatedVoiceSession { return }
+        #endif
+        voiceControlTemplate.activateVoiceControlState(withIdentifier: VoiceState.speaking)
+    }
+
+    private func replyFinished(_ terminal: SpeakTerminal, token: UInt64, conversationID: UUID, replyStamp: Date) {
+        guard sessionActive, currentTurnToken == token else { return }
+        guard maySpeak else {
+            endSession(speak: nil)
+            return
+        }
+        // Settle once. A saved reply and an actual, complete playback
+        // are BOTH required for this aural read marker. Stamp exactly
+        // this reply, leaving a newer tail unread.
+        let wasLive = liveReply != nil
+        liveReply = nil
+        if terminal == .finished, replyAudioBeganToken == token {
+            ReadStateStore.shared.markViewed(conversationID, lastActivityAt: replyStamp)
+        } else if terminal == .incomplete, wasLive {
+            endSession(speak: Self.replyInterrupted)
+            return
+        }
+        currentTurnToken = 0
+        replyAudioBeganToken = nil
+        if isMicMuted {
+            state = .muted
+            voiceControlTemplate.activateVoiceControlState(withIdentifier: VoiceState.muted)
+        } else {
+            let listen = listenAttemptID
+            Task { await self.reArmAfterSettle(expectedListenID: listen) }
         }
     }
 
@@ -2846,6 +2887,10 @@ final class CarPlayRecordingService {
             // must never cry wolf. `default:` is just as wrong — "Something went
             // wrong. Try again." invites a retry on a terminal refusal.
             phrase = CertificateTrustCopy.keyUnpinnableRefusalCompact
+        case .remoteAgentStreamInterrupted:
+            phrase = Self.replyInterrupted
+        case .remoteAgentStreamingUnsupported:
+            phrase = String(localized: "remoteAgent.error.streamingUnsupported", defaultValue: "Streaming isn’t available for this request.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .remoteAgentTimeout, .remoteAgentUnreachable:
             // xcstrings
             phrase = String(localized: "error.unreachable.retry", defaultValue: "Couldn't reach your AI. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
@@ -3027,8 +3072,11 @@ final class CarPlayRecordingService {
     /// during the sign-off / error TTS) and set `state = .idle` ON COMPLETION,
     /// so the dismiss + deactivate happen only after the TTS finishes.
     /// Idempotent — a second call is a no-op (guards on `sessionActive`).
-    private func endSession(speak: String?) {
+    private func endSession(speak: String?, keepDispatched: Bool = false) {
         guard sessionActive else { return }
+        awaitingReply = false
+        liveReply?.cancel()
+        liveReply = nil
         // Kill any in-flight reply TTS at the terminal chokepoint, BEFORE the
         // teardown below — every session end funnels through here (End button,
         // backgrounding, disconnect, timeouts, errors). Load-bearing for the
@@ -3037,9 +3085,8 @@ final class CarPlayRecordingService {
         // on its own — left alive across a background/disconnect end it would
         // issue cloud synth calls and initiate audio AFTER
         // `deactivateAudioSession()` (unsolicited audio over Maps, implicit
-        // session re-activation). Idempotent — the End path's own cancel in
-        // `endFromButton` makes this a no-op there. The sign-off/error `speak`
-        // arm below runs AFTER this cancel, so a non-nil `speak` still plays.
+        // session re-activation). The sign-off/error arm below runs
+        // after this cancel, so a non-nil `speak` still plays.
         CarPlaySpeechService.shared.cancel()
         sessionActive = false
         // Keep the process-wide mirror in lockstep (see `anySessionActive`).
@@ -3064,15 +3111,15 @@ final class CarPlayRecordingService {
         // `beginSession` and its first `startListening` bump — and act on it.
         listenAttemptID &+= 1
 
-        // Cancel the in-flight converse so a late reply never lands on a dead
-        // session (the delegate sees `.cancelled` and drops it silently).
+        // End stops the request. Maps detaches the speaker but allows a
+        // dispatched reply to land. Neither permits starting a late POST.
         let token = currentTurnToken
         currentTurnToken = 0
         replyAudioBeganToken = nil
         if token != 0 {
-            CarPlayConverseUploader.shared.cancel(turnToken: token)
+            replyOwner.cancel(turnToken: token, keepDispatched: keepDispatched)
         }
-        CarPlayConverseUploader.shared.setActiveService(nil)
+        replyOwner.setActiveService(nil)
 
         invalidateTimers()
         endBackgroundTask()
@@ -3089,6 +3136,13 @@ final class CarPlayRecordingService {
         recordingURL = nil
 
         if let speak, !speak.isEmpty {
+            #if CONDUCK_TESTING
+            if simulatedVoiceSession {
+                announcementForTesting = speak
+                state = .idle
+                return
+            }
+            #endif
             // Keep the voice modal presented while the sign-off / error TTS
             // plays; only on completion drop to `.idle` → dismiss → deactivate.
             state = .speaking
@@ -3144,9 +3198,12 @@ final class CarPlayRecordingService {
             object: AVAudioSession.sharedInstance(),
             queue: .main,
             using: { [weak self] notification in
-                Task { @MainActor in
-                    self?.handleInterruption(notification)
-                }
+                // Delivery is already pinned to .main. A second queued hop
+                // could stop a newer session and let the next chunk start
+                // while this one is being interrupted.
+                guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+                MainActor.assumeIsolated { self?.handleInterruption(type) }
             }
         ))
     }
@@ -3214,27 +3271,19 @@ final class CarPlayRecordingService {
         }
     }
 
-    private func handleInterruption(_ notification: Notification) {
-        // DIAGNOSTIC: log type + reason + state at entry (before the guard).
-        let info0 = notification.userInfo
-        let typeRaw = (info0?[AVAudioSessionInterruptionTypeKey] as? UInt) ?? 99
-        let reasonRaw = (info0?[AVAudioSessionInterruptionReasonKey] as? UInt) ?? 99
-        Self.log.info("INTERRUPTION type=\(typeRaw, privacy: .public) reason=\(reasonRaw, privacy: .public) state=\(String(describing: self.state), privacy: .public)")
-        guard let info = notification.userInfo,
-              let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: typeValue) else {
-            return
-        }
-
+    func handleInterruption(_ type: AVAudioSession.InterruptionType) {
+        Self.log.info("INTERRUPTION type=\(type.rawValue, privacy: .public) state=\(String(describing: self.state), privacy: .public)")
         switch (type, state) {
         case (.began, .recording):
             // Phone call / Siri / nav prompt arrived while recording — upload
             // whatever landed (truncated transcript beats a discarded partial).
             Task { await self.endRecordingForUpload() }
         case (.began, .speaking):
-            // `AVSpeechSynthesizer` auto-pauses on interruptions; let the
-            // system drive it — our completion fires on its didFinish/didCancel.
-            break
+            endFromButton()
+        case (.began, .processing) where awaitingReply:
+            // No suspended voice queue may resume or re-arm the microphone
+            // after Siri, a call or another interruption takes the route.
+            endFromButton()
         default:
             // `.ended` — do not auto-resume.
             break

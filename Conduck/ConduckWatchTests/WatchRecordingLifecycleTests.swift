@@ -27,6 +27,7 @@ final class WatchRecordingLifecycleTests: XCTestCase {
         appGroup.removeObject(forKey: "watch.inFlight.conversationID")
         appGroup.removeObject(forKey: "watch.inFlight.startedAt")
         appGroup.removeObject(forKey: "watch.inFlight.turnID")
+        appGroup.removeObject(forKey: "watch.inFlight.foreground")
         WatchSettingsReader.shared.clearPendingInAppNewConversationBackend()
         WatchSettingsReader.shared.clearActiveConversation()
         AutoSpeakMailbox.shared.clear()
@@ -40,6 +41,32 @@ final class WatchRecordingLifecycleTests: XCTestCase {
     override func tearDown() async throws {
         wipeSharedState()
         try await super.tearDown()
+    }
+
+    func testWristDimAndNavigatingAwayPreferDurableDelivery() {
+        let service = WatchRecordingService()
+        let id = UUID(), previous = UUID(), foreground = UUID()
+        XCTAssertFalse(service.canStream(to: id))
+        service.setThreadVisibility(owner: previous, id: id, capture: nil, visible: true)
+        XCTAssertTrue(service.canStream(to: id))
+        XCTAssertFalse(service.canStream(to: UUID()))
+        service.setThreadVisibility(owner: foreground, id: id, capture: nil, visible: true)
+        service.setThreadVisibility(owner: previous, id: id, capture: nil, visible: false)
+        XCTAssertTrue(service.canStream(to: id), "Stale pop cannot hide the newly visible thread")
+        service.setThreadVisibility(owner: foreground, id: id, capture: nil, visible: false)
+        XCTAssertFalse(service.canStream(to: id))
+    }
+
+    func testForegroundRelaunchClearsOnlyIrrecoverableWait() {
+        let service = WatchRecordingService()
+        let cid = UUID()
+        appGroup.set(cid.uuidString, forKey: "watch.inFlight.conversationID")
+        appGroup.set(Date().timeIntervalSinceReferenceDate, forKey: "watch.inFlight.startedAt")
+        service.recoverForegroundReplyAtLaunch()
+        XCTAssertNotNil(service.liveTurnStartedAt(for: cid), "Daemon delivery still owns this turn")
+        appGroup.set(true, forKey: "watch.inFlight.foreground")
+        service.recoverForegroundReplyAtLaunch()
+        XCTAssertNil(service.liveTurnStartedAt(for: cid))
     }
 
     // MARK: - Background reply (success path)

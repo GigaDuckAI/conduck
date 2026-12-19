@@ -15,21 +15,24 @@ import WatchKit
 /// `didCompleteWithError` delegate; multipart-body path is tracked in
 /// `multipartTempFiles`. Both removals run in a single `defer` so a thrown
 /// decode/parse error inside the completion handler cannot bypass them.
-final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
+/// Every session created below specifies the main delegate queue. Keep the
+/// delegate, cancellation and speech callbacks on that same serial executor.
+@MainActor
+final class WatchAudioUploader: NSObject, @preconcurrency URLSessionDataDelegate {
     static let shared = WatchAudioUploader()
     /// Background URLSession identifier — identity namespace + frozen
     /// `.watch.stt` suffix.
     /// MUST match the identifier passed to `.backgroundTask(.urlSession(...))`
     /// in `ConduckWatchApp.swift`, otherwise the system never wakes the
     /// app for completion delivery.
-    static let sessionIdentifier = Constants.identityNamespace + ".watch.stt"
+    nonisolated static let sessionIdentifier = Constants.identityNamespace + ".watch.stt"
 
     /// Background URLSession identifier for the agent converse hop
     /// (`POST /v1/chat/completions`). Distinct from `.watch.stt` so STT and
     /// converse deliveries never cross-talk; the delegate routes by session
     /// identity (`session === converseSession`). MUST match the second
     /// `.backgroundTask(.urlSession(...))` handler in `ConduckWatchApp.swift`.
-    static let converseSessionIdentifier = Constants.remoteAgentWatchConverseSessionIdentifier
+    nonisolated static let converseSessionIdentifier = Constants.remoteAgentWatchConverseSessionIdentifier
 
     /// Which background session a `.backgroundTask(.urlSession)` wake targets.
     /// Keys the drain-waiter bookkeeping below — the Watch has TWO background
@@ -59,18 +62,34 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
     private struct TaskKey: Hashable {
         let wake: BackgroundWake
         let id: Int
+        // Every foreground session starts at task 1. Include the session
+        // identity even for overlapping late cancels in the same thread.
+        var liveSession: ObjectIdentifier? = nil
     }
 
-    /// The wake (i.e. the session identity) a delegate callback belongs to.
-    /// Single definition so every registry read/write keys identically.
-    private func wake(for session: URLSession) -> BackgroundWake {
-        session === converseSession ? .converse : .stt
+    private func key(for session: URLSession, task: URLSessionTask) -> TaskKey {
+        if session === backgroundSession { return TaskKey(wake: .stt, id: task.taskIdentifier) }
+        return TaskKey(wake: .converse, id: task.taskIdentifier,
+                       liveSession: session === converseSession ? nil : ObjectIdentifier(session))
+    }
+
+    private var streams: [TaskKey: WatchReplyStream] = [:]
+
+    /// Per POST so connection reuse can never skip a different ref's pin.
+    /// The same delegate handles trust, response limits and persistence.
+    private func makeLiveSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = Constants.remoteAgentConverseRequestTimeout
+        config.timeoutIntervalForResource = Constants.remoteAgentConverseResourceTimeout
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        return URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }
 
     /// Accumulated response data per task.
-    /// MAIN-CONFINED: mutated from the upload entry points (MainActor — this
-    /// class inherits the target's `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`)
-    /// and from the delegate callbacks, which BOTH sessions deliver on
+    /// MAIN-CONFINED: mutated from the MainActor upload entry points
+    /// and from the delegate callbacks, which all sessions deliver on
     /// `OperationQueue.main` (see the session initializers) — one serial queue
     /// for every access. The iOS counterpart (`BackgroundSTT`) confines on a
     /// private queue instead because it is explicitly `nonisolated`; here the
@@ -476,7 +495,7 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
     /// stays visible at the decision: `ready == false` must mint nothing even if
     /// an identity is somehow in hand, which is the same fail-closed rule the
     /// resolver already applies one layer down.
-    static func outboxKey(
+    nonisolated static func outboxKey(
         forLane lane: (ready: Bool, laneID: String?, returnCapable: Bool),
         conversationID: UUID
     ) -> String? {
@@ -484,14 +503,14 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         return OutboxKey.mint(conversationID: conversationID)
     }
 
-    /// Issue the agent converse turn over the background converse session
+    /// Issue the agent converse turn over a single chosen session
     /// (`POST /v1/chat/completions`). The user turn is expected to ALREADY be
     /// appended to the store by the caller (so the store is authoritative even
     /// if the reply never lands); this builds the request body, writes it to a
     /// tmp file, stamps `RemoteAgentBackgroundMetadata` onto `taskDescription`
     /// (body path + conversationID + backend, for cross-launch recovery), and
-    /// starts the upload. ALWAYS background — never branch on `applicationState`
-    /// for the agent hop (a wrist drop mid-think must not cancel the turn).
+    /// starts the upload. The default is durable background delivery.
+    /// Foreground streaming is opt-in and never retries on wrist drop.
     ///
     /// Client-owned history: a STATELESS request carrying the FULL trimmed
     /// `messages[]`. No session header, no `conversation` field, no 423/lock path.
@@ -545,9 +564,15 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         conversationID: UUID,
         userMessageID: UUID,
         inputMode: GatewayInputMode,
-        stampsActiveConversation: Bool
+        stampsActiveConversation: Bool,
+        stream: WatchReplyStream? = nil
     ) async throws {
         await ProSubscriptionStore.shared.awaitInitialAccess()
+        if let stream, stream.cancelled {
+            await ConversationStore.shared.markPendingUserTurn(messageID: userMessageID, to: "failed")
+            stream.endRecovery()
+            return
+        }
         guard WatchSettingsReader.shared.isRemoteAgentActive(ref) else {
             throw AppError.invalidRequest(message: GatewayActivationState.inactiveMessage)
         }
@@ -557,7 +582,8 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         request.timeoutInterval = Constants.remoteAgentConverseRequestTimeout
         // `.bearer` sets the header; `.none` (keyless) omits it.
         authScheme.apply(to: &request, token: token)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(stream == nil ? "application/json" : "text/event-stream, application/json",
+                         forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         // The Watch is a SPOKEN surface — the reply is heard aloud / glanced on
@@ -595,8 +621,9 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
                 outboxKey: outboxKey,
                 surface: .spoken
             ),
-            stream: false,
-            model: model
+            stream: stream != nil,
+            model: model,
+            gateway: RemoteAgentRef(rawString: ref)
         )
         let bodyData = try JSONEncoder().encode(body)
 
@@ -613,7 +640,7 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         // owes nothing to the ledger, which is fail-open and may store nothing
         // at all.
         let attemptID = UUID()
-        let agentMessageID = UUID()
+        let agentMessageID = stream?.messageID ?? UUID()
 
         func metadataEnvelope(attemptID: UUID?) -> RemoteAgentBackgroundMetadata {
             RemoteAgentBackgroundMetadata(
@@ -663,9 +690,8 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         // refused) means this dispatch simply goes unmeasured — a valid
         // BYO-gateway turn is never failed in order to count it.
         //
-        // NO PENDING-DISPATCH CANCEL CLAIM HERE, unlike the iPhone and CarPlay
-        // uploaders: the wrist exposes no cancel entry point at all, so nothing
-        // can race this await and there is no claim to recheck before `resume()`.
+        // The live stream doubles as the pending-dispatch cancellation
+        // token. Check it again after this await, before any POST.
         var attemptContext: GatewayAttemptContext? = nil
         if attemptBearingString != nil {
             attemptContext = await ConversationStore.shared.beginGatewayAttempt(
@@ -706,11 +732,25 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
             metadataString = attemptFreeString
         }
 
-        let task = converseSession.uploadTask(with: request, fromFile: bodyURL)
+        if let stream, stream.cancelled {
+            try? FileManager.default.removeItem(at: bodyURL)
+            await ConversationStore.shared.markPendingUserTurn(messageID: userMessageID, to: "failed")
+            if attemptContext != nil,
+               let cancelled = Self.terminalObservation(
+                   for: .cleanupOnly, attemptID: attemptID, completedAt: Date(), reported: nil
+               ) {
+                await ConversationStore.shared.terminalizeGatewayAttempt(cancelled)
+            }
+            stream.endRecovery()
+            return
+        }
+        let session = stream == nil ? converseSession : makeLiveSession()
+        let task = session.uploadTask(with: request, fromFile: bodyURL)
         task.taskDescription = metadataString
-        // Track the body file for cleanup (belt-and-suspenders alongside
-        // the `taskDescription` recovery path).
-        multipartTempFiles[TaskKey(wake: .converse, id: task.taskIdentifier)] = bodyURL
+        let key = key(for: session, task: task)
+        streams[key] = stream
+        stream?.attach(task)
+        multipartTempFiles[key] = bodyURL
         task.resume()
 
         WatchLog.note(.converse, "converse.bg.start", ["task": task.taskIdentifier])
@@ -727,7 +767,7 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
     /// the wrist appends its user turn only once the transcript is in hand, so
     /// an in-flight STT hop has no `sending` row to protect yet.
     func liveConversationIDs() async -> Set<UUID> {
-        var live: Set<UUID> = []
+        var live = Set(streams.values.map(\.conversationID))
         for session in [converseSession, backgroundSession] {
             for task in await session.allTasks {
                 guard let id = task.taskDescription
@@ -753,10 +793,17 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
     /// `STTClient+Background`; the wrist carries its verdict through the pure
     /// `WatchConverseCompletionVerdict` rather than a per-lane branch.
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let key = TaskKey(wake: wake(for: session), id: dataTask.taskIdentifier)
+        let key = key(for: session, task: dataTask)
         // Already over cap and cancelled — drop straggler chunks the daemon had
         // already queued (re-accumulating them would defeat the cap).
         guard !overCapTaskKeys.contains(key) else { return }
+        if let stream = streams[key], let response = dataTask.response,
+           ConverseEventStream.accepts(response) {
+            if stream.receive(data) { dataTask.cancel() }
+            return
+        }
+        // Some servers honor this same request by returning a single JSON
+        // response. Keep it and non-2xx bodies on the ordinary decode path.
         let buffered = responseData[key]?.count ?? 0
         guard buffered + data.count <= Constants.maxBackgroundResponseBytes else {
             overCapTaskKeys.insert(key)
@@ -768,6 +815,22 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         // and back (the previous shape) re-allocated the whole buffer per chunk,
         // making a large body quadratic in its own size.
         responseData[key, default: Data()].append(data)
+    }
+
+    /// Only foreground sessions can veto redirects. Never let a redirect
+    /// take conversation history or credentials to a new origin.
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let source = response.url, let target = request.url,
+              RemoteAgentTrustEvaluator.sameOrigin(source, target),
+              EndpointURLPolicy.isAdmissible(target) else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 
     /// TASK-level server-trust challenge handler. The converse session applies
@@ -797,7 +860,7 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        guard session === converseSession,
+        guard session !== backgroundSession,
               challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust
         else {
             completionHandler(.performDefaultHandling, nil)
@@ -829,10 +892,19 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         // HONEST LIMIT — a mitigation, not a redirect veto, identical to the one
         // documented on `converseTaskPin`: a pin compare proves "same key", not
         // "same origin". Point the wrist's gateway at the TERMINAL URL.
-        let fingerprint = task.taskDescription
-            .flatMap { try? RemoteAgentBackgroundMetadata.decode($0) }
-            .map(\.backendRawValue)
-            .flatMap { WatchSettingsReader.shared.remoteAgentCertFingerprint(forRef: $0) }
+        let key = key(for: session, task: task)
+        let fingerprint: String?
+        if let stream = streams[key] {
+            // A streaming session lives in this process only. Freeze its
+            // pin beside the endpoint and auth, so a later settings pull
+            // cannot relax the in-flight task's trust policy.
+            fingerprint = stream.fingerprint
+        } else {
+            fingerprint = task.taskDescription
+                .flatMap { try? RemoteAgentBackgroundMetadata.decode($0) }
+                .map(\.backendRawValue)
+                .flatMap { WatchSettingsReader.shared.remoteAgentCertFingerprint(forRef: $0) }
+        }
 
         // No pin → default ATS, and NO note recorded. The evaluator's
         // `SecTrustEvaluateWithError` call inside a challenge is ADVISORY: it
@@ -852,7 +924,6 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         }
 
         let evaluator = RemoteAgentTrustEvaluator(pinnedFingerprintHex: fingerprint)
-        let key = TaskKey(wake: .converse, id: task.taskIdentifier)
         evaluator.urlSession(session, didReceive: challenge) { disposition, credential in
             // Record the evaluator's OWN verdicts rather than inferring from the
             // disposition: a cancel here means "this device does not trust the
@@ -864,7 +935,9 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
             // queue, which is this class's confinement contract, so the writes
             // land on the same serial queue as every other registry here.
             let signals = evaluator.attemptSignals
-            if signals != .empty { self.trustSignalsByTaskKey[key] = signals }
+            if signals != .empty {
+                MainActor.assumeIsolated { self.trustSignalsByTaskKey[key] = signals }
+            }
             completionHandler(disposition, credential)
         }
     }
@@ -881,8 +954,9 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         // Route by session identity: converse vs STT have separate completion
         // paths (different metadata envelope, different persistence + UX).
-        if session === converseSession {
-            handleConverseCompletion(task: task, error: error)
+        if session !== backgroundSession {
+            handleConverseCompletion(task: task, key: key(for: session, task: task), error: error)
+            if session !== converseSession { session.finishTasksAndInvalidate() }
             return
         }
 
@@ -1095,12 +1169,12 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
     /// Cleanup: a single `defer` removes the body tmp file on EVERY path
     /// (success / failure / cancel). No 423 / no lock-retry — client-owned
     /// history pins no server session (that case is retired).
-    private func handleConverseCompletion(task: URLSessionTask, error: Error?) {
+    private func handleConverseCompletion(task: URLSessionTask, key: TaskKey, error: Error?) {
         // FIRST statement in the callback, before any decode, fetch or store
         // hop: this is the instant the hop ended, and the elapsed time it closes
         // has to measure the gateway, not the persistence that follows it.
         let completedAt = Date()
-        let key = TaskKey(wake: .converse, id: task.taskIdentifier)
+        let stream = streams.removeValue(forKey: key)
 
         // Recover the metadata envelope (body path + conversationID + backend)
         // from `taskDescription` — survives a cross-launch process recycle.
@@ -1134,13 +1208,16 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         // (removed) so the sets cannot grow across dropped tasks.
         let responseOverCap = overCapTaskKeys.remove(key) != nil
         let trustSignals = trustSignalsByTaskKey.removeValue(forKey: key) ?? .empty
-        let responseBody = responseData[key]
+        let resolved = stream?.resolve(body: responseData[key], error: error)
+        let responseBody = stream == nil ? responseData[key] : resolved?.body
         let verdict = WatchConverseCompletionVerdict.make(
             metadata: metadata,
             httpStatus: (task.response as? HTTPURLResponse)?.statusCode,
             body: responseBody,
-            transportError: error,
+            transportError: stream == nil ? error : resolved?.error,
             registryEntryPresent: multipartTempFiles[key] != nil,
+            streaming: stream != nil,
+            explicitlyStopped: stream?.cancelled == true,
             responseOverCap: responseOverCap,
             trustSignals: trustSignals
         )
@@ -1168,6 +1245,7 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
 
         switch verdict {
         case .cleanupOnly:
+            stream?.fail()
             // Live in-process cancel (session teardown) — no agent bubble and
             // no notification, because a cancel is not a failure. But the user
             // turn is sitting at `sending` and nothing else on the wrist will
@@ -1198,12 +1276,14 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
                     if let observation {
                         await ConversationStore.shared.terminalizeGatewayAttempt(observation)
                     }
+                    stream?.endRecovery()
                     endPersistenceWork()
                 }
             }
             return
 
         case .failure(let kind, let conversationID):
+            stream?.fail()
             surfaceTurnFailure(
                 message: failureMessage(
                     for: kind,
@@ -1212,7 +1292,7 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
                 conversationID: conversationID,
                 userMessageID: userMessageID,
                 classification: Self.failureClassification(for: kind),
-                attempt: observation
+                attempt: observation, stream: stream
             )
             return
 
@@ -1303,6 +1383,8 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
                     // wrist — no second banner is posted for a reply the user
                     // has already been shown.
                     WatchLog.note(.converse, "converse.bg.duplicateLanding")
+                    stream?.fail()
+                    stream?.endRecovery()
                     return
                 } catch {
                     // Append failed (e.g. the conversation was deleted on another
@@ -1316,14 +1398,19 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
                     // `succeeded`: the outcome describes the gateway hop, not
                     // what this device could do with the answer afterwards.
                     WatchLog.error(.converse, "converse.bg.appendFail")
+                    stream?.fail()
                     surfaceTurnFailure(
                         message: String(localized: "watch.error.invalidResponse", defaultValue: "Couldn't read the reply from your AI.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
                         conversationID: cid,
                         userMessageID: userMessageID,
-                        attempt: observation
+                        attempt: observation, stream: stream
                     )
                     return
                 }
+                stream?.endRecovery()
+                // If Stop raced the save, keep the already-committed
+                // answer silent. No sound, haptic or notification.
+                guard stream?.cancelled != true else { return }
 
                 // Reply-time pointer refresh — IMPLICIT turns only (the resolver's
                 // verdict rides the metadata). Old in-flight blobs decode nil →
@@ -1458,6 +1545,16 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
                 "code": classified.appError.errorCode,
                 "wire": classified.wireCode?.rawValue ?? "none"
             ])
+            if case .remoteAgentStreamInterrupted = classified.appError {
+                return String(localized: "watch.stream.interrupted",
+                              defaultValue: "The reply was interrupted. Only part of it may have played.",
+                              bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            }
+            if case .remoteAgentStreamingUnsupported = classified.appError {
+                return String(localized: "watch.stream.unsupported",
+                              defaultValue: "This AI needs complete replies. Turn off streaming for it on iPhone.",
+                              bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            }
             // Same rendering contract as the status arm below: let
             // `descriptionWithRecovery` append this code's OWN remedy and drop the
             // generic "Try again." — these classifications are terminal for the
@@ -1623,13 +1720,17 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
         conversationID: UUID?,
         userMessageID: UUID? = nil,
         classification: ConversationStore.TurnFailureClassification? = nil,
-        attempt: TerminalAttemptObservation? = nil
+        attempt: TerminalAttemptObservation? = nil,
+        stream: WatchReplyStream? = nil
     ) {
         // Counted as persistence work so a background wake's `.backgroundTask`
         // closure holds open until the failure lands in the live state machine.
         beginPersistenceWork()
         Task { @MainActor in
-            WatchRecordingService.shared.handleBackgroundFailure(message, conversationID: conversationID)
+            let live = WatchRecordingService.shared.liveReply
+            if stream?.cancelled != true, live == nil || live === stream {
+                WatchRecordingService.shared.handleBackgroundFailure(message, conversationID: conversationID)
+            }
             endPersistenceWork()
         }
         if let conversationID {
@@ -1653,6 +1754,7 @@ final class WatchAudioUploader: NSObject, URLSessionDataDelegate {
                         await ConversationStore.shared.terminalizeGatewayAttempt(attempt)
                     }
                 }
+                stream?.endRecovery()
                 endPersistenceWork()
             }
         } else if let attempt {

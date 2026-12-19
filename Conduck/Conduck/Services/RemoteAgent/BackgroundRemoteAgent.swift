@@ -130,7 +130,7 @@ import UIKit
 /// Keep an opted-in stream alive briefly when the user locks the screen
 /// or switches apps. The system decides how long, if at all, it can run.
 @MainActor
-private final class ReplyExecutionAllowance {
+final class ReplyExecutionAllowance {
     private var identifier: UIBackgroundTaskIdentifier = .invalid
 
     init() {
@@ -656,10 +656,10 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             .appendingPathComponent("conduck-converse-body-\(UUID().uuidString).json")
         try bodyData.write(to: bodyURL, options: [.atomic])
 
-        // The reply's `Message.id`, minted HERE and carried on BOTH metadata
+        // The reply's `Message.id`, shared with any live speaker and BOTH metadata
         // variants below. Reply-insertion idempotency has to hold when the
         // ledger is absent, so it can never be derived from the attempt id.
-        let agentMessageID = UUID()
+        let agentMessageID = turn?.replyMessageID ?? UUID()
         // The CANDIDATE attempt id. Minted before the insert because the task
         // metadata has to be encoded before it, and only ever used if the insert
         // actually opens a row.
@@ -1490,7 +1490,7 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
             }
 
             var terminal = self.inFlight.removeValue(forKey: id)
-            let closedAfterDone = terminal?.eventStream?.receivedDone == true
+            let closedAfterDone = terminal?.eventStream?.endedBeforeClose(error) == true
             let raw = self.responseBuffers.removeValue(forKey: id) ?? Data()
             // A clean network EOF is insufficient. Only a valid terminal
             // stream may enter the ordinary JSON decoder and reply writer.
@@ -1594,7 +1594,7 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
                     )
                 }
                 return
-            } else if closedAfterDone, (error as? URLError)?.code == .cancelled {
+            } else if closedAfterDone {
                 transportError = nil
             } else {
                 transportError = error

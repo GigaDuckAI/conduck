@@ -221,11 +221,17 @@ final class SpeechChunkQueue {
         case failed
     }
 
-    private let segments: [String]
+    private var segments: [String]
+    /// With a streaming policy the input stays open until the caller validates
+    /// the complete reply. Catching up with a slow gateway is a wait, never
+    /// success. Keep the final paid synthesis slot for whatever arrives last.
+    private let streamPolicy: SpeechSegmentationPolicy?
+    private var waitingForInput: Bool
     private let fetch: @MainActor (Int, String) async throws -> Data
     private let players: ChunkPlayerProviding
     private let onFirstAudio: @MainActor () -> Void
     private let onFinished: @MainActor () -> Void
+    private let onInterrupted: (@MainActor () -> Void)?
     private let onFallback: @MainActor (_ remainingText: String, _ firstAudioFired: Bool) -> Void
 
     /// OPTIONAL seam-stall grace (see file header). Nil (iOS/CarPlay via
@@ -265,8 +271,10 @@ final class SpeechChunkQueue {
     private var terminated = false
 
     /// - Parameters:
-    ///   - segments: the chunk texts (from `SpeechSegmenter`; count >= 2 —
-    ///     single-chunk turns use the surface's existing one-POST path).
+    ///   - segments: the chunk texts from `SpeechSegmenter`. An open stream
+    ///     can start with one sentence and add more during playback.
+    ///   - streamPolicy: sets the upper bound on synthesis requests for
+    ///     open input. Leave nil for an ordinary fixed-length reply.
     ///   - fetch: synthesize one chunk's audio. iOS/macOS wraps the
     ///     turn-start TTS snapshot + `TTSFetching`; the Watch wraps
     ///     `WatchTTSClient`. Runs on the main actor (the await hops
@@ -282,19 +290,24 @@ final class SpeechChunkQueue {
     ///     fired (don't re-emit `.startedPlaying` from the Apple leg).
     init(
         segments: [String],
+        streamPolicy: SpeechSegmentationPolicy? = nil,
         fetch: @escaping @MainActor (Int, String) async throws -> Data,
         players: ChunkPlayerProviding,
         seamStallTimeout: Duration? = nil,
         onFirstAudio: @escaping @MainActor () -> Void,
         onFinished: @escaping @MainActor () -> Void,
+        onInterrupted: (@MainActor () -> Void)? = nil,
         onFallback: @escaping @MainActor (_ remainingText: String, _ firstAudioFired: Bool) -> Void
     ) {
         self.segments = segments
+        self.streamPolicy = streamPolicy
+        self.waitingForInput = streamPolicy != nil
         self.fetch = fetch
         self.players = players
         self.seamStallTimeout = seamStallTimeout
         self.onFirstAudio = onFirstAudio
         self.onFinished = onFinished
+        self.onInterrupted = onInterrupted
         self.onFallback = onFallback
         self.states = Array(repeating: .unfetched, count: segments.count)
     }
@@ -306,6 +319,37 @@ final class SpeechChunkQueue {
     /// its synth runway — see file header).
     func start() {
         topUpFetches()
+    }
+
+    /// A sentence may arrive during playback, during a fetch, or after the
+    /// previous clip has drained. Only unscheduled chunks can grow. Packing
+    /// short sentences together behind the lookahead avoids paying per line
+    /// for a fast stream or a long list.
+    func append(_ text: String) {
+        guard !terminated, waitingForInput, let policy = streamPolicy else { return }
+        let last = segments.count - 1
+        if last >= 0, case .unfetched = states[last],
+           segments.count >= policy.maxChunks || segments[last].utf8.count < policy.tailTarget {
+            segments[last] += " " + text
+        } else {
+            segments.append(text)
+            states.append(.unfetched)
+        }
+        topUpFetches()
+        advanceIfPossible()
+    }
+
+    func finishInput() {
+        guard !terminated, waitingForInput else { return }
+        waitingForInput = false
+        topUpFetches()
+        advanceIfPossible()
+    }
+
+    /// A cloud failure or first-audio timeout switches the stream to Apple.
+    /// Complete-response chunks already carry their original whitespace.
+    var unplayedText: String {
+        segments[currentIndex...].joined(separator: streamPolicy == nil ? "" : " ")
     }
 
     /// Pause the turn in place. Mid-chunk: the player pauses (position kept).
@@ -326,6 +370,7 @@ final class SpeechChunkQueue {
     /// reconcile only flips UI state, then calls `resume()` on the engine.
     func resume() {
         isPaused = false
+        if streamPolicy != nil { topUpFetches() }
         if let player = playingPlayer {
             player.resume()
         } else {
@@ -369,7 +414,7 @@ final class SpeechChunkQueue {
         if isPaused { return .pausedResumable }
         if let player = playingPlayer {
             let status = player.status
-            if case .inactive = status, currentIndex < segments.count - 1 {
+            if case .inactive = status, waitingForInput || currentIndex < segments.count - 1 {
                 return .pausedResumable
             }
             return status
@@ -384,7 +429,11 @@ final class SpeechChunkQueue {
     /// (everything from there falls back to Apple anyway).
     private func topUpFetches() {
         guard !terminated else { return }
-        let windowEnd = min(currentIndex + Self.lookahead, segments.count - 1)
+        guard streamPolicy == nil || !isPaused else { return }
+        var windowEnd = min(currentIndex + Self.lookahead, segments.count - 1)
+        if waitingForInput, let policy = streamPolicy {
+            windowEnd = min(windowEnd, policy.maxChunks - 2)
+        }
         let bound = failedIndex ?? Int.max
         var index = currentIndex
         while fetchTasks.count < Self.lookahead, index <= windowEnd {
@@ -398,6 +447,7 @@ final class SpeechChunkQueue {
     private func launchFetch(_ index: Int) {
         states[index] = .fetching
         fetchTasks[index] = Task { @MainActor in
+            guard !Task.isCancelled, !terminated else { return }
             do {
                 let data = try await fetch(index, segments[index])
                 guard !Task.isCancelled, !terminated else { return }
@@ -449,11 +499,11 @@ final class SpeechChunkQueue {
     private func advanceIfPossible() {
         guard !terminated, playingPlayer == nil, !isPaused else { return }
         if let failed = failedIndex, currentIndex >= failed {
-            triggerFallback(from: currentIndex)
+            triggerFallback()
             return
         }
         guard currentIndex < segments.count else {
-            finish()
+            if !waitingForInput { finish() }
             return
         }
         if case .ready(let player) = states[currentIndex] {
@@ -477,7 +527,7 @@ final class SpeechChunkQueue {
             // Apple (mirrors the single-blob "play() == false" fallback).
             playingPlayer = nil
             states[index] = .failed
-            triggerFallback(from: index)
+            triggerFallback()
             return
         }
         states[index] = .consumed  // player owned by `playingPlayer` from here
@@ -492,6 +542,13 @@ final class SpeechChunkQueue {
         guard !terminated, index == currentIndex else { return }
         playingPlayer = nil
         guard success else {
+            // Live speech has no safe restart position inside a clip.
+            // End the turn incomplete, even if a later clip is ready.
+            if let onInterrupted {
+                cancel()
+                onInterrupted()
+                return
+            }
             // The chunk died mid-clip (`successfully: false` / decode error) —
             // a chunk FAILURE, not a completion. Apple speaks the remainder
             // FROM this chunk: it may repeat the part that already played
@@ -517,15 +574,14 @@ final class SpeechChunkQueue {
         onFinished()
     }
 
-    private func triggerFallback(from index: Int) {
+    private func triggerFallback() {
         guard !terminated else { return }
         terminated = true
         disarmSeamStall()
         for task in fetchTasks.values { task.cancel() }
         fetchTasks = [:]
         releaseReadyPlayers()
-        let remaining = segments[index...].joined()
-        onFallback(remaining, firstAudioFired)
+        onFallback(unplayedText, firstAudioFired)
     }
 
     // MARK: - Seam-stall grace
@@ -544,7 +600,8 @@ final class SpeechChunkQueue {
               seamStallTask == nil,
               firstAudioFired,
               !terminated, !isPaused,
-              currentIndex < segments.count else { return }
+              currentIndex < segments.count,
+              case .fetching = states[currentIndex] else { return }
         let index = currentIndex
         seamStallTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: timeout)

@@ -126,11 +126,22 @@ The official app is built from this same source, plus branding, signing, and the
 
 An unsigned simulator build can't save keys, so a gateway added there won't persist — see [QA mode](docs/qa/qa-mode.md) or [building for your own devices](CONTRIBUTING.md#building-from-source). If you redistribute a build, pick your own name and icons as [TRADEMARKS.md](TRADEMARKS.md) requires.
 
-### Reading replies in the 1.9 source build
+### Live replies in the 2.0 source build
 
-Under **Settings → Personal AI**, **Stream replies** sets the default for Chats and Work project conversations on this device. It starts on in the Mac main window and off on iPhone and iPad. Streaming lets you read as your AI answers. On mobile, switching apps or locking the screen can interrupt a live reply. The Mac menu bar, Apple Watch and CarPlay always wait for a complete answer.
+On compatible servers, you can start reading or listening while your AI is still answering.
 
-Open **By gateway** to change one connection. **Default** follows the switch above it. **Always stream** asks that gateway for live text. **Complete replies only** waits for the full answer. Changes apply to the next send on this device.
+| Where | How to turn it on | Default |
+|---|---|---|
+| Chats and Work on iPhone, iPad and Mac | **Settings → Personal AI → Stream replies** on each device | On in the Mac main window, off on iPhone and iPad |
+| Apple Watch text | On iPhone, **Settings → Apple Watch → Show text as it arrives** | Off |
+| Apple Watch voice questions | On iPhone, **Settings → Apple Watch**. Enable **Speak replies aloud**, then **Start speaking early**. | Off |
+| CarPlay voice questions | On iPhone, **Settings → Personal AI → CarPlay → Start speaking early** | Off |
+
+In Chats and Work, tap the speaker on a live reply to listen. Tap again to silence the voice or press **Stop** in the composer to end the request. Complex equations and code blocks get a short spoken cue. A cloud voice may need several synthesis requests. The Mac menu bar always waits for the full answer.
+
+Under **Personal AI → By gateway**, **Default** follows the device switch. **Always stream** requests live text for Chats and Work. Watch and CarPlay still use their own switches. Choosing **Complete replies only** on iPhone also disables live replies for that gateway on the paired Watch and in CarPlay. Changes apply to the next send.
+
+For reliable background delivery on mobile, choose complete replies. Switching apps or locking the screen can interrupt a live reply. Lowering your wrist or switching to Maps stops early speech. Conduck tries to save the answer silently while the system allows the request to run. Check the conversation if you heard only part of an answer.
 
 A server can answer a streaming request with a complete reply. If it explicitly refuses streaming, **Send without streaming** makes one new attempt with the original message and attachments. It leaves your preferences unchanged. Conduck never resends automatically. After an interruption, check whether your AI has already acted before you try again.
 

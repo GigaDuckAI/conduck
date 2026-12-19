@@ -5,7 +5,7 @@
 //
 // iOS-hosted Apple Watch settings (the Watch keeps NO settings UI of its own —
 // it's a thin headless surface, so everything it needs is configured from the
-// paired iPhone). Two things live here:
+// paired iPhone). This includes:
 //
 //   - Default gateway — a selector row → a chooser that PREPENDS a "Follow
 //     iPhone" option above the configured gateways. "Follow iPhone" (the
@@ -13,10 +13,9 @@
 //     picking a specific gateway pins the wrist to it regardless of the phone.
 //     Mirrors `PersonalAISettingsView`'s default-selector pattern, reusing
 //     `DefaultGatewaySelectorRow` + `DefaultGatewayPicker`.
-//   - Spoken Replies — a single "Speak replies aloud" toggle: whether replies to
-//     questions asked ON the wrist are spoken there. Moved here from the Voice
-//     screen (it's a wrist-only behavior); the value stays iCloud-synced (KVS) +
-//     WCSession-couriered by `setWatchReadRepliesAloud`.
+//   - Spoken Replies and Live replies — automatic speech for voice questions,
+//     plus independent options for live text and early speech. Only the
+//     read-aloud preference also travels through iCloud KVS.
 //   - Set up Apple Watch — opens the existing `WatchSetupGuideView` full-screen
 //     (install + Control Center / Action Button binding walkthrough).
 //
@@ -37,10 +36,9 @@ struct WatchSettingsView: View {
     /// Drives the existing Watch setup walkthrough (full-screen).
     @State private var showWatchSetupGuide = false
 
-    /// Mirror of the Watch read-replies-aloud preference, seeded from the
-    /// `SettingsManager` actor in `.task` (defaults OFF until the stored value
-    /// lands).
-    @State private var watchReadRepliesAloud = false
+    @State private var watchReadRepliesAloud = SettingsManager.shared.getWatchReadRepliesAloud()
+    @State private var liveText = SettingsManager.shared.watchStreamReplies
+    @State private var earlySpeech = SettingsManager.shared.watchStartSpeakingEarly
 
     /// True while a re-send is in flight — disables the button so a tap can't
     /// double-enqueue.
@@ -65,6 +63,7 @@ struct WatchSettingsView: View {
             defaultSelectorSection
             sessionPolicySection
             spokenRepliesSection
+            watchStreamingSection
             setupSection
             syncSection
         }
@@ -76,8 +75,10 @@ struct WatchSettingsView: View {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            watchReadRepliesAloud = await SettingsManager.shared.getWatchReadRepliesAloud()
             lastTransferStamp = readLastTransferStamp()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .settingsDidChangeRemotely)) { _ in
+            watchReadRepliesAloud = SettingsManager.shared.getWatchReadRepliesAloud()
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             lastTransferStamp = readLastTransferStamp()
@@ -232,8 +233,56 @@ struct WatchSettingsView: View {
         } footer: {
             Text(LocalizedStringResource(
                 "settings.watch.readAloud.footer",
-                defaultValue: "Replies to anything you ask on Apple Watch — using the Action Button, Control Center, or the Ask button — are spoken aloud on your wrist."
+                defaultValue: "Your watch reads replies aloud only when you ask by voice."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+        }
+    }
+
+    private var watchStreamingSection: some View {
+        Section {
+            Toggle(isOn: Binding(get: { liveText }, set: {
+                liveText = $0
+                SettingsManager.shared.watchStreamReplies = $0
+            })) {
+                Text(LocalizedStringResource(
+                    "settings.watch.streaming.text", defaultValue: "Show text as it arrives",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            }
+            .tint(AppColors.brandAmber)
+            .accessibilityIdentifier("settings.watch.streamReplies")
+            // Show the effective state. Disabling read-aloud doesn't erase
+            // the user's preference for when to start speaking.
+            Toggle(isOn: Binding(get: { watchReadRepliesAloud && earlySpeech }, set: {
+                earlySpeech = $0
+                SettingsManager.shared.watchStartSpeakingEarly = $0
+            })) {
+                Text(GatewayFieldTips.earlySpeech)
+            }
+            .disabled(!watchReadRepliesAloud)
+            .tint(AppColors.brandAmber)
+            .accessibilityIdentifier("settings.watch.earlySpeech")
+        } header: {
+            Text(LocalizedStringResource("settings.watch.streaming.header", defaultValue: "Live replies",
+                                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                if watchReadRepliesAloud {
+                    Text(LocalizedStringResource(
+                        "settings.watch.streaming.help",
+                        defaultValue: "Lowering your wrist can interrupt a live reply. Leave both options off for reliable background delivery.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                } else {
+                    Text(LocalizedStringResource(
+                        "settings.watch.streaming.requiresSpeech",
+                        defaultValue: "Turn on “Speak replies aloud” to hear replies early. Lowering your wrist can interrupt a live reply.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                }
+                if viewModel.configuredRemoteAgentRefSet.contains(where: {
+                    SettingsManager.shared.streamRepliesOverride(for: $0) == .alwaysComplete
+                }) {
+                    Text(GatewayFieldTips.completeRepliesOnly)
+                }
+            }
         }
     }
 

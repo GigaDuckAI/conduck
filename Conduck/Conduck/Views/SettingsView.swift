@@ -242,9 +242,15 @@ struct SettingsView: View {
         // prefers the side-by-side layout while it fits at its IDEAL width
         // (`.fixedSize` stops the truncating HStack from masquerading as a fit),
         // then falls through to a stacked layout that gives both room to wrap.
-        ViewThatFits(in: .horizontal) {
+        // The adaptive form label can collapse to just its icon in a
+        // value-based link, hiding the destination even when it fits.
+        let destination = HStack(spacing: 10) {
+            Image(systemName: systemImage).frame(width: 24).accessibilityHidden(true)
+            Text(title)
+        }
+        return ViewThatFits(in: .horizontal) {
             HStack {
-                Label(title, systemImage: systemImage)
+                destination
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -255,7 +261,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Label(title, systemImage: systemImage)
+                destination
                     .foregroundStyle(.primary)
                 status
                     .foregroundStyle(.secondary)

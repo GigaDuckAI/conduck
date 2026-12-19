@@ -484,6 +484,50 @@ actor SettingsManager {
         NotificationCenter.default.post(name: .streamRepliesDidChange, object: self)
     }
 
+    // A chat opt-in can never turn on a speaker. A gateway marked
+    // complete-only, however, must stay usable on the paired wrist and
+    // in the car even if their independent switches are enabled.
+    #if os(iOS)
+    private nonisolated static let carPlayEarlyKey = "carPlay.startSpeakingEarly"
+
+    @MainActor var carPlayStartSpeakingEarly: Bool {
+        get { defaults.bool(forKey: Self.carPlayEarlyKey) }
+        set {
+            defaults.set(newValue, forKey: Self.carPlayEarlyKey)
+            NotificationCenter.default.post(name: .streamRepliesDidChange, object: self)
+        }
+    }
+
+    @MainActor func carPlayStreamsSpeech(for ref: RemoteAgentRef) -> Bool {
+        carPlayStartSpeakingEarly && streamRepliesOverride(for: ref) != .alwaysComplete
+    }
+
+    @MainActor var watchStreamReplies: Bool {
+        get { defaults.bool(forKey: Constants.watchStreamRepliesKey) }
+        set {
+            defaults.set(newValue, forKey: Constants.watchStreamRepliesKey)
+            NotificationCenter.default.post(name: .streamRepliesDidChange, object: self)
+        }
+    }
+
+    @MainActor var watchStartSpeakingEarly: Bool {
+        get { defaults.bool(forKey: Constants.watchStartSpeakingEarlyKey) }
+        set {
+            defaults.set(newValue, forKey: Constants.watchStartSpeakingEarlyKey)
+            NotificationCenter.default.post(name: .streamRepliesDidChange, object: self)
+        }
+    }
+
+    @MainActor var watchCompleteReplyRefs: [String] {
+        defaults.dictionaryRepresentation().compactMap { key, value -> String? in
+            guard key.hasPrefix(Self.streamOverridePrefix),
+                  value as? String == StreamRepliesOverride.alwaysComplete.rawValue else { return nil }
+            let raw = String(key.dropFirst(Self.streamOverridePrefix.count))
+            return RemoteAgentRef(rawString: raw)?.rawString
+        }.sorted()
+    }
+    #endif
+
     // MARK: - Menu-bar input mode (macOS, device-local)
 
     /// macOS menu-bar popover input mode: `.voice` (default) auto-records on
@@ -5719,7 +5763,7 @@ actor SettingsManager {
     /// Default OFF when unset (`object(forKey:) as? Bool ?? false` — never the
     /// bare `bool(forKey:)`). App-Group-local read; hydrated by the setter's
     /// dual-write + the `handleICloudChange` KVS mirror.
-    func getWatchReadRepliesAloud() -> Bool {
+    nonisolated func getWatchReadRepliesAloud() -> Bool {
         (defaults.object(forKey: Constants.watchReadRepliesAloudKey) as? Bool) ?? false
     }
 

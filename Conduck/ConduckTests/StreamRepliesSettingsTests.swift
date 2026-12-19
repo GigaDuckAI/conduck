@@ -21,6 +21,33 @@ final class StreamRepliesSettingsTests: XCTestCase {
     }
 
     #if os(iOS)
+    func testChatOverridesCannotTurnOnAudioAndCompleteOnlyWinsEverywhere() {
+        let local = SettingsDependencies.inMemory()
+        let settings = SettingsManager(dependencies: local)
+        let ref = RemoteAgentRef.custom(UUID())
+        settings.setStreamReplies(true)
+        settings.setStreamRepliesOverride(.alwaysStream, for: ref)
+        XCTAssertFalse(settings.carPlayStreamsSpeech(for: ref))
+        XCTAssertFalse(settings.watchStartSpeakingEarly)
+        XCTAssertFalse(settings.watchStreamReplies)
+
+        settings.watchStreamReplies = true
+        settings.carPlayStartSpeakingEarly = true
+        XCTAssertTrue(settings.carPlayStreamsSpeech(for: ref))
+        XCTAssertFalse(settings.watchStartSpeakingEarly)
+        settings.setStreamRepliesOverride(.alwaysComplete, for: ref)
+        settings.watchStartSpeakingEarly = true
+        settings.setStreamReplies(false)
+        let restored = SettingsManager(dependencies: local)
+        XCTAssertFalse(restored.carPlayStreamsSpeech(for: ref))
+        XCTAssertTrue(restored.carPlayStreamsSpeech(for: .builtin(.hermes)))
+        XCTAssertEqual(restored.watchCompleteReplyRefs, [ref.rawString])
+        XCTAssertTrue(restored.watchStartSpeakingEarly)
+        XCTAssertTrue(restored.watchStreamReplies)
+        restored.setStreamRepliesOverride(.useDeviceDefault, for: ref)
+        XCTAssertTrue(restored.watchCompleteReplyRefs.isEmpty)
+    }
+
     func testOptedInSendsHaveSeparateStopAndSessionOwners() {
         let first = ConverseTurnHandle(userMessageID: UUID(), startedAt: .now)
         let other = ConverseTurnHandle(userMessageID: UUID(), startedAt: .now)

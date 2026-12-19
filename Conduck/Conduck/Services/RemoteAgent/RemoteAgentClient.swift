@@ -952,11 +952,7 @@ actor RemoteAgentClient {
         if let heuristic = Self.heuristicBodyError(status: status, body: body) {
             return ClassifiedRemoteAgentFailure(appError: heuristic, wireCode: nil)
         }
-        #if !os(watchOS)
         return StreamingRefusal.classify(status: status, body: body, streaming: streaming)
-        #else
-        return nil
-        #endif
     }
 
     private static func heuristicBodyError(status: Int, body: Data) -> AppError? {

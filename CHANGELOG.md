@@ -2,29 +2,38 @@
 
 Notable changes to the Conduck app for iPhone, iPad, Mac, Apple Watch and
 CarPlay. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
-Each section is named for one tagged App Store build — the marketing version
-and build number Apple shows — and matches `v<version>-<build>` in this
-repository. Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
+Released builds use the marketing version and build number Apple shows
+and match `v<version>-<build>` in this repository.
+Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
-## [1.9-23] — live replies in Chats and Work (unreleased)
+## [2.0-24] — live replies, richer formatting and more reliable photos (unreleased)
 
-### Added
+### Live replies
 
 - Read answers as they arrive from compatible servers in Chats and Work
-  project conversations. Choose **Settings → Personal AI → Stream replies**
-  separately on each device. Streaming is on by default in the Mac main window
-  and off on iPhone and iPad. Open **By gateway** to choose a different
-  setting for individual connections.
+  project conversations. **Settings → Personal AI → Stream replies** starts
+  on in the Mac main window and off on iPhone and iPad. The Mac menu bar
+  and unattended sends wait for the full answer.
+- Tap the speaker on a live reply in Chats or Work on iPhone, iPad and Mac.
+  Tap again to silence it or use Stop in the composer to end the request.
+- On iPhone, turn on early speech separately for CarPlay and Apple Watch.
+  Watch can also show live text without reading it aloud. All three options
+  start off.
+- Speech waits for natural breaks, skips link destinations and gives a
+  short cue for complex formulas and code blocks. A cloud voice can prepare
+  the next passage while the current one plays.
+- Leaving for Maps or lowering your wrist silences live speech. Conduck
+  keeps the original request running as long as the system permits.
+  Keep live replies off on those devices for background delivery.
+- Open **By gateway** to change one connection. **Complete replies only**
+  on iPhone also turns off live replies for that gateway on the paired
+  Watch and in the car.
 - If a server refuses streaming, **Send without streaming** lets you
-  resend that message once without changing your settings.
-- A help button explains why leaving the app can interrupt a live reply.
-  Complete replies remain available on the Mac menu bar, Apple Watch,
-  CarPlay and unattended sends.
+  resend that message once without changing your settings. Conduck never
+  resends an interrupted reply automatically.
 
-## [1.8-22] — easier reading and clearer photo uploads (unreleased)
-
-### Added
+### Reading and photos
 
 - AI replies on iPhone, iPad, Mac and Apple Watch display common LaTeX
   formulas inline and on separate lines. Existing replies use the same

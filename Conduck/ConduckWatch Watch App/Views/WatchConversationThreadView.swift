@@ -12,6 +12,7 @@
 // VM's `loadThread` returns an empty array rather than erroring, so
 // the view shows an empty thread instead of crashing.
 
+import AVFAudio
 import SwiftUI
 import UIKit
 import WatchKit
@@ -72,6 +73,10 @@ struct WatchConversationThreadView: View {
     /// per-message control (idle → loading → playing → paused, tap-to-pause /
     /// resume-from-position, supersede on a different reply).
     @State private var speaker = ThreadSpeaker(engine: WatchReplySpeaker())
+    @State private var streamOwner = UUID()
+    @State private var liveSpeechID: UUID?
+    @State private var displayedPreviewID: UUID?
+    @State private var movedWhileReading = false
 
     /// One-shot auto-speak requests (reply ARRIVAL while `.active`, armed by
     /// `WatchRecordingService.handleBackgroundReply`; NOTIFICATION-TAP open,
@@ -318,7 +323,22 @@ struct WatchConversationThreadView: View {
 
     /// In Always-On Display the composer slab is suppressed (battery + glanceable
     /// dim), so the bar only shows when near-bottom AND the wrist is raised.
-    private var composerShown: Bool { isComposerVisible && !isLuminanceReduced }
+    private var composerShown: Bool {
+        (isComposerVisible || liveReply != nil) && !isLuminanceReduced
+    }
+
+    private var liveReply: WatchReplyStream? {
+        guard let live = recordingService.liveReply, live.conversationID == conversationID else { return nil }
+        return live
+    }
+
+    /// The observable identity is stable across token arrivals. A speaking
+    /// turn can only be claimed once, with this exact reply's identity.
+    private var pendingSpeechID: UUID? {
+        guard hasLoaded, isBeingLookedAt, !isCapturingHere, let liveReply,
+              liveReply.speechReady, !liveReply.claimedSpeech else { return nil }
+        return liveReply.messageID
+    }
 
     /// Deterministic snap to the bottom anchor: an immediate one-render-pass-hop
     /// snap (so the just-inserted bubble / just-removed thinking row are laid
@@ -435,8 +455,24 @@ struct WatchConversationThreadView: View {
                     // below the user bubble, mirroring the iOS chat. Constant id
                     // so the row keeps identity as its label flips phase.
                     if let phase = inFlightPhase {
-                        thinkingRow(phase: phase, startedAt: inFlightStartedAt)
-                            .id(Self.thinkingAnchorID)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if isBeingLookedAt, let liveReply, !liveReply.preview.isEmpty {
+                                // Match the saved agent bubble's trailing
+                                // inset so its lines do not reflow at [DONE].
+                                HStack {
+                                    WatchReplyText(text: liveReply.preview).equatable()
+                                        .padding(8)
+                                        .background(bubbleBackground(isUser: false))
+                                    Spacer(minLength: 16)
+                                }
+                            }
+                            // The live status stays beside Stop, outside
+                            // the scrollable answer and always in reach.
+                            if liveReply == nil || !isBeingLookedAt {
+                                thinkingRow(phase: phase, startedAt: inFlightStartedAt)
+                            }
+                        }
+                        .id(Self.thinkingAnchorID)
                     }
 
                     // Bottom sentinel for at-bottom detection — always the last
@@ -473,11 +509,20 @@ struct WatchConversationThreadView: View {
             .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { _, newHeight in
                 liveContentHeight = newHeight
             }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting, displayedPreviewID != nil { movedWhileReading = true }
+            }
             .onChange(of: viewModel.threadMessages.count) { _, _ in
                 guard !viewModel.threadMessages.isEmpty else { return }
-                // A new send/reply must reveal the composer.
-                isComposerVisible = true
-                snapToBottom(proxy)
+                // Replacing a preview with its saved bubble is not a new
+                // arrival. Keep the line the wearer is reading in view.
+                if let displayedPreviewID, viewModel.threadMessages.last?.id == displayedPreviewID {
+                    if !movedWhileReading { proxy.scrollTo(displayedPreviewID, anchor: .top) }
+                    self.displayedPreviewID = nil
+                } else {
+                    isComposerVisible = true
+                    snapToBottom(proxy)
+                }
                 // Auto-speak hook 2 — a reply just appended while this thread
                 // is open (the ARRIVAL case: the service armed the request,
                 // `.conversationsDidChange` refreshed the messages).
@@ -493,6 +538,16 @@ struct WatchConversationThreadView: View {
                 guard new > old, !viewModel.threadMessages.isEmpty else { return }
                 isComposerVisible = true
                 snapToBottom(proxy)
+            }
+            .onChange(of: liveReply?.preview.isEmpty) { _, empty in
+                // Reveal the beginning once. Do not chase each new token
+                // off the bottom while the user is reading an earlier line.
+                if empty == false, let liveReply, liveReply.options.showText, isBeingLookedAt {
+                    displayedPreviewID = liveReply.messageID
+                    movedWhileReading = !isComposerVisible
+                    snapVerifyTask?.cancel()
+                    if isComposerVisible { proxy.scrollTo(Self.thinkingAnchorID, anchor: .top) }
+                }
             }
             .onChange(of: hasLoaded) { _, loaded in
                 if loaded, !viewModel.threadMessages.isEmpty {
@@ -664,6 +719,32 @@ struct WatchConversationThreadView: View {
             // ThreadSpeaker so TTS never fights the mic (guardrail 7).
             if capturing { speaker.stop() }
         }
+        .onChange(of: isBeingLookedAt, initial: true) { _, visible in
+            registerStreamVisibility(visible)
+        }
+        .onChange(of: conversationID) { _, _ in registerStreamVisibility(isBeingLookedAt) }
+        .onChange(of: speaker.speakingMessageID) { _, next in
+            if next != liveSpeechID { liveSpeechID = nil }
+        }
+        .onChange(of: pendingSpeechID, initial: true) { _, id in
+            guard let id, let conversationID, let liveReply, liveReply.messageID == id,
+                  WatchSettingsReader.shared.readRepliesAloud() else { return }
+            liveReply.claimSpeech(for: conversationID, active: isBeingLookedAt, using: speaker)
+            if liveReply.claimedSpeech { liveSpeechID = liveReply.messageID }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { info in
+            guard let raw = info.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  raw == AVAudioSession.InterruptionType.began.rawValue, let liveSpeechID,
+                  speaker.speakingMessageID == liveSpeechID else { return }
+            // Calls and Siri own the route until dismissed. Don't allow
+            // queued speech or an unfinished gateway turn to restart it.
+            // A wrist-down transition alone leaves delivery running.
+            if liveReply?.messageID == liveSpeechID && isBeingLookedAt {
+                recordingService.cancelRecording()
+            } else {
+                speaker.stop()
+            }
+        }
         .onChange(of: autoSpeakMailbox.pending) { _, _ in
             // Auto-speak hook 3 — the request was armed AFTER the load/refresh
             // hooks already ran (ordering race between the service's verdict
@@ -731,6 +812,7 @@ struct WatchConversationThreadView: View {
                 pauseForDimIfNeeded()
             } else {
                 resumeAfterDimIfNeeded()
+                attemptAutoSpeak()
                 // Read-state hook 4 — the un-dim edge, and it is NOT redundant
                 // with the scenePhase hook above. The ambient dim can leave
                 // `scenePhase == .active` and toggle luminance only, so on that
@@ -740,6 +822,7 @@ struct WatchConversationThreadView: View {
             }
         }
         .onDisappear {
+            registerStreamVisibility(false)
             speaker.stop()
             // A popped view must not keep a proxy-bound snap-verify task alive.
             snapVerifyTask?.cancel()
@@ -749,6 +832,11 @@ struct WatchConversationThreadView: View {
                 viewModel.selectedConversationID = nil
             }
         }
+    }
+
+    private func registerStreamVisibility(_ visible: Bool) {
+        recordingService.setThreadVisibility(owner: streamOwner, id: conversationID,
+                                             capture: captureRequestID, visible: visible)
     }
 
     /// The id the thread currently shows — published so `.task(id:)` re-runs the
@@ -822,6 +910,13 @@ struct WatchConversationThreadView: View {
     /// the audio daemon is distressed). Then route-gated: a Bluetooth route
     /// (AirPods) survives the dim and must keep playing.
     private func pauseForDimIfNeeded() {
+        // A provisional reply may later fail. Drop queued speech even if
+        // still activating, while letting the one request finish silently.
+        if let liveSpeechID, speaker.speakingMessageID == liveSpeechID,
+           liveReply != nil || speaker.state == .loading {
+            speaker.stop()
+            return
+        }
         // Mirrors `systemDimPause()`'s own guard, hoisted above the route IPC.
         guard speaker.speakingMessageID != nil, speaker.state == .playing else { return }
         guard !WatchReplySpeaker.outputRouteSurvivesDim else { return }
@@ -938,7 +1033,7 @@ struct WatchConversationThreadView: View {
         // burns the request; it survives (within the freshness window) until the
         // user looks. The notification-tap open is `.active` by construction, so
         // that path passes here too.
-        guard scenePhase == .active else { return }
+        guard isBeingLookedAt else { return }
         // PEEK (no burn) the staged request, then let the pure picker decide
         // the text: a reply-arrival request carries the EXACT reply, which wins
         // over `threadMessages` — on a follow-up the array still holds the PRIOR
@@ -962,8 +1057,7 @@ struct WatchConversationThreadView: View {
     /// Agent-side "thinking" row rendered as the last item of the message list,
     /// mirroring the iOS chat indicator: a left-aligned gray bubble (matching
     /// agent bubbles) with a mini amber spinner, a phase label
-    /// (`ThinkingIndicator.label` — "Transcribing…" → "{gateway} is
-    /// answering…"), and — only while `.answering` — an elapsed `m:ss` clock that
+    /// ("Transcribing…" or "Answering…"), and an elapsed clock that
     /// appears after 3s. Subdued in Always-On Display. Elapsed time recomputes
     /// from `startedAt` each tick, so a dropped wrist (where the timeline may not
     /// fire every second) catches up on the next update rather than drifting.
@@ -973,12 +1067,13 @@ struct WatchConversationThreadView: View {
             HStack(spacing: 6) {
                 ProgressView()
                     .controlSize(.mini)
+                    .frame(width: 14, height: 14)
                     .tint(AppColors.brandAmber)
-                Text(ThinkingIndicator.label(phase: phase, backendName: threadBackendName))
+                // The gateway is already named in the navigation title.
+                Text(ThinkingIndicator.label(phase: phase, backendName: ""))
                     .font(.caption2)
                     .foregroundStyle(AppColors.textSecondary)
-                    // In-place crossfade of "Transcribing…" → "{gateway} is
-                    // answering…" — the transaction comes from the LazyVStack's
+                    // In-place crossfade between phases — the transaction comes from the LazyVStack's
                     // `.animation(…, value: inFlightPhase)`; the row keeps its
                     // constant `thinkingAnchorID` identity (no churn).
                     .contentTransition(.opacity)
@@ -992,6 +1087,7 @@ struct WatchConversationThreadView: View {
                         // (not on isLuminanceReduced) keeps AOD swaps instant.
                         Text(ThinkingStage.clock(max(0, elapsed)))
                             .font(.caption2.monospacedDigit())
+                            .fixedSize()
                             .foregroundStyle(AppColors.textTertiary)
                             .contentTransition(.numericText())
                             .opacity(elapsed > 3 ? 1 : 0)

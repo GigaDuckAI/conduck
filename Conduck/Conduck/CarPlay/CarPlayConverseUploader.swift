@@ -19,14 +19,16 @@
 //     (single owner — the delegate), bump the active-conversation pointer
 //   - `defer`-remove the body temp file on EVERY path
 //
-// Why background (not foreground in a `beginBackgroundTask`): agent replies take
-// 30 s–several minutes on self-hosted hardware. A background session
-// survives app suspension and is NOT subject to the ~30 s `beginBackgroundTask`
-// budget — so a turn started in CarPlay always completes + persists + syncs even
-// when the driver navigates away to Maps mid-think. The reply is SPOKEN only
-// when CarPlay is foreground on the Conduck voice template with the matching
-// turn still active (Apple forbids unsolicited audio from a backgrounded app —
-// the unsolicited-audio guard); otherwise it is persisted + synced silently.
+// A complete reply uses the system's background transfer service. Live
+// speech needs an independent foreground session because that service can
+// buffer the entire response. Both use the same delegate, ledger and single
+// durable landing. Leaving for Maps cuts audio and leaves the original POST
+// running, never sends a replacement. For a live request iOS sets the limit
+// on background time. A process exit leaves only exact recovery IDs.
+//
+// Only a matching live voice session can receive provisional deltas. They
+// are never appended to the conversation. A complete answer is saved once
+// and heard only to the extent it wasn't already spoken.
 //
 // Privacy invariants (see docs/ai-context/spec.md): the bearer
 // token is NEVER logged; reply bodies / gateway URLs are never logged.
@@ -74,12 +76,25 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
     /// read of the identity check below.
     private weak var activeService: CarPlayRecordingService?
 
+    // Task numbers are session-local (often 1 for every live reply).
+    // Include the session identity in ALL registries, including trust.
+    private struct TaskKey: Hashable {
+        let session: ObjectIdentifier
+        let identifier: Int
+
+        init(_ session: URLSession, _ task: URLSessionTask) {
+            self.session = ObjectIdentifier(session)
+            identifier = task.taskIdentifier
+        }
+    }
+
     /// The conversation + turn token of the in-flight CarPlay turn whose reply
     /// this delegate should attempt to SPEAK (foreground + matching). A reply
     /// that does not match (stale turn, or the session moved on) is persisted
     /// + synced only. Set on `register`, compared on completion.
     private struct InFlightTurn {
-        let taskIdentifier: Int
+        let task: URLSessionTask
+        let lease: StreamLease?
         let conversationID: UUID
         /// Monotonic token minted by the recording service per turn — the
         /// stale-reply guard. A reply for an old `turnToken` never speaks even
@@ -87,11 +102,32 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
         let turnToken: UInt64
     }
 
+    /// Lives through the final store write, even if the driver leaves the
+    /// scene. System expiration ends just the execution allowance. No second
+    /// request is safe once the first might have reached a tool or model.
+    @MainActor
+    private final class StreamLease {
+        private let messageID: UUID
+        private let attemptID: UUID
+        private let allowance = ReplyExecutionAllowance()
+
+        init(messageID: UUID, attemptID: UUID) {
+            self.messageID = messageID
+            self.attemptID = attemptID
+            ForegroundReplyRecovery.shared.begin(messageID: messageID, deliveryAttemptID: attemptID)
+        }
+
+        func end() {
+            ForegroundReplyRecovery.shared.end(messageID: messageID, deliveryAttemptID: attemptID)
+            allowance.end()
+        }
+    }
+
     private let stateLock = NSLock()
-    private var inFlight: [Int: InFlightTurn] = [:]
+    private var inFlight: [TaskKey: InFlightTurn] = [:]
     /// Bounded by `Constants.maxBackgroundResponseBytes` — see `overCapTaskIDs`.
-    private var responseBuffers: [Int: Data] = [:]
-    private var bodyURLs: [Int: URL] = [:]
+    private var responseBuffers: [TaskKey: Data] = [:]
+    private var bodyURLs: [TaskKey: URL] = [:]
 
     /// The trust verdicts each in-flight task's server-trust challenge reached,
     /// stored WHOLE. A background session hands the completion callback nothing
@@ -105,13 +141,13 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
     /// label a refused certificate identically, or the same MITM reads as
     /// "untrusted certificate" in the app and "tap to retry" in the car. Guarded
     /// by `stateLock` like every other registry here.
-    private var trustSignalsByTaskID: [Int: RemoteAgentTrustEvaluator.AttemptTrustSignals] = [:]
+    private var trustSignalsByTaskID: [TaskKey: RemoteAgentTrustEvaluator.AttemptTrustSignals] = [:]
 
     /// Task identifiers whose response body exceeded
     /// `Constants.maxBackgroundResponseBytes` and were cancelled for it. Needed
     /// for the same reason as `trustSignalsByTaskID`: a bare `task.cancel()` is
     /// indistinguishable from the driver pressing End.
-    private var overCapTaskIDs = Set<Int>()
+    private var overCapTaskIDs = Set<TaskKey>()
 
     /// Turn tokens whose dispatch has been CANCELLED — the pending-dispatch
     /// cancel claim. `cancel(turnToken:)` marks a token here unconditionally,
@@ -172,6 +208,11 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
     private var drainWaiters: [() -> Void] = []
     private var didFinishBackgroundEvents = false
     private var pendingPersistenceCount = 0
+    // Delegate-queue confined, including the incremental parser. No lock is
+    // held across parsing an arbitrary amount of incoming data.
+    private var eventStreams: [TaskKey: ConverseEventStream] = [:]
+    private var speechBytes: [TaskKey: Int] = [:]
+    private var leasesAwaitingSave: [StreamLease] = []
 
     private let queue = DispatchQueue(label: Constants.identityNamespace + ".carplay.converse.bg")
 
@@ -189,8 +230,41 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
         return URLSession(configuration: config, delegate: self, delegateQueue: opQueue)
     }()
 
-    private override init() {
+    // A new connection pool per stream prevents cross-gateway trust reuse.
+    // The delegate queues all target the same serial dispatch queue.
+    @MainActor private func liveSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        config.urlCredentialStorage = nil
+        config.httpCookieStorage = nil
+        config.timeoutIntervalForRequest = Constants.remoteAgentConverseRequestTimeout
+        config.timeoutIntervalForResource = Constants.remoteAgentConverseResourceTimeout
+        #if CONDUCK_TESTING
+        if let testProtocol { config.protocolClasses = [testProtocol] }
+        #endif
+        let callbacks = OperationQueue()
+        callbacks.maxConcurrentOperationCount = 1
+        callbacks.underlyingQueue = queue
+        return URLSession(configuration: config, delegate: self, delegateQueue: callbacks)
+    }
+
+    private override init() { super.init() }
+
+    #if CONDUCK_TESTING
+    private var testStore: ConversationStore?
+    private var testProtocol: URLProtocol.Type?
+    init(store: ConversationStore, protocolClass: URLProtocol.Type) {
+        testStore = store
+        testProtocol = protocolClass
         super.init()
+    }
+    #endif
+
+    private var store: ConversationStore {
+        #if CONDUCK_TESTING
+        if let testStore { return testStore }
+        #endif
+        return .shared
     }
 
     // MARK: - SwiftUI backgroundTask entry
@@ -241,7 +315,15 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
     /// resumes early once — a one-shot regression to pre-await behavior, never
     /// a hang; the persistence counter still gates in-flight writes.
     private func resumeDrainWaitersIfReady() {
-        guard didFinishBackgroundEvents, pendingPersistenceCount == 0, !drainWaiters.isEmpty else { return }
+        guard pendingPersistenceCount == 0 else { return }
+        if !leasesAwaitingSave.isEmpty {
+            let leases = leasesAwaitingSave
+            leasesAwaitingSave.removeAll()
+            Task { @MainActor in
+                for lease in leases { lease.end() }
+            }
+        }
+        guard didFinishBackgroundEvents, !drainWaiters.isEmpty else { return }
         didFinishBackgroundEvents = false
         let waiters = drainWaiters
         drainWaiters = []
@@ -268,7 +350,7 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
     /// source, which is correct for a surface whose delegate does not observe
     /// upload progress and whose turns the driver cannot stop.
     func liveConversationIDs() async -> [UUID: Bool] {
-        let tasks = await session.allTasks
+        let tasks = await session.allTasks + liveStreamTasks()
         var live: [UUID: Bool] = [:]
         for task in tasks {
             guard let id = task.taskDescription
@@ -293,7 +375,7 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
     /// and `URLSession` registries do not, so this may drive a display and must
     /// never drive a write.
     func liveAttemptIDs() async -> Set<UUID> {
-        let tasks = await session.allTasks
+        let tasks = await session.allTasks + liveStreamTasks()
         var live: Set<UUID> = []
         for task in tasks {
             guard let attemptID = task.taskDescription
@@ -302,6 +384,12 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
             live.insert(attemptID)
         }
         return live
+    }
+
+    private func liveStreamTasks() -> [URLSessionTask] {
+        stateLock.withLock {
+            inFlight.values.compactMap { $0.lease == nil ? nil : $0.task }
+        }
     }
 
     // MARK: - Active service registration (main-actor only)
@@ -368,6 +456,9 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
         // the conversation-wide flip aliases a concurrent in-app sibling turn.
         // Optional + defaulted → source-compatible; nil falls back wide.
         userMessageID: UUID? = nil,
+        // Non-nil when the driver enabled early speech for this gateway.
+        // Never start a foreground request without an exact recovery marker.
+        streamAttemptID: UUID? = nil,
         // Stable one-way identity of THIS turn's exact READY file lane,
         // captured by the caller. Non-nil is the precondition for the per-turn
         // outbox-location line and rides recovery metadata so a later capable
@@ -391,7 +482,9 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
         request.timeoutInterval = Constants.remoteAgentConverseRequestTimeout
         // `.bearer` sets the header; `.none` (keyless) omits it.
         authScheme.apply(to: &request, token: token)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let streaming = streamAttemptID != nil && userMessageID != nil
+        request.setValue(streaming ? "text/event-stream, application/json" : "application/json",
+                         forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         // `model` is threaded for customs (built-ins pass nil → the `"model"`
@@ -408,8 +501,9 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
                 outboxKey: outboxKey,
                 surface: .spoken
             ),
-            stream: false,
-            model: model
+            stream: streaming,
+            model: model,
+            gateway: ref
         )
         let bodyData = try JSONEncoder().encode(body)
 
@@ -464,7 +558,7 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
         // stored, and the turn dispatches anyway carrying the id-less variant.
         var opened: GatewayAttemptContext?
         if let userMessageID, attemptMetadata != nil {
-            opened = await ConversationStore.shared.beginGatewayAttempt(
+            opened = await self.store.beginGatewayAttempt(
                 draft: GatewayAttemptDraft(
                     attemptID: attemptID,
                     conversationID: conversationID,
@@ -491,20 +585,27 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
             )
         }
 
-        // Recheck the cancel claim — the ONE thing allowed between the insert
-        // and `task.resume()`, and the reason the insert is safe to await. The
-        // driver's End can have landed while the store was working, or even
-        // before this function was entered (the token is minted several awaits
-        // upstream), and either way no task may now be created.
-        let cancelledBeforeDispatch = consumeDispatchCancelMark(turnToken: turnToken)
-        if cancelledBeforeDispatch {
+        // Select the variant matching what was actually stored. The final
+        // fallback stamps an id whose row does not exist, which the landing
+        // treats as the measurement no-op it is.
+        guard let metadataString = (opened != nil ? attemptMetadata : nil)
+            ?? plainMetadata ?? attemptMetadata else {
+            try? FileManager.default.removeItem(at: bodyURL)
+            throw AppError.remoteAgentInvalidResponse
+        }
+
+        guard await resumeUnlessCancelled(
+            request: request, metadata: metadataString, bodyURL: bodyURL,
+            conversationID: conversationID, turnToken: turnToken,
+            userMessageID: userMessageID, streamAttemptID: streamAttemptID
+        ) else {
             try? FileManager.default.removeItem(at: bodyURL)
             // Terminalize what was inserted rather than leaving it open: this
             // device KNOWS the turn was cancelled, which is exactly the case
             // where a stored terminal beats a derived one. No task will ever
             // report this attempt, so nothing else would close it.
             if opened != nil {
-                await ConversationStore.shared.terminalizeGatewayAttempt(
+                await self.store.terminalizeGatewayAttempt(
                     TerminalAttemptObservation(
                         attemptID: attemptID,
                         completedAt: Date(),
@@ -517,39 +618,39 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
             // what puts the Retry chip in the iPhone thread. NO failure
             // notification — the driver did this on purpose.
             if let userMessageID {
-                await ConversationStore.shared.markPendingUserTurn(messageID: userMessageID, to: "failed")
+                await self.store.markPendingUserTurn(messageID: userMessageID, to: "failed")
             }
             throw CancellationError()
         }
+    }
 
-        // Select the variant matching what was actually stored. The final
-        // fallback stamps an id whose row does not exist, which the landing
-        // treats as the measurement no-op it is.
-        guard let metadataString = (opened != nil ? attemptMetadata : nil)
-            ?? plainMetadata ?? attemptMetadata else {
-            try? FileManager.default.removeItem(at: bodyURL)
-            throw AppError.remoteAgentInvalidResponse
+    /// The driver ends the session on the main actor. Check, register and
+    /// resume in the same actor turn so End cannot miss the short interval
+    /// between the last check and the task becoming cancellable.
+    @MainActor
+    private func resumeUnlessCancelled(
+        request: URLRequest, metadata: String, bodyURL: URL, conversationID: UUID,
+        turnToken: UInt64, userMessageID: UUID?, streamAttemptID: UUID?
+    ) -> Bool {
+        let cancelledBeforeDispatch = consumeDispatchCancelMark(turnToken: turnToken)
+        if cancelledBeforeDispatch { return false }
+        let lease: StreamLease?
+        if let userMessageID, let streamAttemptID {
+            lease = StreamLease(messageID: userMessageID, attemptID: streamAttemptID)
+        } else {
+            lease = nil
         }
-
-        let task = session.uploadTask(with: request, fromFile: bodyURL)
-        task.taskDescription = metadataString
-
-        let entry = InFlightTurn(
-            taskIdentifier: task.taskIdentifier,
-            conversationID: conversationID,
-            turnToken: turnToken
-        )
-        stateLock.lock()
-        inFlight[task.taskIdentifier] = entry
-        responseBuffers[task.taskIdentifier] = Data()
-        bodyURLs[task.taskIdentifier] = bodyURL
-        stateLock.unlock()
-
+        let transport = lease == nil ? session : liveSession()
+        let task = transport.uploadTask(with: request, fromFile: bodyURL)
+        task.taskDescription = metadata
+        let id = TaskKey(transport, task)
+        let entry = InFlightTurn(task: task, lease: lease, conversationID: conversationID, turnToken: turnToken)
+        stateLock.withLock {
+            inFlight[id] = entry
+            bodyURLs[id] = bodyURL
+        }
         task.resume()
-
-        #if DEBUG
-        print("[CarPlay] Background converse upload started (task \(task.taskIdentifier))")
-        #endif
+        return true
     }
 
     // MARK: - Cancellation
@@ -697,8 +798,8 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
     /// delegate sees `.cancelled` and drops the turn (no agent append, no TTS).
     /// Used by the recording service's End/Cancel terminal paths.
     ///
-    /// MARKS THE TOKEN UNCONDITIONALLY, before looking for a task. A turn that
-    /// has not reached `task.resume()` yet — still assembling, or awaiting the
+    /// Even a silent handoff marks a turn that has not reached
+    /// `task.resume()` yet — still assembling, or awaiting the
     /// ledger insert — has no task to cancel, and returning early there let the
     /// dispatch go out after the driver had already ended the session. The mark
     /// is what `uploadConverse` rechecks; a turn that did dispatch has its mark
@@ -708,23 +809,24 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
     /// is bounded by `cancelClaimCeiling`, which drops the oldest ORPHANED
     /// claims: a token still registered in `outstandingDispatchTokens` is not a
     /// candidate, so no live claim is evicted however long the drive runs.
-    func cancel(turnToken: UInt64) {
+    @MainActor
+    func cancel(turnToken: UInt64, keepDispatched: Bool = false) {
         stateLock.lock()
+        let task = inFlight.values.first { $0.turnToken == turnToken }?.task
+        // Maps must silence playback but leave an already dispatched POST
+        // alone. A request still in preflight has not been sent and must
+        // never start in the background after the driver left the scene.
+        if keepDispatched, task != nil {
+            stateLock.unlock()
+            return
+        }
         Self.markCancelClaim(
             in: &pendingDispatchCancels,
             turnToken: turnToken,
             outstanding: outstandingDispatchTokens
         )
-        let identifiers = inFlight.values
-            .filter { $0.turnToken == turnToken }
-            .map(\.taskIdentifier)
         stateLock.unlock()
-        guard !identifiers.isEmpty else { return }
-        session.getAllTasks { tasks in
-            for task in tasks where identifiers.contains(task.taskIdentifier) {
-                task.cancel()
-            }
-        }
+        task?.cancel()
     }
 }
 
@@ -732,7 +834,7 @@ nonisolated final class CarPlayConverseUploader: NSObject, @unchecked Sendable {
 
 extension CarPlayConverseUploader: URLSessionDataDelegate {
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let id = dataTask.taskIdentifier
+        let id = TaskKey(session, dataTask)
         stateLock.lock()
         // BOUNDED accumulate (mirrors `BackgroundRemoteAgent`): the body is
         // gateway-controlled and was appended with no ceiling, so a fabricated
@@ -741,6 +843,30 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
         // `didCompleteWithError` can tell it from the driver pressing End.
         if overCapTaskIDs.contains(id) {
             stateLock.unlock()
+            return
+        }
+        if let entry = inFlight[id], entry.lease != nil, let response = dataTask.response,
+           ConverseEventStream.accepts(response) {
+            let stopped = pendingDispatchCancels.contains(entry.turnToken)
+            stateLock.unlock()
+            guard !stopped, eventStreams[id]?.receivedDone != true else { return }
+            do {
+                if let delta = try eventStreams[id, default: ConverseEventStream()].append(data) {
+                    // Cap main-queue work even on hostile one-character events.
+                    // Never skip a chunk and send its successors as a prefix.
+                    speechBytes[id, default: 0] += delta.utf8.count
+                    if speechBytes[id, default: 0] <= ReplySpeechSegmenter.earlyLimit {
+                        forward(delta, turnToken: entry.turnToken)
+                    }
+                }
+                // Do not wait for EOF on a keep-alive connection. The
+                // completion callback still owns validation and the save.
+                if eventStreams[id]?.receivedDone == true { dataTask.cancel() }
+            } catch {
+                stateLock.withLock { _ = overCapTaskIDs.insert(id) }
+                eventStreams.removeValue(forKey: id)
+                dataTask.cancel()
+            }
             return
         }
         let buffered = responseBuffers[id]?.count ?? 0
@@ -755,6 +881,31 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
         // value out and back would make accumulation quadratic.
         responseBuffers[id, default: Data()].append(data)
         stateLock.unlock()
+    }
+
+    /// FIFO delivery. Independent tasks may reorder split words. The
+    /// recording service also rejects late deltas after the final save.
+    private func forward(_ delta: String, turnToken: UInt64) {
+        DispatchQueue.main.async {
+            self.activeService?.handleReplyDelta(delta, turnToken: turnToken)
+        }
+    }
+
+    /// Foreground streams can veto redirects. Never forward a request to
+    /// another origin. Background transfers still rely on task-level trust.
+    nonisolated func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        Task { @MainActor in
+            guard let source = response.url, let target = request.url,
+                  RemoteAgentTrustEvaluator.sameOrigin(source, target),
+                  EndpointURLPolicy.isAdmissible(target) else {
+                completionHandler(nil)
+                return
+            }
+            completionHandler(request)
+        }
     }
 
     /// TASK-level server-trust challenge handler — per-ref pinning for the
@@ -779,7 +930,7 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
             return
         }
         let evaluator = RemoteAgentTrustEvaluator(pinnedFingerprintHex: pin)
-        let taskID = task.taskIdentifier
+        let taskID = TaskKey(session, task)
         evaluator.urlSession(session, didReceive: challenge) { disposition, credential in
             // Record the evaluator's OWN verdicts rather than inferring from the
             // disposition: a cancel here means "this device does not trust the
@@ -865,7 +1016,7 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
         // elapsed time the ledger records measures the gateway hop and not the
         // landing work behind it.
         let completedAt = Date()
-        let id = task.taskIdentifier
+        let id = TaskKey(session, task)
 
         // Recover the metadata envelope (body path + conversationID + backend)
         // from `taskDescription` — survives a cross-launch process recycle.
@@ -885,12 +1036,18 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
             // `cancel`: a mark placed on a LIVE task is consumed by nothing else
             // (only a pre-dispatch recheck consumes one), and this is the point
             // where that task is provably finished with.
-            if let turnToken = inFlight.removeValue(forKey: id)?.turnToken {
+            let finished = inFlight.removeValue(forKey: id)
+            if let turnToken = finished?.turnToken {
                 pendingDispatchCancels.remove(turnToken)
             }
             trustSignalsByTaskID.removeValue(forKey: id)
             overCapTaskIDs.remove(id)
             stateLock.unlock()
+            if let lease = finished?.lease {
+                session.finishTasksAndInvalidate()
+                leasesAwaitingSave.append(lease)
+                resumeDrainWaitersIfReady()
+            }
             if let bodyURL {
                 try? FileManager.default.removeItem(at: bodyURL)
             }
@@ -901,7 +1058,8 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
 
         stateLock.lock()
         let entry = inFlight[id]
-        let buffered = responseBuffers[id] ?? Data()
+        let rawBody = responseBuffers[id] ?? Data()
+        let stopRequested = entry.map { pendingDispatchCancels.contains($0.turnToken) } ?? false
         // Read (the `defer` above clears) every per-task delegate note. Each
         // records a reason THIS delegate cancelled the task, and all surface as
         // `.cancelled`, so they must be consulted before the End-vs-failure
@@ -910,6 +1068,33 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
         let trustSignals = trustSignalsByTaskID[id] ?? .empty
         let responseOverCap = overCapTaskIDs.contains(id)
         stateLock.unlock()
+
+        // A protocol close is local, not the driver's End. The parser
+        // validates [DONE] before its body may enter the single JSON landing.
+        // On interruption the provisional prefix never becomes a message.
+        let streaming = entry?.lease != nil
+        var error = error
+        var streamError: AppError?
+        let buffered: Data
+        speechBytes.removeValue(forKey: id)
+        if var events = eventStreams.removeValue(forKey: id) {
+            if !stopRequested, events.endedBeforeClose(error) {
+                error = nil
+            }
+            if events.interrupted(by: error) { streamError = .remoteAgentStreamInterrupted }
+            do {
+                buffered = try events.finish()
+            } catch let reason as AppError {
+                buffered = Data()
+                if streamError == nil { streamError = reason }
+            } catch {
+                buffered = Data()
+                streamError = .remoteAgentInvalidResponse
+            }
+        } else {
+            buffered = rawBody
+        }
+        if streaming, stopRequested { error = URLError(.cancelled) }
 
         // Resolve the status-map carrier backend from the stamped ref string. A
         // built-in ref maps to itself; a custom ref (or garbage) uses `.openclaw`
@@ -964,18 +1149,13 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
             )
         }
 
+        if responseOverCap && !stopRequested {
+            routeError(.remoteAgentInvalidResponse, conversationID: conversationID, userMessageID: userMessageID, turnToken: turnToken,
+                       attemptID: attemptID, completedAt: completedAt, reportedMetadata: reportedMetadata)
+            return
+        }
         // --- Transport error path ---
         if let error {
-            // OUR over-cap cancel — a body past
-            // `Constants.maxBackgroundResponseBytes`, i.e. a peer fabricating a
-            // response. Routed as an ordinary invalid-response failure (spoken by
-            // `handleBackgroundError` when the scene is live, durable `failed`
-            // turn with a Retry chip either way) rather than aborting silently.
-            if error is URLError, responseOverCap {
-                routeError(.remoteAgentInvalidResponse, conversationID: conversationID, userMessageID: userMessageID, turnToken: turnToken,
-                           attemptID: attemptID, completedAt: completedAt, reportedMetadata: reportedMetadata)
-                return
-            }
             // A certificate verdict — OUR refusal (an untrusted chain or a
             // pinned-key mismatch, carried by the per-task notes) or the SYSTEM
             // naming the certificate on an unpinned lane. Both classes stay APART
@@ -993,7 +1173,8 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                            attemptID: attemptID, completedAt: completedAt, reportedMetadata: reportedMetadata)
                 return
             }
-            if let urlError = error as? URLError, urlError.code == .cancelled {
+            if let urlError = error as? URLError, urlError.code == .cancelled,
+               !streaming || stopRequested {
                 // What the LEDGER records for this cancellation — one rule, read
                 // once, so the two Message-UX arms below cannot drift apart on
                 // it. The live registry entry is this process's user-cancel
@@ -1025,12 +1206,12 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                         let attempt = observation(cancelOutcome)
                         beginPersistenceWork()
                         Task {
-                            await ConversationStore.shared.terminalizeGatewayAttempt(attempt)
+                            await self.store.terminalizeGatewayAttempt(attempt)
                             if let cid = conversationID {
                                 if let mid = userMessageID {
-                                    await ConversationStore.shared.markPendingUserTurn(messageID: mid, to: "failed")
+                                    await self.store.markPendingUserTurn(messageID: mid, to: "failed")
                                 } else {
-                                    await ConversationStore.shared.markPendingUserTurns(conversationID: cid, to: "failed")
+                                    await self.store.markPendingUserTurns(conversationID: cid, to: "failed")
                                 }
                                 await Self.postFailureNotification(conversationID: cid, error: nil)
                             }
@@ -1055,12 +1236,12 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                     let attempt = observation(cancelOutcome)
                     beginPersistenceWork()
                     Task {
-                        await ConversationStore.shared.terminalizeGatewayAttempt(attempt)
+                        await self.store.terminalizeGatewayAttempt(attempt)
                         if let cid = conversationID {
                             if let mid = userMessageID {
-                                await ConversationStore.shared.markPendingUserTurn(messageID: mid, to: "failed")
+                                await self.store.markPendingUserTurn(messageID: mid, to: "failed")
                             } else {
-                                await ConversationStore.shared.markPendingUserTurns(conversationID: cid, to: "failed")
+                                await self.store.markPendingUserTurns(conversationID: cid, to: "failed")
                             }
                         }
                         self.endPersistenceWork()
@@ -1068,9 +1249,6 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                 }
                 return
             }
-            #if DEBUG
-            print("[CarPlay] Converse upload failed: \(error.localizedDescription)")
-            #endif
             // Same transport taxonomy as the other three lanes. A blanket
             // `.remoteAgentUnreachable` here erased the distinction the taxonomy
             // exists for: a refused connection or a dead hostname never opened a
@@ -1078,8 +1256,21 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
             // neither is "your gateway answered badly", which is what 19's copy
             // invites the driver to go investigate. The certificate and cancel
             // arms above already returned, so this only ever sees what they left.
-            let transportError = (error as? URLError).map(BackgroundRemoteAgent.mapURLError) ?? .remoteAgentUnreachable
+            // A peer can reset an open stream with a bare cancellation.
+            // No local Stop means this is an interruption, never a silent End.
+            let transportError: AppError
+            if case .remoteAgentStreamInterrupted? = streamError {
+                transportError = .remoteAgentStreamInterrupted
+            } else {
+                transportError = (error as? URLError).map(BackgroundRemoteAgent.mapURLError) ?? .remoteAgentUnreachable
+            }
             routeError(transportError, conversationID: conversationID, userMessageID: userMessageID, turnToken: turnToken,
+                       attemptID: attemptID, completedAt: completedAt, reportedMetadata: reportedMetadata)
+            return
+        }
+
+        if let streamError {
+            routeError(streamError, conversationID: conversationID, userMessageID: userMessageID, turnToken: turnToken,
                        attemptID: attemptID, completedAt: completedAt, reportedMetadata: reportedMetadata)
             return
         }
@@ -1096,7 +1287,7 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
         // degraded to a generic 400): a structured adapter wire code or a
         // body-named 400/404/413 classifies exactly; the status map never sees
         // the body.
-        if let classified = RemoteAgentClient.classifyBodyError(status: http.statusCode, body: buffered) {
+        if let classified = RemoteAgentClient.classifyBodyError(status: http.statusCode, body: buffered, streaming: streaming) {
             #if DEBUG
             print("[CarPlay] Converse body-classified: HTTP \(http.statusCode)")
             #endif
@@ -1170,7 +1361,7 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                     // reply it would have written and returns it instead of
                     // inserting a second one. A landing whose metadata predates
                     // that field mints a fresh id and keeps the older behaviour.
-                    let landed = try await ConversationStore.shared.completeAgentTurn(
+                    let landed = try await self.store.completeAgentTurn(
                         userMessageID: userMessageID,
                         userStatus: "sent",
                         agentText: reply,
@@ -1189,18 +1380,18 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                     // Such a task carries no attempt id either, so the
                     // terminalization below is a no-op — it stays for the
                     // pathological blob that somehow carries one.
-                    let landed = try await ConversationStore.shared.appendMessage(
+                    let landed = try await self.store.appendMessage(
                         role: "agent",
                         text: reply,
                         conversationID: cid,
                         sourceDevice: "carplay"
                     )
                     replyStamp = landed.createdAt
-                    await ConversationStore.shared.markPendingUserTurns(
+                    await self.store.markPendingUserTurns(
                         conversationID: cid,
                         to: "sent"
                     )
-                    await ConversationStore.shared.terminalizeGatewayAttempt(attempt)
+                    await self.store.terminalizeGatewayAttempt(attempt)
                 }
             } catch {
                 // The store declined to land this reply. Three shapes, one
@@ -1223,13 +1414,10 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                 // stays in Thinking with its audio route held indefinitely.
                 replyStamp = nil
             }
-            // Only a saved reply can be spoken. The recording service checks
-            // the turn token before acting on either outcome.
+            // Only a saved reply may finish playback and mark the turn
+            // heard. Failure also terminates any speech already in progress.
             await MainActor.run {
-                self.stateLock.lock()
-                let service = self.activeService
-                self.stateLock.unlock()
-                service?.handleBackgroundReply(
+                self.activeService?.handleBackgroundReply(
                     reply,
                     conversationID: cid,
                     turnToken: turnToken,
@@ -1297,7 +1485,7 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
         // two other shapes — a wide fallback flip, or no conversation at all —
         // have no such save to join, so measurement is written on its own rather
         // than left open for a turn this delegate just concluded.
-        if let cid = conversationID, let mid = userMessageID {
+        if conversationID != nil, let mid = userMessageID {
             beginPersistenceWork()
             Task {
                 // The classification rides the same guarded flip, so a gateway
@@ -1308,7 +1496,7 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                     wireCode: wireCode?.rawValue,
                     hadHistoryImages: hadHistoryImages
                 )
-                await ConversationStore.shared.failTurn(
+                await self.store.failTurn(
                     messageID: mid, classification: classification, attempt: attempt
                 )
                 self.endPersistenceWork()
@@ -1330,8 +1518,8 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
                     wireCode: wireCode?.rawValue,
                     hadHistoryImages: hadHistoryImages
                 )
-                await ConversationStore.shared.failPendingUserTurns(conversationID: cid, classification: classification)
-                await ConversationStore.shared.terminalizeGatewayAttempt(attempt)
+                await self.store.failPendingUserTurns(conversationID: cid, classification: classification)
+                await self.store.terminalizeGatewayAttempt(attempt)
                 self.endPersistenceWork()
             }
         } else if attemptID != nil {
@@ -1339,17 +1527,14 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
             // only owner, and nothing else will ever report it.
             beginPersistenceWork()
             Task {
-                await ConversationStore.shared.terminalizeGatewayAttempt(attempt)
+                await self.store.terminalizeGatewayAttempt(attempt)
                 self.endPersistenceWork()
             }
         }
 
         guard hasLiveService else { return }
         Task { @MainActor in
-            self.stateLock.lock()
-            let service = self.activeService
-            self.stateLock.unlock()
-            service?.handleBackgroundError(error, turnToken: turnToken)
+            self.activeService?.handleBackgroundError(error, turnToken: turnToken)
         }
     }
 

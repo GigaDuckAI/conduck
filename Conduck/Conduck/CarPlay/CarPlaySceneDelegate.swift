@@ -170,8 +170,9 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
         // the voice template, so `presentedTemplate != nil` ⟺ the voice modal
         // is up. Reading the live `presentedTemplate` (not a mirrored flag)
         // means it can't drift if a dismiss signal is ever dropped.
-        service.isVoiceModalPresented = { [weak self] in
-            self?.interfaceController?.presentedTemplate != nil
+        service.isVoiceModalPresented = { [weak self, weak service] in
+            guard let service else { return false }
+            return self?.interfaceController?.presentedTemplate === service.voiceControlTemplate
         }
 
         // Mic-couldn't-start feedback: the service fires this AFTER its silent
@@ -259,8 +260,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
         let session = AVAudioSession.sharedInstance()
         Self.log.info("sceneWillResignActive presented=\(String(describing: type(of: self.interfaceController?.presentedTemplate)), privacy: .public) state=\(String(describing: self.recordingService?.state), privacy: .public) out=[\(session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ","), privacy: .public)]")
         // Backgrounded (driver → Maps): the service ends any live session
-        // silently, CANCELLING the in-flight converse (the turn shows failed +
-        // Retry on the phone — see `endSession`). The service deactivates audio
+        // silently and leaves an already-sent request to finish and sync.
+        // The service deactivates audio
         // directly on this background path (no dismiss completion to rely on).
         // Optimistically clear the flag (the system may tear the modal down
         // while backgrounded); `sceneDidBecomeActive` reconciles it against the
@@ -461,7 +462,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
         // blocks any pending re-arm). The modal is already gone, so no dismiss
         // completion will fire — free the car audio session DIRECTLY here
         // (idempotent via `audioActivated`).
-        service.endFromButton()
+        service.voiceModalDisappeared()
         service.deactivateAudioSession()
     }
 

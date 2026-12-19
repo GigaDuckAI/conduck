@@ -130,6 +130,7 @@ struct ConduckWatchApp: App {
         // from the device that owns the task. A stranded attempt is READ as
         // `unconfirmed` once its grace lapses, and repaired for free by any
         // later terminal callback or CloudKit sync.
+        WatchRecordingService.shared.recoverForegroundReplyAtLaunch()
         Task { await Self.sweepStaleWatchSends() }
 
         // Privacy hygiene — reclaim capture audio and request bodies an abnormal

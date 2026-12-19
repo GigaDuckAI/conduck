@@ -10,7 +10,7 @@ import Foundation
 @MainActor
 final class ForegroundReplyRecovery {
     static let shared: ForegroundReplyRecovery = {
-        #if DEBUG
+        #if DEBUG && !os(watchOS)
         // Screenshot conversations live in a separate, disposable store.
         // They must not consume the real app's recovery markers.
         if QAMode.isScreenshotMode { return ForegroundReplyRecovery(defaults: InMemoryDefaultsStore()) }

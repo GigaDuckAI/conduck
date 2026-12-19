@@ -35,6 +35,9 @@
 //     value is load-bearing for CarPlay's heard-marker (only `.finished` may
 //     mark a conversation read). CarPlay routes through `speak`, never
 //     `previewSample`.
+//   - `beginStream` — same voice, watchdogs and terminal semantics across
+//     multiple sentence arrivals. The caller must finish, fail or cancel the
+//     returned handle. The first sentence freezes the language and settings.
 //   - `previewSample(providerID:voice:apiKey:completion:)` — speak a sample via
 //     an EXPLICIT provider (Settings "Speak a sample"). DIVERGES from `speak`:
 //     completion is `(Result<Void, AppError>) -> Void` and the preview does NOT
@@ -227,7 +230,7 @@ struct LiveTTSSnapshotResolver: TTSSnapshotResolving {
 /// audio (or skip to Apple) → play → fall back to Apple on ANY failure, firing
 /// the completion exactly once on every path.
 @MainActor
-final class ReplyVoice: SpeakEngine {
+final class ReplyVoice: StreamingSpeakEngine {
 
     /// Shared instance the Settings half calls for the "Speak a sample"
     /// preview. Production seams. Each speak surface that needs its own player
@@ -278,6 +281,8 @@ final class ReplyVoice: SpeakEngine {
     /// blob turns keep using `player` directly). Torn down by `cancel()`, a
     /// superseding `speak`/`previewSample`, and its own terminals.
     private var chunkQueue: SpeechChunkQueue?
+    private var liveStream: ReplySpeechStream?
+    private var streamPickFailed = false
 
     /// The in-flight async work for the current turn (snapshot resolution +
     /// cloud fetch + handoff to the player). Tracked so `cancel()` can abort a
@@ -416,6 +421,35 @@ final class ReplyVoice: SpeakEngine {
 
     // MARK: - Public API
 
+    /// Open a single speech turn. No key lookup, synthesis or watchdog starts
+    /// until the first complete, speakable sentence. Abandonment invalidates
+    /// the handle before stopping any players so late input stays inert.
+    func beginStream(
+        onStateChange: (@MainActor @Sendable (SpeechActivity) -> Void)? = nil,
+        completion: @escaping @MainActor @Sendable (SpeakTerminal) -> Void
+    ) -> ReplySpeechStream {
+        cancel()
+        let turn = generation
+        streamPickFailed = false
+        let stream = ReplySpeechStream(
+            start: { [weak self] first in
+                guard let self, self.generation == turn else { return }
+                self.resolveSpeech(first, turn: turn, onStateChange: onStateChange) { [weak self] terminal in
+                    guard let self, self.generation == turn else { return }
+                    self.disarmAppleInactivityWatchdog()
+                    self.liveStream?.playbackEnded(terminal)
+                }
+            },
+            stop: { [weak self] in
+                guard let self, self.generation == turn else { return }
+                self.cancel()
+            },
+            completion: completion
+        )
+        liveStream = stream
+        return stream
+    }
+
     /// Speak `text` via the ACTIVE TTS provider. Completion fires EXACTLY ONCE
     /// on every path (cloud success, cloud-fail→Apple, Apple direct, empty
     /// text, pathological all-fail — the inactivity watchdog settles that one).
@@ -449,6 +483,7 @@ final class ReplyVoice: SpeakEngine {
         // `playCloud`'s own `stopInFlight` replaces when the new audio lands):
         // the queue keeps fetching + starting chunks on its own, so leaving it
         // running would overlap the new turn's audio.
+        if liveStream != nil { cancel() }
         inFlight?.cancel()
         chunkQueue?.cancel()
         chunkQueue = nil
@@ -485,6 +520,15 @@ final class ReplyVoice: SpeakEngine {
             return
         }
 
+        resolveSpeech(toSpeak, turn: turn, onStateChange: onStateChange, fire: fire)
+    }
+
+    private func resolveSpeech(
+        _ toSpeak: String,
+        turn: Int,
+        onStateChange: (@MainActor @Sendable (SpeechActivity) -> Void)?,
+        fire: @escaping @MainActor @Sendable (SpeakTerminal) -> Void
+    ) {
         // Detect the reply's content language ONCE and freeze it for the whole
         // turn. Every Apple leg (direct, cloud-fail, chunk-fallback, watchdog)
         // reuses this one hint, so a fallback on an English-term-heavy tail can
@@ -498,6 +542,7 @@ final class ReplyVoice: SpeakEngine {
         armFirstAudioWatchdog(text: toSpeak, language: language, turn: turn, onStateChange: onStateChange, fire: fire)
 
         inFlight = Task { @MainActor in
+            guard !Task.isCancelled, turn == self.generation else { return }
             let snap = await self.snapshot.activeTTSSnapshot()
             // Cancelled while resolving the snapshot → abandon without firing
             // the completion (cancel() owns the abandon-without-completion
@@ -560,6 +605,7 @@ final class ReplyVoice: SpeakEngine {
         // can't resurrect playback / keep speaking under the preview. The
         // superseded chat turn's watchdogs die with it — left armed they would
         // fire mid-preview and Apple-speak the OLD reply over the sample.
+        if liveStream != nil { cancel() }
         inFlight?.cancel()
         chunkQueue?.cancel()
         chunkQueue = nil
@@ -612,6 +658,8 @@ final class ReplyVoice: SpeakEngine {
     /// touching the player, so it cannot restart playback on a torn-down
     /// session. Mirrors `SpeechPlayer.stop` / the CarPlay `cancel` semantics.
     func cancel() {
+        liveStream?.invalidate()
+        liveStream = nil
         inFlight?.cancel()
         inFlight = nil
         chunkQueue?.cancel()
@@ -644,6 +692,7 @@ final class ReplyVoice: SpeakEngine {
     /// no progress ticks — expiry would wrongly settle a healthy paused turn);
     /// `resume()` re-arms it.
     func pause() {
+        liveStream?.pause()
         appleInactivityWatchdog?.cancel()
         appleInactivityWatchdog = nil
         // Suspend (not disarm) a picked voice's start deadline: a paused synth
@@ -666,6 +715,7 @@ final class ReplyVoice: SpeakEngine {
         } else {
             player.resume()
         }
+        liveStream?.resume()
         appleInactivityRearm?()
         pickedVoiceDeadlineRearm?()
     }
@@ -749,6 +799,44 @@ final class ReplyVoice: SpeakEngine {
     ///     when its audio starts. The replacement reuses the turn's one-shot
     ///     `fire`, so the completion still fires exactly once.
     private func startAppleLeg(
+        text: String,
+        language: String?,
+        reason: TTSFallbackReason?,
+        snapshotKeyState: APIKeyState?,
+        configSignature: String?,
+        appleVoice: AppleVoicePick?,
+        turn: Int,
+        startedAlready: Bool,
+        onStateChange: (@MainActor @Sendable (SpeechActivity) -> Void)?,
+        fire: @escaping @MainActor @Sendable (SpeakTerminal) -> Void
+    ) {
+        disarmFirstAudioWatchdog()
+        var first = true
+        let play: @MainActor (String) -> Void = { [weak self] batch in
+            guard let self, turn == self.generation else { return }
+            let initial = first
+            first = false
+            // Only the first Apple batch can report the cloud handoff.
+            // A missing picked voice stays replaced across subsequent batches.
+            let skipPick = !initial && (self.streamPickFailed || appleVoice?.isUnavailable == true)
+            self.playAppleUtterance(
+                text: batch, language: language, reason: initial ? reason : nil,
+                snapshotKeyState: snapshotKeyState, configSignature: configSignature,
+                appleVoice: skipPick ? nil : appleVoice,
+                turn: turn, startedAlready: startedAlready || !initial,
+                onStateChange: onStateChange, fire: Self.makeOneShot(fire)
+            )
+        }
+        if let liveStream {
+            // The stream owns every accepted sentence, including those that
+            // arrived while the snapshot or a cloud request was outstanding.
+            liveStream.useApple(play)
+        } else {
+            play(text)
+        }
+    }
+
+    private func playAppleUtterance(
         text: String,
         language: String?,
         reason: TTSFallbackReason?,
@@ -846,7 +934,8 @@ final class ReplyVoice: SpeakEngine {
             self.disarmPickedVoiceDeadline()
             self.player.stop()
             self.snapshot.markAppleVoiceUnavailable(appleVoice)
-            self.startAppleLeg(
+            self.streamPickFailed = true
+            self.playAppleUtterance(
                 text: text, language: language, reason: reason,
                 snapshotKeyState: snapshotKeyState, configSignature: configSignature,
                 appleVoice: nil, substitutedPick: true,
@@ -1050,8 +1139,10 @@ final class ReplyVoice: SpeakEngine {
         // every chunk of this turn uses the same provider/voice/key even if
         // Settings change mid-turn. Single-chunk replies fall through to the
         // proven one-POST path below, byte-identical.
-        let segments = SpeechSegmenter.segments(for: text, policy: chunkPolicy)
-        if segments.count > 1 {
+        // A live turn owns the current backlog and all future additions.
+        // Only a complete reply has fixed segments at this point.
+        let segments = liveStream == nil ? SpeechSegmenter.segments(for: text, policy: chunkPolicy) : []
+        if liveStream != nil || segments.count > 1 {
             startChunkedTurn(
                 segments: segments,
                 language: language,
@@ -1173,46 +1264,61 @@ final class ReplyVoice: SpeakEngine {
         // don't retain the engine; terminal closures are weak for the same
         // reason (queue → engine would otherwise cycle with engine → queue).
         let fetcher = self.fetcher
+        let fetch: @MainActor (Int, String) async throws -> Data = { _, chunkText in
+            try await fetcher.synthesize(
+                text: chunkText,
+                provider: provider,
+                voice: snap.voice,
+                customModel: snap.customModel,
+                apiKey: apiKey,
+                customConfig: snap.customConfig
+            )
+        }
+        let fallback: @MainActor (String, Bool) -> Void = { [weak self] remaining, firstAudioFired in
+            // Split the two "don't run the fallback" cases: an engine that
+            // died mid-required-fallback must still SETTLE the turn
+            // (`.incomplete` — the remainder was never spoken), while a
+            // superseded/cancelled turn (`turn != generation`) must fire
+            // NOTHING — cancel's no-completion contract.
+            guard let self else {
+                fire(.incomplete)
+                return
+            }
+            guard turn == self.generation else { return }
+            self.chunkQueue = nil
+            self.startAppleLeg(
+                text: remaining, language: language,
+                reason: .chunkFailed,
+                snapshotKeyState: snap.keyState, configSignature: sig,
+                appleVoice: snap.appleVoice,
+                turn: turn, startedAlready: firstAudioFired,
+                onStateChange: onStateChange, fire: fire
+            )
+        }
+        if let liveStream {
+            chunkQueue = liveStream.useCloud(
+                policy: chunkPolicy,
+                fetch: fetch,
+                players: chunkPlayers,
+                seamStallTimeout: .seconds(10),
+                onFirstAudio: onCloudStart,
+                // No static tail here. useApple reads the stream's unplayed
+                // backlog, including input received during this fetch.
+                onFallback: { fallback("", startedFlag.value) }
+            )
+            return
+        }
         let queue = SpeechChunkQueue(
             segments: segments,
-            fetch: { _, chunkText in
-                try await fetcher.synthesize(
-                    text: chunkText,
-                    provider: provider,
-                    voice: snap.voice,
-                    customModel: snap.customModel,
-                    apiKey: apiKey,
-                    customConfig: snap.customConfig
-                )
-            },
+            fetch: fetch,
             players: chunkPlayers,
-            onFirstAudio: { onCloudStart() },
+            onFirstAudio: onCloudStart,
             onFinished: { [weak self] in
                 guard let self, turn == self.generation else { return }
                 self.chunkQueue = nil
                 fire(.finished)
             },
-            onFallback: { [weak self] remaining, firstAudioFired in
-                // Split the two "don't run the fallback" cases: an engine that
-                // died mid-required-fallback must still SETTLE the turn
-                // (`.incomplete` — the remainder was never spoken), while a
-                // superseded/cancelled turn (`turn != generation`) must fire
-                // NOTHING — cancel's no-completion contract.
-                guard let self else {
-                    fire(.incomplete)
-                    return
-                }
-                guard turn == self.generation else { return }
-                self.chunkQueue = nil
-                self.startAppleLeg(
-                    text: remaining, language: language,
-                    reason: .chunkFailed,
-                    snapshotKeyState: snap.keyState, configSignature: sig,
-                    appleVoice: snap.appleVoice,
-                    turn: turn, startedAlready: firstAudioFired,
-                    onStateChange: onStateChange, fire: fire
-                )
-            }
+            onFallback: fallback
         )
         chunkQueue = queue
         queue.start()

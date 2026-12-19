@@ -147,13 +147,13 @@ Automatic delivery follows the content-sync choice. The Watch holds no file-serv
 
 ### A live reply is a local preview until the answer is complete
 
-Chat and project conversations can display an answer incrementally on the sending device. Each gateway inherits the device default unless the user selects a different mode for that connection. Both choices stay local because the trade-off depends on the device and server. Mac windows already use foreground requests. The menu bar, unattended captures, shares, Watch and CarPlay keep complete replies.
+Live text in Chats and Work follows the local device default or an individual gateway override. The Mac menu bar, unattended captures and shares wait for completion. Watch text, Watch speech and CarPlay speech require separate consent. A complete-only gateway overrides all three. CarPlay never displays answer text.
 
-On iPhone and iPad a background upload lets the system finish a turn after suspension. It can buffer the entire response even when the server streams it. Live text therefore requires opting into a foreground connection. The app can ask for more time during a brief absence, but cannot promise delivery after suspension or termination. An interrupted foreground turn is identifiable locally by its message and delivery attempt, so the app can offer a manual retry without disturbing a newer attempt or another device's send.
+System transfers survive suspension but can buffer every byte. Live replies therefore use a foreground connection. Leaving the voice surface silences provisional speech. The original request can still land while the OS permits. After process death, local message and attempt identifiers permit recovery without disturbing another send.
 
-The transport is chosen before dispatch. The existing adapter contract still permits only a complete JSON answer. A streaming request accepts that answer on the same connection. Only a user can authorize another send. After an explicit streaming refusal, that retry requests a complete reply without changing the saved preference. Automatic retries could bill twice or repeat an action.
+Choose the transport before dispatch. A complete JSON answer still works on the same connection. Only the user may authorize another send, including after a streaming refusal. A silent retry risks duplicate actions and charges.
 
-Only a validated answer enters history, sync, speech, notifications and file discovery. A partial response, a network close or an error inside a successful HTTP response cannot stand in for completion.
+Only a validated answer enters history, sync, notifications and file discovery. A listener can hear provisional sentences once. Interruption discards queued audio. Speech that started never authorizes replay or proves the complete answer was heard.
 
 Background delivery still requires a system-owned transfer. An app-held socket cannot replace it, which also rules out relying on an embedded tunnel, mesh VPN or WebRTC for that path.
 
@@ -463,7 +463,7 @@ Every lane passes a picture through one normalisation point, which keeps a metad
 
 ## What one turn does
 
-Trigger, record, transcribe, assemble, send, receive, store, speak. Every surface runs that same sequence; what differs is who triggers it and who owns the microphone.
+Speech can overlap reception. The gateway still receives a complete user turn.
 
 **The store is written before the gateway hop, everywhere.** The user's turn is durably saved *before* the request to the gateway is assembled, on every surface, so nothing the user said is lost to a process kill. The history assembler then drops that trailing stored copy so the same text is not sent twice — each half looks like a bug without the other. (Attachment uploads to the user's own file server are the one thing that runs *earlier* than the store write, in both the composer and the share drain, which is why those paths have a distinct "failed before there was anything to retry" state.)
 

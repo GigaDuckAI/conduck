@@ -1906,6 +1906,7 @@ final class ConversationDetailViewModel {
                     dispatchSignature: dispatchChatSignature
                 )
             }
+            self.inFlightTurn?.finishSpeech(reply)
             await self.settleReplyDraft()
             self.recordPopoverReplyIfNeeded(
                 agentReply: agentRecord,
@@ -4547,7 +4548,7 @@ final class ConversationDetailViewModel {
                 )
                 // The reply row's id, minted HERE so the store's dedupe has a
                 // stable key for this dispatch (see `landMacForegroundReply`).
-                let agentMessageID = UUID()
+                let agentMessageID = self.inFlightTurn?.replyMessageID ?? UUID()
                 // THE MEASUREMENT BOUNDARY. Everything that can fail locally —
                 // lane revalidation, the outbox mint, the pinning session, the
                 // signature read — is already done, so a row opened here always
@@ -4688,7 +4689,7 @@ final class ConversationDetailViewModel {
         }
 
         do {
-            _ = try await sender.send(
+            let answer = try await sender.send(
                 backend: snapshot.backend,
                 ref: snapshot.ref,
                 url: snapshot.url,
@@ -4726,6 +4727,7 @@ final class ConversationDetailViewModel {
                 // when this rides true (quick-capture lane).
                 stampsActiveConversation: stampsQuickPointer
             )
+            inFlightTurn?.finishSpeech(answer)
             await settleReplyDraft()
             // Success resolves only AFTER the delegate's atomic
             // reply-insert + user-sent transaction persisted. The caller never
@@ -5520,7 +5522,7 @@ final class ConversationDetailViewModel {
                 // A retry ALWAYS mints a fresh attempt id — it never reopens or
                 // overwrites the terminal the first dispatch already wrote, so
                 // two tries of one turn count as two attempts of one turn.
-                let agentMessageID = UUID()
+                let agentMessageID = self.inFlightTurn?.replyMessageID ?? UUID()
                 let attemptDraft = GatewayAttemptDraft(
                     attemptID: UUID(),
                     conversationID: conversationID,
@@ -5634,7 +5636,7 @@ final class ConversationDetailViewModel {
             endInFlight()
         }
         do {
-            _ = try await sender.send(
+            let answer = try await sender.send(
                 backend: snapshot.backend,
                 ref: snapshot.ref,
                 url: snapshot.url,
@@ -5666,6 +5668,7 @@ final class ConversationDetailViewModel {
                 // Inherited quick-lane provenance — see sendUserTurn's twin.
                 stampsActiveConversation: stampsQuickPointer
             )
+            inFlightTurn?.finishSpeech(answer)
             await settleReplyDraft()
             // Terminal success — drop the provenance entry.
             quickStampMessageIDs.remove(userMessageID)
@@ -5699,6 +5702,7 @@ final class ConversationDetailViewModel {
         /// terminal for the same attempt.
         attempt: TerminalAttemptObservation? = nil
     ) async {
+        if inFlightTurn?.userMessageID == userMessageID { inFlightTurn?.clearReplyDraft() }
         await ConversationStore.shared.failTurn(
             messageID: userMessageID,
             classification: .init(from: error, hadHistoryImages: requestHadHistoryImages),

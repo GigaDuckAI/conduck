@@ -157,7 +157,23 @@ enum ReplySanitizer {
         var working = boundedSpokenInput(text)
 
         working = strippingControlScalars(from: working)
+        working = ReplyMathParser.speechText(working)
         working = replaceFencedCodeBlocks(in: working)
+        // Collapse nested and interrupted destinations before the ordinary
+        // inline Markdown strip can expose part of a path to a cloud voice.
+        working = notificationLabels(working) ?? ""
+        // A length-limited reply or our own input ceiling may leave a
+        // dangling opener. Never read a partial program or TeX macro aloud.
+        if fenceMarkerScalarCount(in: working) <= maxFenceMarkerScalars,
+           let start = [working.range(of: "```"), working.range(of: "~~~")]
+               .compactMap({ $0?.lowerBound }).min() {
+            working = String(working[..<start]) + "[code block]"
+        }
+        if let start = [#"\["#, #"\("#, "$$"].compactMap({ working.range(of: $0)?.lowerBound }).min() {
+            working = String(working[..<start]) + String(
+                localized: "speech.math.formula", defaultValue: "formula",
+                bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        }
         working = stripLinePrefixes(in: working)
         working = stripInlineSpans(in: working)
         working = stripEmoji(from: working)
@@ -189,6 +205,12 @@ enum ReplySanitizer {
     /// as any safe label. Other surfaces keep their existing link semantics.
     nonisolated static func notificationPreview(_ reply: String, maxLength: Int, fallback: String) -> String {
         displayLine(notificationLabels(reply) ?? "", maxLength: maxLength, fallback: fallback)
+    }
+
+    /// The wrist preview can end inside a Markdown destination for the
+    /// entire lifetime of a stream. Reproject from raw text on each refresh.
+    nonisolated static func livePreview(_ text: String) -> String {
+        notificationLabels(strippingControlScalars(from: text)) ?? ""
     }
 
     /// One forward pass over scalar indices. The stack only stores open label
@@ -508,7 +530,7 @@ enum ReplySanitizer {
     /// last whitespace inside `spokenCutBackoffCount` so the ceiling lands
     /// between words. Returns the input untouched when it is already inside the
     /// ceiling (the case for every real reply).
-    private static func boundedSpokenInput(_ text: String) -> String {
+    static func boundedSpokenInput(_ text: String) -> String {
         guard text.count > maxSpokenInputCount else { return text }
         let head = text.prefix(maxSpokenInputCount)
         let tail = head.suffix(spokenCutBackoffCount)

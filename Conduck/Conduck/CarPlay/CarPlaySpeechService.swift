@@ -171,6 +171,20 @@ final class CarPlaySpeechService: NSObject, AVSpeechSynthesizerDelegate {
         Self.log.info("speak() issued; main=\(Thread.isMainThread, privacy: .public) isSpeaking=\(self.synthesizer.isSpeaking, privacy: .public) out=[\(session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ","), privacy: .public)] cat=\(session.category.rawValue, privacy: .public)")
     }
 
+    /// Reuse the car's own ReplyVoice and held audio session. The caller
+    /// feeds only speech-ready sentences and supplies the validated tail.
+    func beginAgentStream(
+        onFirstAudio: @escaping @MainActor @Sendable () -> Void,
+        completion: @escaping @MainActor @Sendable (SpeakTerminal) -> Void
+    ) -> ReplySpeechStream {
+        replyVoice.beginStream(
+            onStateChange: { activity in
+                if case .startedPlaying = activity { onFirstAudio() }
+            },
+            completion: completion
+        )
+    }
+
     /// Speak an AGENT reply (LLM-generated content). Runs the shared
     /// `ReplySanitizer.spoken(_:)` Markdown strip FIRST so the synthesizer
     /// never reads literal `**asterisks**`, backticks, URLs, or emoji aloud —
@@ -244,13 +258,17 @@ final class CarPlaySpeechService: NSObject, AVSpeechSynthesizerDelegate {
     /// session that never spoke must not instantiate a synthesizer (the idle
     /// audio pressure this fix removes).
     func cancel() {
+        // Explicit teardown revokes fixed-utterance callbacks as well as
+        // the live stream. A late didCancel must not dismiss a new session.
+        completion = nil
+        pendingFirstAudio = nil
+        currentUtteranceID = nil
         if let s = _synthesizer, s.isSpeaking {
             s.stopSpeaking(at: .immediate)
         }
         // Also stop any in-flight AGENT-reply playback (cloud mp3 or the
         // `ReplyVoice` Apple fallback). `ReplyVoice.cancel()` does NOT fire the
-        // completion (the caller is tearing down) — matching the synth branch
-        // above where the delegate, not `cancel`, fires it.
+        // completion (the caller is tearing down).
         _replyVoice?.cancel()
     }
 

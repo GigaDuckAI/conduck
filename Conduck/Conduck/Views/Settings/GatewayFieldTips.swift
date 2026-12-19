@@ -121,6 +121,18 @@ enum GatewayFieldTips {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     ) }
 
+    static var earlySpeech: LocalizedStringResource {
+        LocalizedStringResource("settings.streaming.speech", defaultValue: "Start speaking early",
+                                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+    }
+
+    static var completeRepliesOnly: LocalizedStringResource {
+        LocalizedStringResource(
+            "settings.streaming.completeOnly",
+            defaultValue: "Live replies are off for gateways set to “Complete replies only” in Personal AI.",
+            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+    }
+
     static var streamReplies: GatewayFieldTip {
         #if os(macOS)
         let message = LocalizedStringResource(

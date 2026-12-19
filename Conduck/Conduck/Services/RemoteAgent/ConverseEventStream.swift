@@ -24,6 +24,14 @@ nonisolated struct ConverseEventStream: Sendable {
     // A framed terminal marker ends the protocol, even on a connection
     // kept open for heartbeats. finish() still validates the answer.
     var receivedDone: Bool { done && !closed }
+    // Closing a keep-alive after [DONE] races a peer closing the same
+    // connection. Ignore only transport teardown, never certificate errors
+    // or an explicit Stop (checked separately by the session owner).
+    func endedBeforeClose(_ error: Error?) -> Bool {
+        guard receivedDone, let error = error as? URLError else { return false }
+        return [.cancelled, .timedOut, .networkConnectionLost].contains(error.code)
+    }
+
     private var closed = false
     private var answer = ""
     private var finishReason: String?

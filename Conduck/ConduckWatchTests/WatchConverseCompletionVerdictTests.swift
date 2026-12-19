@@ -604,3 +604,174 @@ final class WatchConverseCompletionVerdictTests: XCTestCase {
         _ = dispatch
     }
 }
+
+// The Watch decides locally before the one POST. A timed-out live request
+// must not fall through to a background resend or a successful partial row.
+@MainActor
+final class WatchStreamingTests: XCTestCase {
+    let cid = UUID()
+
+    private func snapshot(_ revision: Double, text: Bool, speak: Bool, read: Bool,
+                          blocked: [String] = []) -> [String: Any] {
+        [
+            Constants.watchStreamingRevisionKey: revision,
+            Constants.watchReadRepliesAloudKey: read,
+            Constants.watchStreamRepliesKey: text,
+            Constants.watchStartSpeakingEarlyKey: speak,
+            Constants.watchDisableStreamingRefsKey: blocked
+        ]
+    }
+
+    private func options(_ reader: WatchSettingsReader, _ source: WatchCaptureSource?,
+                         active: Bool = true, ref: String = "openclaw") -> WatchReplyStream.Options? {
+        reader.streamingOptions(for: ref, source: source, active: active,
+                                conversationID: cid, inFlightConversationID: cid)
+    }
+
+    func testRealVoiceOnlyOnMatchingActiveThreadAndAllowedGateway() {
+        let stores = SettingsDependencies.inMemory()
+        let reader = WatchSettingsReader(dependencies: stores)
+        XCTAssertNil(options(reader, .composer))
+        reader.cacheStreamingOptions(from: snapshot(1, text: false, speak: true, read: false))
+        XCTAssertNil(options(reader, .ask))
+        reader.cacheStreamingOptions(from: snapshot(2, text: false, speak: true, read: true))
+        XCTAssertNil(options(reader, .composerText))
+        XCTAssertNil(options(reader, nil))
+        XCTAssertNil(options(reader, .composer, active: false))
+        XCTAssertNil(reader.streamingOptions(for: "openclaw", source: .ask, active: true,
+                                              conversationID: UUID(), inFlightConversationID: cid))
+        for source in [WatchCaptureSource.composer, .headless, .ask] {
+            XCTAssertEqual(options(reader, source), .init(showText: false, speak: true))
+        }
+        let custom = RemoteAgentRef.custom(UUID()).rawString
+        reader.cacheStreamingOptions(from: snapshot(3, text: true, speak: true, read: true, blocked: [custom]))
+        let relaunched = WatchSettingsReader(dependencies: stores)
+        XCTAssertNil(options(relaunched, .ask, ref: custom))
+        XCTAssertEqual(options(relaunched, .composerText), .init(showText: true, speak: false))
+        XCTAssertEqual(options(relaunched, .composer), .init(showText: true, speak: true))
+    }
+
+    func testOlderPullPartialAndLegacyBroadcastCannotReenableSpeech() {
+        let reader = WatchSettingsReader(dependencies: .inMemory())
+        reader.cacheStreamingOptions(from: [Constants.watchReadRepliesAloudKey: true])
+        XCTAssertTrue(reader.readRepliesAloud())
+        reader.cacheStreamingOptions(from: snapshot(3, text: true, speak: false, read: false))
+        reader.cacheStreamingOptions(from: snapshot(2, text: true, speak: true, read: true))
+        reader.cacheStreamingOptions(from: [Constants.watchReadRepliesAloudKey: true])
+        var partial = snapshot(4, text: true, speak: true, read: true)
+        partial.removeValue(forKey: Constants.watchDisableStreamingRefsKey)
+        reader.cacheStreamingOptions(from: partial)
+        XCTAssertFalse(reader.readRepliesAloud())
+        XCTAssertEqual(options(reader, .ask), .init(showText: true, speak: false))
+    }
+
+    private func stream() -> WatchReplyStream {
+        .init(conversationID: cid, userMessageID: UUID(), deliveryAttemptID: UUID(),
+              options: .init(showText: true, speak: false))
+    }
+
+    private var frame: Data {
+        Data("data: {\"choices\":[{\"delta\":{\"content\":\"静かな朝です。\"}}]}\n\n".utf8)
+    }
+
+    func testSplitSSEAndDoneKeepAliveCloseOnlyLandValidatedReply() async throws {
+        let stream = stream()
+        for byte in frame { XCTAssertFalse(stream.receive(Data([byte]))) }
+        try await Task.sleep(for: .milliseconds(260))
+        XCTAssertEqual(stream.preview, "静かな朝です。")
+        XCTAssertFalse(stream.speechReady)
+        XCTAssertTrue(stream.receive(Data("data: [DONE]\n\n".utf8)))
+        let result = stream.resolve(body: nil, error: URLError(.cancelled))
+        XCTAssertNil(result.error)
+        let data = try XCTUnwrap(result.body)
+        XCTAssertEqual(try JSONDecoder().decode(ConverseResponse.self, from: data).firstReplyContent, "静かな朝です。")
+    }
+
+    func testAnUnclosedLinkCannotLeakItsDestinationDuringThePreview() async throws {
+        let stream = stream()
+        XCTAssertFalse(stream.receive(Data("data: {\"choices\":[{\"delta\":{\"content\":\"A [report](/secret/path\"}}]}\n\n".utf8)))
+        try await Task.sleep(for: .milliseconds(260))
+        XCTAssertEqual(stream.preview, "A report")
+        XCTAssertFalse(stream.receive(Data("data: {\"choices\":[{\"delta\":{\"content\":\"). More.\"}}]}\n\n".utf8)))
+        try await Task.sleep(for: .milliseconds(260))
+        XCTAssertEqual(stream.preview, "A report. More.")
+    }
+
+    func testDimBeforeSpeechClaimDiscardsQueuedSpeechAndKeepsTheOriginalResponse() throws {
+        let live = WatchReplyStream(conversationID: cid, userMessageID: UUID(), deliveryAttemptID: UUID(),
+                                    options: .init(showText: false, speak: true))
+        let part = Data("data: {\"choices\":[{\"delta\":{\"content\":\"The sky is blue. Next\"}}]}\n\n".utf8)
+        XCTAssertFalse(live.receive(part))
+        XCTAssertTrue(live.speechReady)
+        live.detachSpeech()
+        XCTAssertFalse(live.speechReady)
+        XCTAssertFalse(live.receive(part))
+        XCTAssertFalse(live.speechReady)
+        XCTAssertTrue(live.receive(Data("data: [DONE]\n\n".utf8)))
+        let result = live.resolve(body: nil, error: URLError(.networkConnectionLost))
+        XCTAssertNotNil(result.body)
+        XCTAssertNil(result.error)
+    }
+
+    func testStopAndTrustFailureTakePriorityOverFinalFrame() {
+        for stop in [true, false] {
+            let live = stream()
+            XCTAssertFalse(live.receive(frame))
+            XCTAssertTrue(live.receive(Data("data: [DONE]\n\n".utf8)))
+            if stop { live.cancel() }
+            let result = live.resolve(body: nil, error: URLError(stop ? .networkConnectionLost : .serverCertificateUntrusted))
+            XCTAssertNil(result.body)
+            XCTAssertEqual((result.error as? URLError)?.code, stop ? .cancelled : .serverCertificateUntrusted)
+        }
+    }
+
+    func testPartialDisconnectMalformedAndStopNeverProduceReply() {
+        for error: Error? in [nil, URLError(.networkConnectionLost), URLError(.timedOut)] {
+            let stream = stream()
+            XCTAssertFalse(stream.receive(frame))
+            let interrupted = stream.resolve(body: nil, error: error)
+            XCTAssertNil(interrupted.body)
+            guard case .remoteAgentStreamInterrupted? = interrupted.error as? AppError else {
+                return XCTFail("Unvalidated partial answer was not marked interrupted")
+            }
+        }
+        let malformed = stream()
+        XCTAssertFalse(malformed.receive(frame))
+        XCTAssertTrue(malformed.receive(Data("data: {bad json}\n\n".utf8)))
+        XCTAssertNil(malformed.resolve(body: nil, error: URLError(.cancelled)).body)
+        let cancelled = stream()
+        XCTAssertFalse(cancelled.receive(frame))
+        cancelled.cancel()
+        XCTAssertTrue(cancelled.receive(Data("data: [DONE]\n\n".utf8)))
+        XCTAssertNil(cancelled.resolve(body: nil, error: nil).body)
+        XCTAssertTrue(cancelled.preview.isEmpty)
+    }
+
+    func testSystemCancelRemainsVisibleAndUserStopIsSilent() {
+        func verdict(stopped: Bool) -> WatchConverseCompletionVerdict {
+            WatchConverseCompletionVerdict.make(
+                metadata: nil, httpStatus: nil, body: nil, transportError: URLError(.cancelled),
+                registryEntryPresent: true, streaming: true, explicitlyStopped: stopped
+            )
+        }
+        guard case .cleanupOnly = verdict(stopped: true),
+              case .failure(.classifiedBody(let failure), _) = verdict(stopped: false),
+              case .remoteAgentStreamInterrupted = failure.appError else {
+            return XCTFail("Silent cleanup requires an explicit Stop")
+        }
+    }
+
+    func testSamePostJSONAndExplicitStreamingRefusal() {
+        let data = Data(#"{"choices":[{"message":{"content":"Whole reply"}}]}"#.utf8)
+        XCTAssertEqual(stream().resolve(body: data, error: nil).body, data)
+        let refusal = Data(#"{"error":{"code":"stream_not_supported"}}"#.utf8)
+        let verdict = WatchConverseCompletionVerdict.make(
+            metadata: nil, httpStatus: 400, body: refusal, transportError: nil,
+            registryEntryPresent: true, streaming: true
+        )
+        guard case .failure(.classifiedBody(let failure), _) = verdict,
+              case .remoteAgentStreamingUnsupported = failure.appError else {
+            return XCTFail("Streaming refusal must name the remedy, never silently retry")
+        }
+    }
+}

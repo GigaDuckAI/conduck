@@ -88,9 +88,13 @@ final class ThreadSpeaker {
     #endif
 
     /// The message currently being spoken (or being fetched for). Nil when idle.
-    /// The single anchor for "which bubble is the active one" — every callback
-    /// guards against it so a superseded turn can't mutate state.
+    /// The preview and saved bubble use this same ID while audio is playing.
     private(set) var speakingMessageID: UUID?
+
+    /// Playback identity changes on every fresh attempt, even two attempts
+    /// at the same message.
+    @ObservationIgnored private var attempt = 0
+    @ObservationIgnored private var liveStream: ReplySpeechStream?
 
     /// The active speak phase for `speakingMessageID`. `.idle` whenever nothing
     /// is speaking.
@@ -139,9 +143,8 @@ final class ThreadSpeaker {
     /// pauses (audio kept in place), re-tap while `.paused` resumes from the same
     /// position, re-tap while `.loading` cancels (nothing has started, so there
     /// is no position to pause at). Tapping a DIFFERENT bubble supersedes the
-    /// prior turn and starts a new one (loading → playing → idle). All engine
-    /// callbacks are guarded by `messageID == speakingMessageID` so a stale,
-    /// superseded turn's late callback can't resurrect/corrupt state.
+    /// prior turn and starts a new one (loading → playing → idle). Callbacks
+    /// check the playback attempt so a previous listen cannot clear a new one.
     func speak(_ text: String, messageID: UUID) {
         // TAP PREFLIGHT: recover from a silent OS pause BEFORE the toggle switch,
         // so the FIRST tap after a watchOS ambient-dim suspension resumes instead
@@ -205,6 +208,58 @@ final class ThreadSpeaker {
             }
         }
 
+        let token = preparePlayback(messageID: messageID)
+        engine.speak(
+            text,
+            sanitize: true,
+            onStateChange: activityHandler(for: token),
+            completion: { [weak self] _ in self?.retirePlayback(token) }
+        )
+    }
+
+    /// Open on an authorized listen request, even before the first sentence.
+    /// Ordinary read-aloud controls remain available during gaps in output.
+    func beginStream(
+        messageID: UUID,
+        onCompletion: (@MainActor @Sendable (SpeakTerminal) -> Void)? = nil
+    ) -> ReplySpeechStream? {
+        guard let streaming = engine as? StreamingSpeakEngine else { return nil }
+        #if os(iOS) || os(macOS)
+        // A live draft may be open in a second window during mic capture.
+        // Speaking into that recording would feed the reply to its own AI.
+        guard !SpeechExclusivity.shared.isRecordingActive else { return nil }
+        #endif
+        #if os(iOS)
+        guard !CarPlayRecordingService.anySessionActive else { return nil }
+        #endif
+        let token = preparePlayback(messageID: messageID, waitingForInput: true)
+        let stream = streaming.beginStream(
+            onStateChange: activityHandler(for: token),
+            completion: { [weak self] terminal in
+                guard let self, self.attempt == token, self.speakingMessageID != nil else { return }
+                self.retirePlayback(token)
+                onCompletion?(terminal)
+            }
+        )
+        stream.onCancel = { [weak self] in self?.retirePlayback(token) }
+        #if os(iOS) || os(macOS)
+        stream.prepareAudio = { [weak self] in
+            guard let self, self.attempt == token, self.speakingMessageID != nil,
+                  !SpeechExclusivity.shared.isRecordingActive else { return false }
+            #if os(iOS)
+            guard !CarPlayRecordingService.anySessionActive else { return false }
+            self.activatePlaybackSessionIfNeeded()
+            #endif
+            return true
+        }
+        #endif
+        liveStream = stream
+        return stream
+    }
+
+    private func preparePlayback(messageID: UUID, waitingForInput: Bool = false) -> Int {
+        attempt += 1
+        liveStream = nil
         // Supersede any prior in-flight/playing/paused turn, then claim this one.
         // The cancel() drops the prior completion (it never fires) so its guarded
         // callbacks are doubly inert. Fresh turn ⇒ drop any prior system-pause mark.
@@ -228,62 +283,51 @@ final class ThreadSpeaker {
         // caller that configures a playback session (ReplyVoice/SpeechPlayer ride
         // it; the recorder leaves it `.record`/inactive). Skipped while CarPlay
         // owns the session. See `SpokenAudioSession`.
-        activatePlaybackSessionIfNeeded()
+        if waitingForInput {
+            deactivatePlaybackSessionIfNeeded()
+        } else {
+            activatePlaybackSessionIfNeeded()
+        }
         #endif
 
-        engine.speak(
-            text,
-            sanitize: true,
-            onStateChange: { [weak self] activity in
-                guard let self, messageID == self.speakingMessageID else { return }
-                switch activity {
-                case .startedPlaying:
-                    // Canonical "fresh playback really began" — clear any stale
-                    // system-pause mark from a prior cycle.
-                    self.clearSystemPauseMark()
-                    self.state = .playing
-                    AccessibilityAnnouncer.announce(LocalizedStringResource(
-                        "thread.speak.announce.reading", defaultValue: "Reading reply", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                case .fallbackStarted:
-                    // The Apple FALLBACK leg's audio actually began for a turn
-                    // whose intended engine was a cloud voice — mark the bubble
-                    // (fallback transparency). A mid-turn fallback arrives with
-                    // `state` already `.playing` (no `.startedPlaying` re-emit),
-                    // so ensure the phase without re-announcing.
-                    self.fallbackVoiceMessageIDs.insert(messageID)
-                    self.state = .playing
-                }
-            },
-            completion: { [weak self] _ in
-                // Reset only if THIS turn is still the active one — a superseded
-                // turn's completion must not clear a newer turn's state. The
-                // terminal value is a CarPlay concern; any settlement returns
-                // this state machine to idle.
-                guard let self, messageID == self.speakingMessageID else { return }
-                self.speakingMessageID = nil
-                self.state = .idle
-                self.clearSystemPauseMark()
-                #if os(iOS)
-                // Terminal — release the chat playback session so ducked audio
-                // resumes. A superseded turn returned above, so a newer turn's
-                // session stays held.
-                self.deactivatePlaybackSessionIfNeeded()
-                #endif
-            }
-        )
+        return attempt
     }
 
-    /// Stop the active utterance (re-tap / external stop). Cancels playback
-    /// without firing the completion (the engine's cancel() owns that), resets to
-    /// idle, and announces for VoiceOver.
-    func stop() {
-        engine.cancel()
+    private func activityHandler(for token: Int) -> @MainActor @Sendable (SpeechActivity) -> Void {
+        { [weak self] activity in
+            guard let self, token == self.attempt, let messageID = self.speakingMessageID else { return }
+            switch activity {
+            case .startedPlaying:
+                guard self.state != .paused else { return }
+                self.clearSystemPauseMark()
+                self.state = .playing
+                AccessibilityAnnouncer.announce(LocalizedStringResource(
+                    "thread.speak.announce.reading", defaultValue: "Reading reply", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            case .fallbackStarted:
+                self.fallbackVoiceMessageIDs.insert(messageID)
+                if self.state != .paused {
+                    self.state = .playing
+                }
+            }
+        }
+    }
+
+    private func retirePlayback(_ token: Int) {
+        guard token == attempt, speakingMessageID != nil else { return }
+        liveStream = nil
         speakingMessageID = nil
         state = .idle
         clearSystemPauseMark()
         #if os(iOS)
         deactivatePlaybackSessionIfNeeded()
         #endif
+    }
+
+    /// Stop the active utterance (re-tap / external stop). Cancels playback
+    /// without firing the completion (the engine's cancel() owns that), resets to
+    /// idle, and announces for VoiceOver.
+    func stop() {
+        silentReset()
         AccessibilityAnnouncer.announce(LocalizedStringResource(
             "thread.speak.announce.stopped", defaultValue: "Stopped", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
     }
@@ -367,12 +411,7 @@ final class ThreadSpeaker {
     /// announce that `stop()` makes.
     private func silentReset() {
         engine.cancel()
-        speakingMessageID = nil
-        state = .idle
-        clearSystemPauseMark()
-        #if os(iOS)
-        deactivatePlaybackSessionIfNeeded()
-        #endif
+        retirePlayback(attempt)
     }
 
     /// Clear the system-pause bookkeeping. Called on EVERY transition that leaves
@@ -384,6 +423,8 @@ final class ThreadSpeaker {
     }
 
     #if os(iOS)
+    @ObservationIgnored private var holdsPlaybackSession = false
+
     /// Activate the iOS chat playback session before read-aloud starts or
     /// resumes — UNLESS CarPlay owns the session, in which case we ride it
     /// untouched (preserving CarPlay's single-activate / deactivate-once
@@ -392,6 +433,7 @@ final class ThreadSpeaker {
     private func activatePlaybackSessionIfNeeded() {
         guard !CarPlayRecordingService.anySessionActive else { return }
         try? SpokenAudioSession.configureAndActivate()
+        holdsPlaybackSession = true
     }
 
     /// Release the iOS chat playback session at a terminal state (completion or
@@ -399,6 +441,8 @@ final class ThreadSpeaker {
     /// ducked; the resume path re-activates. Skipped while CarPlay owns the
     /// session.
     private func deactivatePlaybackSessionIfNeeded() {
+        guard holdsPlaybackSession else { return }
+        holdsPlaybackSession = false
         guard !CarPlayRecordingService.anySessionActive else { return }
         try? SpokenAudioSession.deactivate()
     }
@@ -453,6 +497,12 @@ final class ThreadSpeaker {
     func handleAudioInterruption(_ type: AVAudioSession.InterruptionType) {
         switch type {
         case .began:
+            // End an open stream before another sentence or TTS fetch can
+            // start during the interruption. The saved reply remains readable.
+            if liveStream != nil {
+                silentReset()
+                return
+            }
             switch state {
             case .playing:
                 // Mirror the user-pause branch (position preserved, the turn's

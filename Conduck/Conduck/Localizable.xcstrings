@@ -1,6 +1,286 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "speech.math.formula" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "formula"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fórmula"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公式"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数式"
+          }
+        }
+      }
+    },
+    "settings.watch.streaming.text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show text as it arrives"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar el texto según llega"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时显示回复文字"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "届いた分からテキストを表示"
+          }
+        }
+      }
+    },
+    "settings.watch.streaming.requiresSpeech" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on “Speak replies aloud” to hear replies early. Lowering your wrist can interrupt a live reply."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa «Leer respuestas en voz alta» para empezar a escucharlas antes. Bajar la muñeca puede interrumpir una respuesta en directo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开“朗读回复”即可提前听到回复。放下手腕可能会中断实时回复。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "早めに聞くには「返信を音声で読み上げ」をオンにしてください。手首を下げるとリアルタイムの返信が中断されることがあります。"
+          }
+        }
+      }
+    },
+    "settings.streaming.completeOnly" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live replies are off for gateways set to “Complete replies only” in Personal AI."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las puertas de enlace con «Solo respuestas completas» en «IA personal» no ofrecen respuestas en directo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“个人 AI”中设为“仅显示完整回复”的网关不会实时回复。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「パーソナルAI」で「返信をまとめて表示」に設定したゲートウェイでは、リアルタイムの返信はオフになります。"
+          }
+        }
+      }
+    },
+    "settings.watch.streaming.help" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lowering your wrist can interrupt a live reply. Leave both options off for reliable background delivery."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bajar la muñeca puede interrumpir una respuesta en directo. Desactiva ambas opciones para recibir las respuestas en segundo plano de forma fiable."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放下手腕可能会中断实时回复。需要在后台稳定接收回复时，请关闭这两项。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手首を下げるとリアルタイムの返信が中断されることがあります。バックグラウンドで安定して受信するには両方をオフにしてください。"
+          }
+        }
+      }
+    },
+    "settings.watch.streaming.header" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live replies"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Respuestas en directo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时回复"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リアルタイムの返信"
+          }
+        }
+      }
+    },
+    "settings.carPlay.earlySpeech.help" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hear the first sentence while your AI continues. Switching to Maps stops speech and can interrupt the reply."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escucha la primera frase mientras tu IA sigue respondiendo. Al cambiar a Mapas, la lectura se detiene y la respuesta puede interrumpirse."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 还在回复时，即可先听第一句。切换到“地图”会停止朗读，也可能中断回复。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI が返信を書いている間に最初の文を聞けます。マップに切り替えると読み上げが止まり、返信が中断されることがあります。"
+          }
+        }
+      }
+    },
+    "settings.streaming.speech" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start speaking early"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar a leer antes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提前开始朗读"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信の完了前に読み上げる"
+          }
+        }
+      }
+    },
+    "carplay.error.replyInterrupted.speak" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The reply was interrupted."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se interrumpió la respuesta."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复已中断。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "応答が中断されました。"
+          }
+        }
+      }
+    },
+    "speech.live.stop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop speaking"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detener lectura"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止朗读"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み上げを停止"
+          }
+        }
+      }
+    },
     "" : {
       "localizations" : {
         "zh-Hans" : {
@@ -60024,25 +60304,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Replies to anything you ask on Apple Watch — using the Action Button, Control Center, or the Ask button — are spoken aloud on your wrist."
+            "value" : "Your watch reads replies aloud only when you ask by voice."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 Apple Watch 上通过操作按钮、控制中心或“提问”按钮提出的问题，回复都会在手表上朗读。"
+            "value" : "只有用语音提问时，手表才会自动朗读回复。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las respuestas a lo que preguntes en Apple Watch, con el botón de acción, el centro de control o el botón Preguntar, se leen en voz alta en tu reloj."
+            "value" : "Tu reloj solo lee en voz alta las respuestas a preguntas que haces por voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple Watchのアクションボタン、コントロールセンター、質問ボタンからの質問への返信は、Watchで読み上げます。"
+            "value" : "音声で質問したときだけ、Apple Watch が返信を読み上げます。"
           }
         }
       }

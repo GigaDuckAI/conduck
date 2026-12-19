@@ -418,14 +418,9 @@ final class WatchSessionManager: NSObject, WCSessionDelegate, ObservableObject {
             }
         }
 
-        // "Replies on Apple Watch" auto-speak toggle. A plain bool (no monotonic
-        // timestamp needed — latest WCSession write wins, FIFO-ordered), couriered
-        // here so it reaches the wrist reliably instead of via KVS-only (which is
-        // a laggy cold-launch fallback on watchOS). Persist to the App-Group mirror
-        // that `WatchSettingsReader.readRepliesAloud()` now reads first.
-        if let readAloud = payload[Constants.watchReadRepliesAloudKey] as? Bool {
-            WatchSettingsReader.shared.cacheReadRepliesAloud(readAloud)
-        }
+        // A delayed settings broadcast must not re-enable speech after
+        // a newer settings pull disabled it. Apply all four values together.
+        WatchSettingsReader.shared.cacheStreamingOptions(from: payload)
 
         // A pull can race a queued broadcast. Apply the gateway snapshot,
         // including its credentials, in one synchronous MainActor turn. Both

@@ -121,6 +121,8 @@ enum WatchConverseCompletionVerdict {
         body: Data?,
         transportError: Error?,
         registryEntryPresent: Bool,
+        streaming: Bool = false,
+        explicitlyStopped: Bool = false,
         responseOverCap: Bool = false,
         trustSignals: RemoteAgentTrustEvaluator.AttemptTrustSignals = .empty
     ) -> WatchConverseCompletionVerdict {
@@ -178,7 +180,19 @@ enum WatchConverseCompletionVerdict {
                     break
                 }
             }
+            if streaming, let failure = transportError as? AppError {
+                return .failure(kind: .classifiedBody(.init(appError: failure, wireCode: nil)),
+                                conversationID: conversationID)
+            }
             if let urlError = transportError as? URLError, urlError.code == .cancelled {
+                // A suspended or evicted transfer can report cancellation
+                // without the user having pressed Stop. Never leave it
+                // waiting under the background lane's silent-cancel rule.
+                if streaming && !explicitlyStopped {
+                    return .failure(kind: .classifiedBody(.init(appError: .remoteAgentStreamInterrupted,
+                                                                 wireCode: nil)),
+                                    conversationID: conversationID)
+                }
                 return registryEntryPresent
                     ? .cleanupOnly
                     : .failure(kind: .cancelledAcrossLaunch, conversationID: conversationID)
@@ -200,7 +214,7 @@ enum WatchConverseCompletionVerdict {
         // behaviour this branch replaces. Pinned in
         // `WatchConverseCompletionVerdictTests`.
         if let body,
-           let classified = RemoteAgentClient.classifyBodyError(status: httpStatus, body: body) {
+           let classified = RemoteAgentClient.classifyBodyError(status: httpStatus, body: body, streaming: streaming) {
             return .failure(kind: .classifiedBody(classified), conversationID: conversationID)
         }
         if backend.statusMap.map(httpStatus) != nil {

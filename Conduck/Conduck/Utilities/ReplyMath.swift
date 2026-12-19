@@ -2,7 +2,7 @@
 
 // Protect equations before Markdown consumes their escapes, stars and subscripts.
 // Textual's math extension runs *after* Markdown, so only pass it one isolated,
-// literal expression at a time. Leave the stored reply, copying, speech and the
+// literal expression at a time. Leave the stored reply, copying and the
 // rest of the Markdown document (including its single selection context) alone.
 // The Watch can style the surrounding prose while the equations are masked.
 
@@ -19,6 +19,33 @@ struct ReplyMathParser: MarkupParser {
     init(plainText: Bool = false, stylePlainText: (@MainActor (String) -> AttributedString)? = nil) {
         self.plainText = plainText
         self.stylePlainText = stylePlainText
+    }
+
+    /// Reuse delimiter recognition without constructing a single attachment.
+    /// Keep simple arithmetic and numeric fractions. Reading out a TeX macro
+    /// or guessing the meaning of a compound expression is worse than a cue.
+    static func speechText(_ text: String) -> String {
+        let expressions = spans(in: text)
+        guard !expressions.isEmpty else { return text }
+        let cue = String(localized: "speech.math.formula", defaultValue: "formula",
+                         bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        var output = ""
+        var start = text.startIndex
+        for expression in expressions {
+            output += text[start..<expression.range.lowerBound]
+            let value = expression.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let fraction = value.wholeMatch(of: #/\\frac\{([0-9]+)\}\{([0-9]+)\}/#) {
+                output += "\(fraction.1)/\(fraction.2)"
+            } else if value.utf8.count <= 64,
+                      value.wholeMatch(of: #/[a-zA-Z0-9+\-−×÷=., ]+/#) != nil {
+                output += value
+            } else {
+                output += " \(cue) "
+            }
+            start = expression.range.upperBound
+        }
+        output += text[start...]
+        return output
     }
 
     private func prose(_ text: String) -> AttributedString {

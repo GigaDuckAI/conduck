@@ -67,6 +67,59 @@ final class ConverseTurnHandle: Equatable {
     @ObservationIgnored private var draftClosed = false
     nonisolated static let draftByteLimit = 32 * 1024
 
+    // The same identity follows the speaker from the live row to the
+    // durable message. Never reconstruct speech from clipped display text.
+    nonisolated let replyMessageID = UUID()
+    @ObservationIgnored private var speechPrefix = ""
+    @ObservationIgnored private var prefixClosed = false
+    @ObservationIgnored private var segmenter = ReplySpeechSegmenter()
+    @ObservationIgnored private var speech: ReplySpeechStream?
+    @ObservationIgnored private var ended = false
+
+    // Two iPad windows can display the same live turn. Both observe the
+    // speaker that accepted Listen, including when an interruption or
+    // another playback retires it. The window owns its speaker's lifetime.
+    private weak var speechOwner: ThreadSpeaker?
+    var isListening: Bool { speechOwner?.speakingMessageID == replyMessageID }
+
+    func toggleSpeech(using speaker: ThreadSpeaker) {
+        guard !ended else { return }
+        let stopping = isListening
+        speech?.cancel()
+        guard !stopping, let handle = speaker.beginStream(messageID: replyMessageID) else { return }
+        speech = handle
+        speechOwner = speaker
+        segmenter = ReplySpeechSegmenter()
+        segmenter.append(speechPrefix).forEach { handle.append($0) }
+    }
+
+    private func receiveSpeech(_ delta: String) {
+        // A bounded copy for an explicit Listen tap partway through. The
+        // full validated answer supplies the tail, even past the preview cap.
+        guard !prefixClosed, speechPrefix.utf8.count < ReplySpeechSegmenter.earlyLimit else { return }
+        let remaining = ReplySpeechSegmenter.earlyLimit - speechPrefix.utf8.count
+        guard delta.utf8.count <= remaining else {
+            // A large final event is common. Do not retain or split it,
+            // or attach a later event to the wrong end of this prefix.
+            prefixClosed = true
+            return
+        }
+        speechPrefix += delta
+        if let speech, speech.isActive {
+            segmenter.append(delta).forEach { speech.append($0) }
+        }
+    }
+
+    func finishSpeech(_ reply: String) {
+        ended = true
+        guard let speech, speech.isActive else { return }
+        self.speech = nil // The durable bubble and its speaker now own Stop.
+        do {
+            try segmenter.finish(reply).forEach { speech.append($0) }
+            speech.finish()
+        } catch { speech.fail() }
+    }
+
     init(userMessageID: UUID, startedAt: Date) {
         self.userMessageID = userMessageID
         self.startedAt = startedAt
@@ -76,7 +129,9 @@ final class ConverseTurnHandle: Equatable {
     /// only cost one preview's worth of layout. The full answer arrives via
     /// the ordinary persisted message, with its formatting and actions.
     func appendReplyDelta(_ delta: String) {
-        guard !draftClosed, !delta.isEmpty else { return }
+        guard !ended, !delta.isEmpty else { return }
+        receiveSpeech(delta)
+        guard !draftClosed else { return }
         let previousCount = bufferedReply.utf8.count
         // Charge even discarded scalars. A flood of leading whitespace or
         // invisible controls must not consume the main actor's whole turn.
@@ -112,6 +167,10 @@ final class ConverseTurnHandle: Equatable {
     /// Terminal for this attempt. A late delegate hop cannot resurrect it
     /// even if a retry has already begun on the same user message.
     func clearReplyDraft() {
+        ended = true
+        speech?.cancel()
+        speech = nil
+        speechPrefix = ""
         draftClosed = true
         draftPublication?.cancel()
         draftPublication = nil

@@ -1393,6 +1393,47 @@ final class WatchSettingsReader {
         appGroupDefaults.set(speak, forKey: Constants.watchReadRepliesAloudKey)
     }
 
+    /// Both options are opt-in and device-specific. A gateway explicitly
+    /// set to complete replies on the paired phone vetoes either option.
+    /// Never apply a partial snapshot from an older phone.
+    func cacheStreamingOptions(from payload: [String: Any]) {
+        let latest = appGroupDefaults.double(forKey: Constants.watchStreamingRevisionKey)
+        guard let revision = payload[Constants.watchStreamingRevisionKey] as? Double else {
+            // Previous iPhone versions send only the arrival toggle.
+            if latest == 0, let read = payload[Constants.watchReadRepliesAloudKey] as? Bool {
+                cacheReadRepliesAloud(read)
+            }
+            return
+        }
+        guard revision.isFinite, revision > latest,
+              let read = payload[Constants.watchReadRepliesAloudKey] as? Bool,
+              let text = payload[Constants.watchStreamRepliesKey] as? Bool,
+              let speech = payload[Constants.watchStartSpeakingEarlyKey] as? Bool,
+              let blocked = payload[Constants.watchDisableStreamingRefsKey] as? [String] else { return }
+        cacheReadRepliesAloud(read)
+        appGroupDefaults.set(text, forKey: Constants.watchStreamRepliesKey)
+        appGroupDefaults.set(speech, forKey: Constants.watchStartSpeakingEarlyKey)
+        appGroupDefaults.set(blocked, forKey: Constants.watchDisableStreamingRefsKey)
+        appGroupDefaults.set(revision, forKey: Constants.watchStreamingRevisionKey)
+    }
+
+    func streamingOptions(
+        for ref: String, source: WatchCaptureSource?, active: Bool,
+        conversationID: UUID, inFlightConversationID: UUID?
+    ) -> WatchReplyStream.Options? {
+        guard active, source != nil, conversationID == inFlightConversationID,
+              let blocked = appGroupDefaults.object(forKey: Constants.watchDisableStreamingRefsKey) as? [String],
+              !blocked.contains(ref) else { return nil }
+        let text = appGroupDefaults.bool(forKey: Constants.watchStreamRepliesKey)
+        let speech = WatchAutoSpeakVerdict.shouldAutoSpeak(
+            source: source,
+            replyConversationID: conversationID,
+            inFlightConversationID: inFlightConversationID,
+            toggleOn: readRepliesAloud() && appGroupDefaults.bool(forKey: Constants.watchStartSpeakingEarlyKey)
+        )
+        return text || speech ? .init(showText: text, speak: speech) : nil
+    }
+
     // MARK: - First-run welcome (one-time, Watch-local)
 
     /// Whether the one-time Watch welcome (`WatchOnboardingView`) has already

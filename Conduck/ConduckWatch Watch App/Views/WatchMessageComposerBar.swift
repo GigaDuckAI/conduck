@@ -77,28 +77,56 @@ struct WatchMessageComposerBar: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 6) {
-            // Native watchOS field — kept for its tap-to-modal entry (tap →
-            // system scribble/dictation/keyboard sheet); the inline field is just
-            // a launcher + draft display. The default style's rounded chrome has a
-            // tall intrinsic height that OVERFLOWS the layout frame (SwiftUI never
-            // clips overflow), so a bare `.frame(maxHeight:)` left it towering over
-            // the mic. We DON'T layer a custom shape (`.textFieldStyle(.plain)`
-            // doesn't suppress the system chrome on watchOS → double-shape); instead
-            // we bound the frame and `.clipShape` the chrome to a compact pill that
-            // matches the mic. Clipping the chrome (not adding a shape) sidesteps the
-            // double-shape artifact entirely.
-            TextField(
-                LocalizedStringResource("Message", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                text: $draft
-            )
-            .font(.caption)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .focused($fieldFocused)
-            .disabled(isInFlight || isRecording)
-            .controlSize(.small)
-            .frame(maxWidth: .infinity, minHeight: Self.controlHeight, maxHeight: Self.controlHeight)
-            .clipShape(RoundedRectangle(cornerRadius: Self.controlHeight / 2, style: .continuous))
+            if isInFlight, recordingService.liveReply?.conversationID == conversationID,
+               case .waiting(let startedAt) = recordingService.state {
+                // A disabled Message field wastes the one line that stays
+                // visible when a long answer pushes the status off screen.
+                HStack(spacing: 5) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .frame(width: 14, height: 14)
+                        .tint(AppColors.brandAmber)
+                    Text(ThinkingIndicator.label(phase: .answering, backendName: ""))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let elapsed = context.date.timeIntervalSince(startedAt)
+                        if elapsed > 3 {
+                            Text(ThinkingStage.clock(elapsed))
+                                .monospacedDigit()
+                                .fixedSize()
+                                .foregroundStyle(AppColors.textTertiary)
+                        }
+                    }
+                    .fixedSize()
+                }
+                .font(.caption2)
+                .foregroundStyle(AppColors.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                // Native watchOS field — kept for its tap-to-modal entry (tap →
+                // system scribble/dictation/keyboard sheet); the inline field is just
+                // a launcher + draft display. The default style's rounded chrome has a
+                // tall intrinsic height that OVERFLOWS the layout frame (SwiftUI never
+                // clips overflow), so a bare `.frame(maxHeight:)` left it towering over
+                // the mic. We DON'T layer a custom shape (`.textFieldStyle(.plain)`
+                // doesn't suppress the system chrome on watchOS → double-shape); instead
+                // we bound the frame and `.clipShape` the chrome to a compact pill that
+                // matches the mic. Clipping the chrome (not adding a shape) sidesteps the
+                // double-shape artifact entirely.
+                TextField(
+                    LocalizedStringResource("Message", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                    text: $draft
+                )
+                .font(.caption)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .focused($fieldFocused)
+                .disabled(isInFlight || isRecording)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, minHeight: Self.controlHeight, maxHeight: Self.controlHeight)
+                .clipShape(RoundedRectangle(cornerRadius: Self.controlHeight / 2, style: .continuous))
+            }
 
             Button(action: trailingAction) {
                 Image(systemName: trailingSymbol)
