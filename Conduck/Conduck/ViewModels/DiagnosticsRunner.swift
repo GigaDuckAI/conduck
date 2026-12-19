@@ -575,7 +575,9 @@ final class DiagnosticsRunner {
     // Populated only by the explicit report action; never a setup check.
     private var factPendingRetry = "not-read"
     private let pendingRetrySnapshot: @Sendable () async -> PendingRetryDiagnosticSnapshot?
-    private var factStorage = "unknown"
+    // Disk space is for display on this device only (privacy reason 85F4.1).
+    private static let storageCheckID = "capability.storage"
+    private let storageCapacity: @MainActor () -> Int64?
     /// Chunk-2 capability facts (platform-scoped; `"n/a"` where inapplicable).
     private var factBackgroundRefresh = "n/a"
     private var factScreenRecording = "n/a"
@@ -649,6 +651,7 @@ final class DiagnosticsRunner {
         fileTransferProbe: (@Sendable (SettingsManager.FileTransferSnapshot) async -> FileTransferTestResult)? = nil,
         voicePermissions: (@Sendable () -> (microphone: DiagnosticPermissionState, speech: DiagnosticPermissionState))? = nil,
         fileTransferCleanupWillRefresh: (@Sendable () async -> Void)? = nil,
+        storageCapacity: (@MainActor () -> Int64?)? = nil,
         pendingRetrySnapshot: (@Sendable () async -> PendingRetryDiagnosticSnapshot?)? = nil
     ) {
         self.focusedRef = focusedRef
@@ -658,6 +661,7 @@ final class DiagnosticsRunner {
         self.fileTransferProbe = fileTransferProbe
         self.voicePermissions = voicePermissions
         self.fileTransferCleanupWillRefresh = fileTransferCleanupWillRefresh
+        self.storageCapacity = storageCapacity ?? { Self.appGroupFreeBytes() }
         self.pendingRetrySnapshot = pendingRetrySnapshot ?? { await PendingRetryStore.shared.diagnosticSnapshot() }
         #if os(iOS)
         self.watchHealthTransport = watchHealthTransport ?? WCSessionWatchHealthTransport()
@@ -843,7 +847,7 @@ final class DiagnosticsRunner {
         // metadata decode / volume capacity), no network, no prompt.
         let stuckShareCount = await SharedInboxDrainer.shared.diagnosticStuckCount()
         let shareTargetsHealthy = Self.shareTargetsSnapshotHealthy(hasGateways: !refs.isEmpty)
-        let storageFreeBytes = Self.appGroupFreeBytes()
+        let storageFreeBytes = storageCapacity()
         // Recent FAILED sends — the same singleton-diagnostic-accessor idiom as
         // the two reads above, and deliberately on THIS tier: a local Core Data
         // read, no egress, no billing, so it refreshes on every rebuild and is
@@ -1056,16 +1060,12 @@ final class DiagnosticsRunner {
             )
         }
 
-        // Storage (all platforms) — probed on the App-Group volume (where the
-        // store, share inbox, and attachment staging live). Hidden when healthy
-        // OR unknown (nil probe ≠ healthy, but an "unknown" row is pure noise —
-        // the copy block still carries the bucket). Amber both tiers: low
-        // storage is recoverable, a red would over-bubble it.
+        // A low-space warning belongs on this device. The shared report omits
+        // both the amount and any indication of whether this row appeared.
         var storageRow: DiagnosticCheck?
-        factStorage = Self.storageBucket(freeBytes: storageFreeBytes)
         if let storageState = Self.storageRowState(freeBytes: storageFreeBytes) {
             storageRow = DiagnosticCheck(
-                id: "capability.storage",
+                id: Self.storageCheckID,
                 title: String(localized: "diagnostics.capability.storage", defaultValue: "Storage", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
                 category: .capability,
                 tier: .autoRead,
@@ -2797,7 +2797,7 @@ final class DiagnosticsRunner {
             ? factSpeechPermission
             : "not used (\(factSpeechPermission))"
         lines.append("Mic: \(factMicPermission) · Speech: \(speechField) · Notif: \(factNotificationPermission) · Camera: \(factCamera)")
-        lines.append("ShareInbox: stuck=\(factShareInboxStuck) targets=\(factShareTargetsHealthy) · PendingRetry: \(factPendingRetry) · Storage: \(factStorage)")
+        lines.append("ShareInbox: stuck=\(factShareInboxStuck) targets=\(factShareTargetsHealthy) · PendingRetry: \(factPendingRetry)")
 
         // TTS outcomes — the device-local forensic ring (privacy-safe tokens ONLY:
         // surface / outcome / stage / bucketed error code / typed key state /
@@ -2839,7 +2839,7 @@ final class DiagnosticsRunner {
         lines.append(contentsOf: Self.failedSendLines(factFailedSends, now: Date()))
 
         lines.append("--")
-        for check in checks {
+        for check in checks where check.id != Self.storageCheckID {
             var marker: String
             switch check.status {
             case .passed:
@@ -4000,10 +4000,8 @@ final class DiagnosticsRunner {
         return values?.volumeAvailableCapacityForImportantUsage
     }
 
-    /// (status, detail) for the storage row, or nil = row hidden (healthy ≥
-    /// 500 MB, or unknown — an "unknown" row is noise; the copy block still
-    /// carries the bucket). Amber both tiers: low storage is recoverable, a
-    /// red would over-bubble it.
+    /// Hide the row when free space is sufficient or unknown. Both warning
+    /// levels remain recoverable, so neither should make the checklist red.
     static func storageRowState(freeBytes: Int64?) -> (status: DiagnosticStatus, detail: String)? {
         guard let freeBytes else { return nil }
         let mb = freeBytes / (1024 * 1024)
@@ -4012,15 +4010,6 @@ final class DiagnosticsRunner {
             return (.warning, String(localized: "diagnostics.capability.storage.critical", defaultValue: "Storage is critically low (\(mb) MB free) — attachments, shared items, and sync can fail. Free up space.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
         }
         return (.warning, String(localized: "diagnostics.capability.storage.low", defaultValue: "Storage is low (\(mb) MB free) — attachments, shared items, and sync may fail.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-    }
-
-    /// Copy-block bucket for the storage probe: ok / low / critical / unknown.
-    static func storageBucket(freeBytes: Int64?) -> String {
-        guard let freeBytes else { return "unknown" }
-        let mb = freeBytes / (1024 * 1024)
-        if mb < 100 { return "critical" }
-        if mb < 500 { return "low" }
-        return "ok"
     }
 
     /// Share-sheet picker snapshot health: nil = no gateways configured (no

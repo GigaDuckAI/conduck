@@ -615,11 +615,23 @@ final class DiagnosticsRunnerTests: XCTestCase {
                       "copy block carries the camera permission fact:\n\(block)")
         XCTAssertTrue(block.contains("partial="),
                       "copy block carries the partially-configured gateway count:\n\(block)")
-        XCTAssertTrue(block.contains("ShareInbox:") && block.contains("PendingRetry:") && block.contains("Storage:"),
+        XCTAssertTrue(block.contains("ShareInbox:") && block.contains("PendingRetry:"),
                       "copy block carries the silent-failure facts line:\n\(block)")
         for needle in ["http", "://", "Bearer ", "custom_"] {
             XCTAssertFalse(block.contains(needle), "copy block leaked '\(needle)':\n\(block)")
         }
+    }
+
+    func testLowStorageWarningStaysOnDeviceWhenCopyingDiagnostics() async throws {
+        let runner = DiagnosticsRunner(storageCapacity: { 42 * 1024 * 1024 })
+        await runner.runAutoReads()
+        let row = try XCTUnwrap(runner.checks.first { $0.id == "capability.storage" })
+        XCTAssertEqual(row.status, .warning)
+        let report = await runner.prepareCopyBlock()
+        XCTAssertFalse(report.contains("Storage:"))
+        XCTAssertFalse(report.contains("[warn] " + row.title))
+        XCTAssertFalse(report.contains(try XCTUnwrap(row.detail)))
+        XCTAssertTrue(runner.checks.contains(row))
     }
 
     /// The rule that replaced the per-gateway rows entirely: a gateway holding

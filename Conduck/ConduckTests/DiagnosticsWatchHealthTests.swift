@@ -9,7 +9,7 @@
 // decode (`[:]`/version-less → unsupported, NEVER an all-unknown report), the
 // fake-transport query round trip (reply / no-response / stale-snapshot
 // preservation), the lock-backed one-shot latch under real concurrency, and
-// the pure Phase-D rules (storage buckets, pending-retry TTL math, custom-STT
+// the pure Phase-D rules (storage warnings, pending-retry TTL math, custom-STT
 // ordinal, background-refresh LPM disambiguation).
 //
 // Isolation: everything here is pure or fake-transport-driven — no WCSession,
@@ -296,23 +296,19 @@ final class DiagnosticsWatchHealthTests: XCTestCase {
 
     /// Storage thresholds: nil = unknown (hidden, NEVER healthy-green); ≥500 MB
     /// hidden; <500 low; <100 critical — amber both tiers.
-    func testStorageRowStateAndBuckets() {
+    func testStorageWarningThresholds() {
         let mb: (Int64) -> Int64 = { $0 * 1024 * 1024 }
 
         XCTAssertNil(DiagnosticsRunner.storageRowState(freeBytes: nil), "unknown probe → hidden row")
-        XCTAssertEqual(DiagnosticsRunner.storageBucket(freeBytes: nil), "unknown")
 
         XCTAssertNil(DiagnosticsRunner.storageRowState(freeBytes: mb(600)))
-        XCTAssertEqual(DiagnosticsRunner.storageBucket(freeBytes: mb(600)), "ok")
         XCTAssertNil(DiagnosticsRunner.storageRowState(freeBytes: mb(500)), "exactly 500 MB is healthy")
 
         let low = DiagnosticsRunner.storageRowState(freeBytes: mb(300))
         XCTAssertEqual(low?.status, .warning)
-        XCTAssertEqual(DiagnosticsRunner.storageBucket(freeBytes: mb(300)), "low")
 
         let critical = DiagnosticsRunner.storageRowState(freeBytes: mb(50))
         XCTAssertEqual(critical?.status, .warning, "critical stays amber — never over-bubbles to red")
         XCTAssertTrue(critical?.detail.contains("critically") ?? false)
-        XCTAssertEqual(DiagnosticsRunner.storageBucket(freeBytes: mb(50)), "critical")
     }
 }
