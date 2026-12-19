@@ -4,102 +4,91 @@
 
 <h1 align="center">Conduck</h1>
 
-<p align="center"><strong>Your AI. Every Apple device. No Conduck middleman.</strong></p>
-
 <p align="center">
-  The native Apple client for the AI you choose — your own server, a local model, or OpenRouter.<br />
-  One conversation across iPhone, iPad, Mac, Apple Watch, and CarPlay.
+  <strong>A native Apple client for your own AI.</strong><br />
+  Connect to an OpenAI-compatible server or OpenRouter from iPhone, iPad, Mac, Apple Watch and CarPlay.
 </p>
 
 <p align="center">
   <a href="https://apps.apple.com/app/id6773045286">
-    <img src="https://conduck.com/download-on-app-store.svg" height="40" alt="Download Conduck on the App Store" />
+    <img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" height="40" alt="Download Conduck on the App Store" />
   </a>
 </p>
 
 <p align="center">
-  <a href="https://conduck.com/#film">Watch the 40-second film</a>
+  <a href="https://conduck.com/#film">Watch the one-minute tour</a>
   ·
   <a href="https://conduck.com/setup/">Setup guide</a>
+  ·
+  <a href="CHANGELOG.md">Changelog</a>
   ·
   <a href="https://conduck.com/discord/">Discord</a>
 </p>
 
-[![Conduck on Mac, iPad, iPhone, Apple Watch, and CarPlay. Watch the 40-second product demo.](https://conduck.com/media/conduck-film-poster-v1.jpg)](https://conduck.com/#film)
+[![Watch Conduck in action on Mac, iPad, iPhone, Apple Watch and CarPlay](https://conduck.com/media/conduck-film-poster-v2.jpg)](https://conduck.com/#film)
 
-Conduck is the app, not the AI. There is no model inside it and no Conduck account to create: you connect the AI you already use, and your device talks to it directly under your own keys. The code is open source under Apache-2.0.
+Your device connects directly to the server or provider you choose. You bring the model and any required keys. There's no Conduck account, relay server or tracking. The client is [open source](LICENSE).
 
-## Why Conduck
+## What's new in 2.0
 
-<table>
-<tr>
-<td width="33%" valign="top">
-<h3>🎙️ Ask from anywhere</h3>
-<p>Action Button, Control Center, Shortcuts, the Mac menu bar, a hotkey, your Watch, or CarPlay.</p>
-</td>
-<td width="33%" valign="top">
-<h3>🔄 One chat, every device</h3>
-<p>Start on the Mac, check the reply on your wrist. Synced through your own private iCloud.</p>
-</td>
-<td width="33%" valign="top">
-<h3>📎 Talk, type, or share</h3>
-<p>Dictate on-device, attach photos and files, or use Screenshot & Ask on Mac.</p>
-</td>
-</tr>
-<tr>
-<td width="33%" valign="top">
-<h3>🗂️ A desk for your projects</h3>
-<p>Collect notes, screenshots, and files. Hand a project to your AI when you're ready.</p>
-</td>
-<td width="33%" valign="top">
-<h3>📊 See what you use</h3>
-<p>Tokens, speed, and reliability per model and device, measured on your device only.</p>
-</td>
-<td width="33%" valign="top">
-<h3>🔒 Nobody in the middle</h3>
-<p>No Conduck server, no account, no analytics or tracking. Your keys, your AI.</p>
-</td>
-</tr>
-</table>
+This section describes the source in this repository. Check the [App Store listing](https://apps.apple.com/app/id6773045286) for the version available on your device.
 
-<sub>Requires iOS, iPadOS, macOS, and watchOS 26.5 or later. The Mac app needs Apple silicon. CarPlay runs through the iPhone app.</sub>
+- **Read or listen sooner.** With a compatible server, follow an answer as it arrives in Chats and Work. Tap the speaker to listen. **Settings → Personal AI → Stream replies** is on by default in the Mac main window. It starts off on iPhone and iPad for more reliable background delivery.
+- **Start listening on your wrist or in the car.** Turn on early speech separately for Apple Watch and CarPlay from your iPhone. Watch can also show live text.
+- **Read equations, copy code and scroll tables.** Common LaTeX formulas render locally, even in older chats and on Apple Watch. On iPhone, iPad and Mac, copy a single code block or scroll a wide table sideways.
+- **Send photos on a slow connection.** On iPhone and iPad, see upload progress, stop a stalled send and retry from the chat. Double-tap a photo to zoom in or out.
 
-## Get started
+<details>
+<summary><strong>Live reply settings by device</strong></summary>
 
-Free, with no account needed. Pick the one that sounds like you:
+| Where | Setting | Default |
+|---|---|---|
+| Mac main window | Settings → Personal AI → Stream replies | On |
+| iPhone and iPad | Settings → Personal AI → Stream replies | Off |
+| Apple Watch text | On iPhone, Settings → Apple Watch → Show text as it arrives | Off |
+| Apple Watch voice | On iPhone, Settings → Apple Watch → Speak replies aloud, then Start speaking early | Off |
+| CarPlay voice | On iPhone, Settings → Personal AI → CarPlay → Start speaking early | Off |
 
-<table>
-<tr>
-<td width="33%" valign="top">
-<h3>✨ “I just want to try it.”</h3>
-<p>Tap <b>Sign in with OpenRouter</b> in the app. You're chatting in about a minute, no server needed.</p>
-</td>
-<td width="33%" valign="top">
-<h3>🖥️ “I run models myself.”</h3>
-<p>Add your Ollama, LM Studio, or any OpenAI-compatible server by its address.</p>
-</td>
-<td width="33%" valign="top">
-<h3>🤖 “I run an AI agent.”</h3>
-<p>Pair OpenClaw, Hermes, or your own agent with <a href="https://github.com/gigaduckai/conduck-connect"><code>conduck-connect</code></a> for tools, memory, and file sharing.</p>
-</td>
-</tr>
-</table>
+**In the background.** Switching apps or locking the screen can interrupt a live answer. Lowering your wrist or switching to Maps stops early speech. Conduck tries to save the answer while the system allows. The Mac menu bar always waits for a complete reply.
 
-Step-by-step for each path: **[setup guide →](https://conduck.com/setup/)**
+**Choose per connection.** Under **Personal AI → By gateway**, choose **Default**, **Always stream** or **Complete replies only**. The first two choices apply to Chats and Work. Choosing complete replies on iPhone also turns off live text and early speech for that gateway on the paired Watch and in CarPlay.
+
+**Stop or retry.** Tap the speaker again to silence it. The composer's **Stop** button cancels the request locally. A server may already have acted, so check the conversation before retrying. If a server refuses streaming, **Send without streaming** makes a new attempt without changing your preference. Conduck never resends automatically.
+
+</details>
+
+## Connect your AI
+
+| If you use… | Start here |
+|---|---|
+| **OpenRouter** | Choose **Sign in with OpenRouter** or paste an API key, then pick a hosted model. |
+| **Ollama, LM Studio or another OpenAI-compatible server** | Add a reachable server address and model for chat and inline attachments. |
+| **OpenClaw, Hermes or a custom agent** | Pair with [conduck-connect](https://github.com/GigaDuckAI/conduck-connect). Work file exchange requires an agent gateway and a separate file server. |
+
+The [setup guide](https://conduck.com/setup/) walks through each option. The free app supports three active Work projects and three configured gateways. OpenRouter doesn't count toward the gateway limit. Conduck Pro lifts both limits. Your providers may charge for their services separately.
+
+Requires iOS, iPadOS, macOS or watchOS 26.5 or later. Mac requires Apple silicon. CarPlay runs through the iPhone app.
+
+## Everyday use
+
+- **Ask from anywhere.** Dictate with the Action Button, Control Center or Shortcuts. On Mac, use a hotkey, the menu bar or Screenshot &amp; Ask.
+- **Gather material in Work.** Collect notes, screenshots and files in a project. Review what to share before sending a brief to your AI.
+- **Continue on another device.** Start a chat on your Mac and read the reply on your wrist with private iCloud sync. Only the completed answer syncs.
+- **Check usage.** Compare reported token counts, speed and reliability by model and device. Usage records can sync through your private iCloud account when content sync is on.
 
 ## Private by design
 
-Your devices keep the library. Your chosen AI answers the requests. No Conduck-operated server sits anywhere in the path.
+Chats and projects live on your devices. Credentials stay in Keychain. Your chosen gateway, model provider or cloud voice service may retain what you send under its own policies.
 
 [![Conduck architecture: direct connections to your chosen AI, local storage, separate Apple sync services, and the voice-message flow.](docs/images/conduck-architecture.png)](docs/images/conduck-architecture.png)
 
 <details>
 <summary>Read the diagram as text</summary>
 
-- **Connect.** Conduck sends context from local conversation history directly to your chosen agent gateway or model endpoint. Each chat stays bound to its connection. An agent gateway can run tools and jobs; a plain model endpoint provides chat and inline attachments. Gateway file exchange uses a separately configured file server. No Conduck-operated server sits in these paths.
-- **Store.** Chats, projects and Work materials live on your devices; API keys and tokens live in Keychain. Eligible Work files can sync, while large files stay on their original device. Your chosen gateways and providers may retain the information you send under their own policies.
-- **Sync.** Content uses private CloudKit, selected settings use iCloud's key-value store, and credentials use end-to-end encrypted iCloud Keychain. These services synchronize independently and can take time. Turning content sync off keeps local and existing cloud copies; settings and key sync continue separately. Watch chats use CloudKit, while setup and keys come from the paired iPhone; Work file bytes do not sync to Watch.
-- **Speak.** On iPhone, iPad and Mac, Conduck records, transcribes, saves the text, assembles context, asks your AI and saves the reply. Apple speech is the default. Optional cloud speech receives audio for transcription or reply text for read-aloud. Recordings stay out of chat history, though local retry and relay copies can remain. Work captures reach AI only through an explicit handoff.
+- **Connect.** Conduck sends context from local conversation history directly to your chosen agent gateway or model endpoint. Each chat stays bound to its connection. An agent gateway can run tools and jobs. A plain model endpoint provides chat and inline attachments. Gateway file exchange uses a separately configured file server. No Conduck-operated server sits in these paths.
+- **Store.** Eligible Work files can sync, while large files stay on their original device.
+- **Sync.** Content uses private CloudKit, selected settings use iCloud's key-value store, and credentials use end-to-end encrypted iCloud Keychain. These services synchronize independently and can take time. Turning content sync off keeps local and existing cloud copies. Settings and key sync continue separately. Watch chats use CloudKit, while setup and keys come from the paired iPhone. Work file bytes do not sync to Watch.
+- **Speak.** On iPhone, iPad and Mac, Conduck records, transcribes, saves the text, assembles context, asks your AI and saves the reply. Apple speech is the default. Optional cloud speech receives audio for transcription or reply text for read-aloud. Early speech may send several passages to the voice provider before a reply finishes. Recordings stay out of chat history, though local retry and relay copies can remain. Work captures reach AI only through an explicit handoff.
 
 Architecture illustration based on source reviewed 22 September 2026.
 
@@ -112,11 +101,11 @@ Architecture illustration based on source reviewed 22 September 2026.
 | | Official app | Your own build |
 |---|---|---|
 | **Get it** | [App Store](https://apps.apple.com/app/id6773045286) | Build from this repository |
-| **Terms** | Individuals, including professional use; [organizations need a separate agreement](https://conduck.com/terms/) | Apache-2.0, including commercial use |
+| **Terms** | Individuals, including professional use. [Organizations need a separate agreement](https://conduck.com/terms/). | Apache-2.0, including commercial use |
 | **Name and art** | Conduck | “Conduck Community” with placeholder art |
 | **CarPlay** | Included | Not included (needs Apple's per-team entitlement) |
 
-The official app is built from this same source, plus branding, signing, and the CarPlay entitlement — no functional code is withheld.
+All app features and purchase logic are in this repository. The official build adds branding, signing, the CarPlay entitlement and the App Store product identifier. Community builds do not offer a Pro purchase.
 
 ### Build from source
 
@@ -126,41 +115,18 @@ The official app is built from this same source, plus branding, signing, and the
 
 An unsigned simulator build can't save keys, so a gateway added there won't persist — see [QA mode](docs/qa/qa-mode.md) or [building for your own devices](CONTRIBUTING.md#building-from-source). If you redistribute a build, pick your own name and icons as [TRADEMARKS.md](TRADEMARKS.md) requires.
 
-### Live replies in the 2.0 source build
-
-On compatible servers, you can start reading or listening while your AI is still answering.
-
-| Where | How to turn it on | Default |
-|---|---|---|
-| Chats and Work on iPhone, iPad and Mac | **Settings → Personal AI → Stream replies** on each device | On in the Mac main window, off on iPhone and iPad |
-| Apple Watch text | On iPhone, **Settings → Apple Watch → Show text as it arrives** | Off |
-| Apple Watch voice questions | On iPhone, **Settings → Apple Watch**. Enable **Speak replies aloud**, then **Start speaking early**. | Off |
-| CarPlay voice questions | On iPhone, **Settings → Personal AI → CarPlay → Start speaking early** | Off |
-
-In Chats and Work, tap the speaker on a live reply to listen. Tap again to silence the voice or press **Stop** in the composer to end the request. Complex equations and code blocks get a short spoken cue. A cloud voice may need several synthesis requests. The Mac menu bar always waits for the full answer.
-
-Under **Personal AI → By gateway**, **Default** follows the device switch. **Always stream** requests live text for Chats and Work. Watch and CarPlay still use their own switches. Choosing **Complete replies only** on iPhone also disables live replies for that gateway on the paired Watch and in CarPlay. Changes apply to the next send.
-
-For reliable background delivery on mobile, choose complete replies. Switching apps or locking the screen can interrupt a live reply. Lowering your wrist or switching to Maps stops early speech. Conduck tries to save the answer silently while the system allows the request to run. Check the conversation if you heard only part of an answer.
-
-A server can answer a streaming request with a complete reply. If it explicitly refuses streaming, **Send without streaming** makes one new attempt with the original message and attachments. It leaves your preferences unchanged. Conduck never resends automatically. After an interruption, check whether your AI has already acted before you try again.
-
-- **Math.** On iPhone, iPad, Mac and Apple Watch, Conduck renders common LaTeX expressions locally, including in past replies. Ask your AI to use `\(x_1\)` for inline math and `\[\frac{1}{2}\]` for a separate equation. Unsupported expressions stay readable as source.
-- **Code and tables.** On iPhone, iPad and Mac, tap or click the copy icon above a code block to copy just that example. Scroll sideways inside a wide table to read the remaining columns.
-- **Photos.** On iPhone and iPad, follow the upload in the chat. Open an image and double-tap the detail you want to inspect. Double-tap again to fit the whole picture.
-
-Try the [sample conversations](docs/qa/qa-mode.md#reading-and-gallery-samples) without sending a request to an AI.
+Try the [sample conversations](docs/qa/qa-mode.md#reading-and-gallery-samples) without sending a request to an AI. They include equations, code, tables and a photo gallery. For your own math examples, try `\(x_1\)` inline or `\[\frac{1}{2}\]` on a separate line. Unsupported expressions keep their source text.
 
 ## Contributing
 
 - Start with [CONTRIBUTING.md](CONTRIBUTING.md) — including the glossary, since *gateway* means something different here — then the [architecture document](docs/ai-context/spec.md) and the [project map](docs/ai-context/project-structure.md).
-- Questions and setup help: [Discord](https://conduck.com/discord/). Bugs and feature requests: GitHub issues.
-- Contributions use the Developer Certificate of Origin (`git commit -s`), no CLA.
+- Ask questions on [Discord](https://conduck.com/discord/) or [report a bug or request a feature](https://github.com/GigaDuckAI/conduck/issues).
+- Sign off commits with `git commit -s` under the Developer Certificate of Origin.
 - Report security issues privately via [SECURITY.md](SECURITY.md).
 
 ## License and trademarks
 
-Conduck-authored code and neutral placeholder art are licensed under [Apache-2.0](LICENSE). Bundled third-party code remains under its own licenses; see [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Conduck-authored code and neutral placeholder art are licensed under [Apache-2.0](LICENSE). For third-party licenses, see [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The Conduck™ name and official duck-character artwork are excluded from that license. Their use is governed by [TRADEMARKS.md](TRADEMARKS.md).
 

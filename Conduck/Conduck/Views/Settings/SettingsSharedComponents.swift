@@ -153,11 +153,11 @@ struct AppIdentityHeader: View {
                 VStack(alignment: .leading, spacing: 10) {
                     #if os(macOS)
                     Text(LocalizedStringResource("settings.whatsNew.stream.mac",
-                        defaultValue: "Live replies are on by default for Chats and Work conversations. You can turn them off in Settings → Personal AI.",
+                        defaultValue: "In the main window, Chats and Work now stream replies by default with compatible servers. Click the speaker to listen. Choose which servers stream in Settings → Personal AI.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     #else
                     Text(LocalizedStringResource("settings.whatsNew.stream.ios",
-                        defaultValue: "Start reading replies as they arrive in Chats and Work conversations. Turn on Stream replies in Settings → Personal AI. Keep the app open while you wait.",
+                        defaultValue: "With a compatible server, turn on “Stream replies” in Settings → Personal AI to read answers as they arrive in Chats and Work. Tap the speaker to listen. Keep Conduck open until the reply finishes.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     #endif
                     Text(LocalizedStringResource("settings.whatsNew.math",
@@ -165,15 +165,15 @@ struct AppIdentityHeader: View {
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     #if os(iOS)
                     Text(LocalizedStringResource("settings.whatsNew.photos",
-                        defaultValue: "See upload progress when sending photos. If the upload stalls, you can stop it and retry from the chat.",
+                        defaultValue: "Track photo uploads, stop and retry a stalled send, or double-tap a photo to zoom in and out.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     #endif
                     Text(LocalizedStringResource("settings.whatsNew.reading",
                         defaultValue: "Copy a single code block, scroll wide tables sideways and scan answers with more compact headings.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     #if os(iOS)
-                    Text(LocalizedStringResource("settings.whatsNew.gallery",
-                        defaultValue: "Double-tap a photo to zoom in or out. On Apple Watch, headings, lists and bold text make replies easier to follow.",
+                    Text(LocalizedStringResource("settings.whatsNew.voice",
+                        defaultValue: "On iPhone, open Settings → Apple Watch. Turn on “Speak replies aloud”, then “Start speaking early” for voice questions. CarPlay has its own switch under Personal AI.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     #endif
                 }

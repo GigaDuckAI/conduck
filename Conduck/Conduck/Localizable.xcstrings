@@ -34093,25 +34093,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Live replies are on by default for Chats and Work conversations. You can turn them off in Settings → Personal AI."
+            "value" : "In the main window, Chats and Work now stream replies by default with compatible servers. Click the speaker to listen. Choose which servers stream in Settings → Personal AI."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las respuestas en tiempo real están activadas por defecto en Chats y en las conversaciones de Trabajo. Puedes desactivarlas en Ajustes → IA personal."
+            "value" : "Si el servidor es compatible, las respuestas de Chats y Trabajo aparecen a medida que llegan en la ventana principal. Haz clic en el altavoz para escucharlas. En Ajustes → IA personal puedes configurar cada servidor."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "チャットとワークスペースの会話では、返信が届いた部分から順に表示されます。「設定」→「パーソナルAI」でオフにできます。"
+            "value" : "対応するサーバーでは、メインウインドウのチャットとワークスペースに返信が届いた分から表示されます。スピーカーをクリックすると、途中からでも読み上げを始められます。「設定」→「パーソナルAI」でサーバーごとに表示方法を選べます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "聊天和工作台项目对话默认流式显示回复。你可以在「设置」→「个人 AI」中关闭。"
+            "value" : "使用支持流式回复的服务器时，主窗口中的聊天和工作台会默认逐步显示回复。点按扬声器即可收听。在“设置”→“个人 AI”中可以为每台服务器单独设置。"
           }
         }
       }
@@ -34122,25 +34122,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start reading replies as they arrive in Chats and Work conversations. Turn on Stream replies in Settings → Personal AI. Keep the app open while you wait."
+            "value" : "With a compatible server, turn on “Stream replies” in Settings → Personal AI to read answers as they arrive in Chats and Work. Tap the speaker to listen. Keep Conduck open until the reply finishes."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lee las respuestas a medida que llegan en Chats y en las conversaciones de Trabajo. Activa «Mostrar respuestas en tiempo real» en Ajustes → IA personal. Mantén abierta la app mientras esperas."
+            "value" : "Si el servidor es compatible, activa «Mostrar respuestas en tiempo real» en Ajustes → IA personal para leer las respuestas de Chats y Trabajo a medida que llegan. Toca el altavoz para escucharlas. Mantén Conduck abierta hasta recibir la respuesta completa."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "チャットとワークスペースの会話で、返信が届いた部分から順に読めます。「設定」→「パーソナルAI」で「返信をストリーミング表示」をオンにし、返信が完了するまでアプリを開いたままにしてください。"
+            "value" : "対応するサーバーでは、「設定」→「パーソナルAI」で「返信をストリーミング表示」をオンにすると、チャットとワークスペースで返信を届いた分から読めます。スピーカーをタップすると読み上げが始まります。返信が完了するまで Conduck を開いたままにしてください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "聊天和工作台项目对话支持边生成边阅读。请在「设置」→「个人 AI」中开启「流式显示回复」，并在等待期间保持应用打开。"
+            "value" : "如果服务器支持流式回复，在“设置”→“个人 AI”中开启“流式显示回复”，即可在聊天和工作台中边生成边阅读。轻点扬声器即可收听。请保持 Conduck 开启，直到回复完成。"
           }
         }
       }
@@ -34180,25 +34180,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "See upload progress when sending photos. If the upload stalls, you can stop it and retry from the chat."
+            "value" : "Track photo uploads, stop and retry a stalled send, or double-tap a photo to zoom in and out."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Consulta el progreso al enviar fotos. Si la carga se detiene, puedes cancelarla y volver a intentarlo desde el chat."
+            "value" : "Consulta el progreso de las fotos que envías. Si el envío se atasca, puedes detenerlo y volver a intentarlo. Toca dos veces una foto para ampliarla o reducirla."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真のアップロード状況を確認できます。送信が進まない場合は、中止してチャットから再試行できます。"
+            "value" : "写真のアップロード状況を確認し、送信が進まない場合は中止して再試行できます。写真をダブルタップすると拡大・縮小できます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "发送照片时可查看上传进度。如果上传停滞，你可以停止上传并在对话中重试。"
+            "value" : "查看照片上传进度，发送卡住时可停止并重试。轻点两下照片即可放大或缩小。"
           }
         }
       }
@@ -34232,31 +34232,31 @@
         }
       }
     },
-    "settings.whatsNew.gallery" : {
+    "settings.whatsNew.voice" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Double-tap a photo to zoom in or out. On Apple Watch, headings, lists and bold text make replies easier to follow."
+            "value" : "On iPhone, open Settings → Apple Watch. Turn on “Speak replies aloud”, then “Start speaking early” for voice questions. CarPlay has its own switch under Personal AI."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca dos veces una foto para ampliarla o reducirla. En el Apple Watch, los títulos, las listas y las negritas facilitan la lectura de las respuestas."
+            "value" : "En el iPhone, abre Ajustes → Apple Watch. Activa «Leer respuestas en voz alta» y luego «Empezar a leer antes» para las preguntas de voz. CarPlay tiene su propio ajuste en IA personal."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真をダブルタップすると拡大・縮小できます。Apple Watch では見出し、リスト、太字で回答が読みやすくなりました。"
+            "value" : "iPhone の「設定」→「Apple Watch」で「返信を音声で読み上げ」をオンにし、「返信の完了前に読み上げる」を有効にすると、音声で質問したときに返信を早く聞けます。CarPlay は「パーソナルAI」で個別に設定できます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "轻点两下照片即可放大或缩小。Apple Watch 上的回复支持标题、列表和粗体，阅读更轻松。"
+            "value" : "在 iPhone 的“设置”→“Apple Watch”中，先开启“朗读回复”，再开启“提前开始朗读”，即可在语音提问后更早听到回复。CarPlay 可在“个人 AI”中单独设置。"
           }
         }
       }
