@@ -200,6 +200,20 @@ final class AppErrorTests: XCTestCase {
 
     // MARK: - Remote Agent numeric codes
 
+    func testStreamingRefusalRecoveryIsNeutralAndDoesNotEchoServerText() throws {
+        let error = AppError.from(errorCode: 81, message: "private-server-detail")
+        let cause = try XCTUnwrap(error.errorDescription)
+        let remedy = try XCTUnwrap(error.recoverySuggestion)
+        XCTAssertFalse(cause.isEmpty)
+        XCTAssertFalse(remedy.isEmpty)
+        XCTAssertFalse(error.shouldPreserveForRetry)
+        for backend in RemoteAgentBackend.allCases {
+            let displayed = error.descriptionWithRecovery(for: .builtin(backend))
+            XCTAssertEqual(displayed, "\(cause) \(remedy)")
+            XCTAssertFalse(displayed.contains("private-server-detail"))
+        }
+    }
+
     func testRemoteAgentNumericCodesRoundTrip() {
         // Each remote-agent case must round-trip through from(errorCode:)
         // so the Watch relay wire decoder can reconstruct iPhone-side

@@ -59,8 +59,8 @@ final class GatewayAdapterBriefTests: XCTestCase {
             "/v1/chat/completions",                        // the turn route
             "\"data\":[{\"id\":",                          // /v1/models shape
             "within 15 seconds",                           // models-route deadline
-            "stream\": false",                             // Conduck always sends false
-            "stream\": true",                              // tolerate, answer synchronous JSON
+            "stream\": false",                             // complete replies
+            "stream\": true",                              // also answer synchronous JSON
             "Never return tool_calls",                     // no tool_calls, ever
             "127.0.0.1",                                    // loopback-only bind
             "Authorization: Bearer",                        // required auth

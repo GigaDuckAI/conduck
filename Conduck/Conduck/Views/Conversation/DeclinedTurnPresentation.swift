@@ -225,7 +225,7 @@ struct DeclinedTurnPresentation: Equatable {
         // Troubleshoot rides along when Diagnostics can actually reason about
         // the class.
         let body = reconstructed?.descriptionWithRecovery(for: ref)
-            ?? String(localized: "declinedTurn.generic.body", defaultValue: "This message wasn't delivered.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            ?? String(localized: "declinedTurn.generic.body", defaultValue: "No complete reply was saved. Your AI may have received this message.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         let hint: String? = (wordlessTurn == .present && Self.gatewayAnsweredAndFailed(reconstructed))
             ? String(localized: "declinedTurn.wordless.hint",
                      defaultValue: "This message had no text. Some agents reply with nothing when they get a file but no question — send it again with a question.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)

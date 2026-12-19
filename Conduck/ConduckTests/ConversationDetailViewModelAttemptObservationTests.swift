@@ -238,9 +238,10 @@ final class ConversationDetailViewModelAttemptObservationTests: XCTestCase {
         // that applied the policy knows, so both call sites have to hand it over.
         for function in ["sendUserTurn", "retry"] {
             let body = try Self.body(ofFunction: function)
+            XCTAssertTrue(body.contains("let sender = BackgroundRemoteAgent.chatSender("))
             let arguments = try XCTUnwrap(
-                Self.arguments(after: "BackgroundRemoteAgent.shared.send(", in: body),
-                "No background dispatch in `\(function)` — update this guard."
+                Self.arguments(after: "sender.send(", in: body),
+                "No mobile chat dispatch in `\(function)` — update this guard."
             )
             XCTAssertTrue(arguments.contains("priorTurnInlineImageCount: priorShape?.inlineImageCount"),
                           "`\(function)`'s background dispatch dropped the prior image count, so every iPhone and iPad row records zero replayed images.")

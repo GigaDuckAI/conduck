@@ -7,6 +7,21 @@ and build number Apple shows — and matches `v<version>-<build>` in this
 repository. Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
+## [1.9-23] — live replies in Chats and Work (unreleased)
+
+### Added
+
+- Read answers as they arrive from compatible servers in Chats and Work
+  project conversations. Choose **Settings → Personal AI → Stream replies**
+  separately on each device. Streaming is on by default in the Mac main window
+  and off on iPhone and iPad. Open **By gateway** to choose a different
+  setting for individual connections.
+- If a server refuses streaming, **Send without streaming** lets you
+  resend that message once without changing your settings.
+- A help button explains why leaving the app can interrupt a live reply.
+  Complete replies remain available on the Mac menu bar, Apple Watch,
+  CarPlay and unattended sends.
+
 ## [1.8-22] — easier reading and clearer photo uploads (unreleased)
 
 ### Added

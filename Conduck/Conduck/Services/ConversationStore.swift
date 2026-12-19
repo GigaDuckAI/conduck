@@ -4681,6 +4681,32 @@ actor ConversationStore {
         if flipped { await postDidChange() }
     }
 
+    /// A locally recorded foreground attempt lost its connection at process
+    /// exit. A retry reuses the message ID, so a status check alone could fail
+    /// a different delivery. Refuse a concurrent import or write at save time
+    /// too, even if it races the fetch.
+    func recoverForegroundTurn(messageID: UUID, deliveryAttemptID: UUID) async throws {
+        let lease = try await newWriteContextLease()
+        defer { lease.finish() }
+        let context = lease.context
+        let changed = try await context.perform {
+            context.mergePolicy = NSErrorMergePolicy
+            let request = NSFetchRequest<NSManagedObject>(entityName: "Message")
+            request.predicate = NSPredicate(
+                format: "id == %@ AND deliveryAttemptID == %@ AND role == %@ AND status == %@",
+                messageID as CVarArg, deliveryAttemptID as CVarArg, "user", "sending"
+            )
+            request.fetchLimit = 1
+            request.returnsObjectsAsFaults = false
+            guard let message = try context.fetch(request).first else { return false }
+            Self.applySendState("failed", to: message)
+            try context.save()
+            return true
+        }
+        lease.finish()
+        if changed { await postDidChange() }
+    }
+
     // MARK: - Failure classification writers
 
     /// The failure classification carried into `failTurn` — Conduck's own

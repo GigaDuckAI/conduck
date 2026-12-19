@@ -72,6 +72,7 @@ struct MacPersonalAICategory: View {
                             GatewayPlanControls(viewModel: viewModel, flow: planFlow)
                             defaultSelector
                             connectSection
+                            StreamRepliesSettingsSection(rows: viewModel.personalAIRows)
                             selfHostedGatewaySection
                             hostedModelSection
                             customGatewaySection

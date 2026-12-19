@@ -15,7 +15,7 @@
 //     (`RemoteAgentBackgroundMetadata`) so a cross-launch resume can recover
 //     the body path (cleanup) + conversation ID (where the reply lands)
 //
-// Why background (not foreground) for BOTH entry points: agent replies take
+// Why background by default for BOTH entry points: agent replies take
 // 30 s – several minutes on self-hosted hardware. A foreground
 // session is suspended the moment the user leaves the app (entry-1 headless
 // Shortcut never foregrounds at all). The background session's
@@ -24,7 +24,9 @@
 // immediately with no relaunch. The in-app thread (entry 2, ContentView)
 // uses the same path and observes in-flight + completion via the in-memory
 // turn registry + the `.remoteAgentTurnDidComplete` / `.remoteAgentTurnDidFail`
-// bus — one code path, no foreground/background branch.
+// bus. A visible chat can opt into a separate ephemeral session for live
+// replies. Both sessions use this delegate, the same Stop handoff and the
+// same completion transaction. Only the background session can reattach.
 //
 // WHAT THE BACKGROUND SESSION ALSO BUYS, AND WHY IT SHAPES THIS FILE. Process
 // exit is only half of what this transport does. A background session ALWAYS
@@ -124,13 +126,65 @@ import os.log
 import UIKit
 #endif
 
+#if os(iOS)
+/// Keep an opted-in stream alive briefly when the user locks the screen
+/// or switches apps. The system decides how long, if at all, it can run.
+@MainActor
+private final class ReplyExecutionAllowance {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    init() {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: "Chat reply") { [weak self] in
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        let current = identifier
+        identifier = .invalid
+        UIApplication.shared.endBackgroundTask(current)
+    }
+}
+#endif
+
 /// Background URLSession singleton + delegate for the agent converse hop.
 /// Lives outside the `RemoteAgentClient` actor because URLSession delegate
 /// methods are nonisolated by contract. Explicitly `nonisolated` so the
 /// Swift 6 default MainActor isolation in this module doesn't infect the
 /// delegate callbacks (matches `BackgroundSTT`).
 nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
-    static let shared = BackgroundRemoteAgent()
+    static let shared = BackgroundRemoteAgent(streaming: false)
+
+    // URLSession task identifiers overlap between sessions. Separate owners
+    // keep the buffers, Stop claims and trust verdicts scoped to their session.
+    // Each foreground send also gets its own TLS connection pool. A trust
+    // decision for one configured pin must never authorise another gateway.
+    @MainActor private static var streams: [ObjectIdentifier: BackgroundRemoteAgent] = [:]
+    let streaming: Bool
+
+    #if os(iOS)
+    /// Only an interactive turn is eligible. Bind Stop to the chosen session
+    /// once, even if Settings changes or another view opens this conversation.
+    @MainActor
+    static func chatSender(for turn: ConverseTurnHandle?, enabled: Bool) -> BackgroundRemoteAgent {
+        guard enabled, let turn else { return shared }
+        let sender = BackgroundRemoteAgent(streaming: true)
+        // Materialize the session before publishing it to live-task probes.
+        _ = sender.session
+        streams[ObjectIdentifier(sender)] = sender
+        let id = turn.userMessageID
+        turn.cancelForeground = { sender.cancel(userMessageID: id) }
+        return sender
+    }
+
+    @MainActor
+    func finishChat() {
+        guard streaming else { return }
+        Self.streams.removeValue(forKey: ObjectIdentifier(self))
+        session.finishTasksAndInvalidate()
+    }
+    #endif
 
     /// Background URLSession identifier. Mirrors the value wired into
     /// `ConduckApp.backgroundTask(.urlSession(...))` — change in lockstep
@@ -153,6 +207,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         /// attributing the stop to the other.
         let userMessageID: UUID?
         let turn: ConverseTurnHandle?
+        var eventStream: ConverseEventStream?
+        var previewBytes = 0
         var photoUpload: PhotoUploadReporter?
         var continuation: CheckedContinuation<String, Error>?
         /// Set by `cancel(...)` — i.e. WE asked for this task to
@@ -341,9 +397,17 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: Constants.identityNamespace + ".converse.bg")
 
     fileprivate lazy var session: URLSession = {
-        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
-        config.sessionSendsLaunchEvents = true
-        config.isDiscretionary = false
+        let config: URLSessionConfiguration
+        if streaming {
+            config = .ephemeral
+            config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            config.httpCookieStorage = nil
+            config.urlCredentialStorage = nil
+        } else {
+            config = .background(withIdentifier: Self.sessionIdentifier)
+            config.sessionSendsLaunchEvents = true
+            config.isDiscretionary = false
+        }
         config.timeoutIntervalForRequest = Constants.remoteAgentConverseRequestTimeout
         config.timeoutIntervalForResource = Constants.remoteAgentConverseResourceTimeout
 
@@ -353,7 +417,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         return URLSession(configuration: config, delegate: self, delegateQueue: opQueue)
     }()
 
-    private override init() {
+    private init(streaming: Bool) {
+        self.streaming = streaming
         super.init()
     }
 
@@ -539,7 +604,8 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         request.httpMethod = "POST"
         request.timeoutInterval = Constants.remoteAgentConverseRequestTimeout
         authScheme.apply(to: &request, token: token)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(streaming ? "text/event-stream, application/json" : "application/json",
+                         forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         // The caller captures ONE READY lane and threads it through. Re-resolving
@@ -580,8 +646,9 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
                 fileServerReady: fileServerReady,
                 outboxKey: outboxKey
             ),
-            stream: false,
-            model: model
+            stream: streaming,
+            model: model,
+            gateway: ref
         )
         let bodyData = try JSONEncoder().encode(body)
 
@@ -774,7 +841,7 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             // and the user turn was already flipped for it.
             await withCheckedContinuation { (gate: CheckedContinuation<Void, Never>) in
                 queue.async {
-                    _ = self.resumeOrRefuse(
+                    self.resumeOrRefuse(
                         request: request,
                         bodyURL: bodyURL,
                         metadataString: metadataString,
@@ -791,13 +858,19 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             return ""
         }
 
+        #if os(iOS)
+        // A brief app switch can finish on the same connection. Expiration
+        // relinquishes the allowance and never reissues or cancels the POST.
+        let allowance = streaming ? await ReplyExecutionAllowance() : nil
+        defer { if let allowance { Task { @MainActor in allowance.end() } } }
+        #endif
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
             queue.async {
                 // ONE CRITICAL SECTION: read the Stop claim, create the task,
                 // attach the already-valid metadata, register, resume. Splitting
                 // the read from the resume — even by a queue hop — reopens the
                 // race this whole boundary exists to close.
-                guard self.resumeOrRefuse(
+                self.resumeOrRefuse(
                     request: request,
                     bodyURL: bodyURL,
                     metadataString: metadataString,
@@ -807,10 +880,7 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
                     photoBodyBytes: photoBodyBytes,
                     attemptContext: attemptContext,
                     continuation: continuation
-                ) else {
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
+                )
             }
         }
     }
@@ -819,12 +889,9 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
     /// and, if not, create + register + resume exactly one task. MUST be called
     /// on `queue`.
     ///
-    /// Returns `true` when a task was resumed. `false` means the dispatch was
-    /// REFUSED — the user asked to stop while the ledger insert was in flight —
-    /// in which case this method has already terminalized any row that opened
-    /// and flipped the user turn, and the caller only has to resolve its own
-    /// continuation. It never resumes the caller's continuation itself: the two
-    /// call sites disagree about what a refusal means to them.
+    /// A refusal resolves an awaiting send only after recording the Stop.
+    /// Otherwise the caller could release its execution allowance and clear
+    /// its recovery marker with the turn still marked as sending.
     private func resumeOrRefuse(
         request: URLRequest,
         bodyURL: URL,
@@ -835,7 +902,7 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         photoBodyBytes: Int64?,
         attemptContext: GatewayAttemptContext?,
         continuation: CheckedContinuation<String, Error>?
-    ) -> Bool {
+    ) {
         let stopped = userMessageID.map { pendingDispatchCancels.contains($0) } ?? false
         guard !stopped else {
             // No task is created and none is resumed — the request never leaves
@@ -852,6 +919,7 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             try? FileManager.default.removeItem(at: bodyURL)
             beginPersistenceWork()
             Task {
+                defer { self.endPersistenceWork() }
                 if let observation {
                     await ConversationStore.shared.terminalizeGatewayAttempt(observation)
                 }
@@ -860,9 +928,9 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
                         messageID: userMessageID, to: "failed"
                     )
                 }
-                self.endPersistenceWork()
+                continuation?.resume(throwing: CancellationError())
             }
-            return false
+            return
         }
 
         let task = session.uploadTask(with: request, fromFile: bodyURL)
@@ -877,7 +945,6 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             bodyFileURL: bodyURL
         )
         task.resume()
-        return true
     }
 
     /// Arm the pending-dispatch Stop claim for one exact user turn. Clears any
@@ -1090,6 +1157,12 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             // fills the stamp in.
             live[id] = (live[id] ?? false) || departed
         }
+        if !streaming {
+            for sender in await Self.streams.values {
+                let visible = await sender.liveConversationIDs()
+                live.merge(visible) { $0 || $1 }
+            }
+        }
         return live
     }
 
@@ -1107,7 +1180,12 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
     /// `liveConversationIDs` reads it: the registry is empty after the relaunch
     /// this feature exists to survive.
     func liveAttemptIDs() async -> Set<UUID> {
-        let tasks = await session.allTasks
+        var tasks = await session.allTasks
+        if !streaming {
+            for sender in await Self.streams.values {
+                tasks += await sender.session.allTasks
+            }
+        }
         return Set(tasks.compactMap { task in
             task.taskDescription
                 .flatMap { try? RemoteAgentBackgroundMetadata.decode($0) }?
@@ -1248,6 +1326,34 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
             // had already queued (re-accumulating them would defeat the cap).
             guard !self.overCapTaskIDs.contains(id) else { return }
 
+            // A v1 adapter may return ordinary JSON to this very request.
+            // Only 2xx event streams take the incremental path. Keep error
+            // bodies intact for the existing gateway error classifier.
+            if self.streaming, let response = dataTask.response,
+               ConverseEventStream.accepts(response), let turn = self.inFlight[id]?.turn {
+                guard self.inFlight[id]?.cancelRequested == false,
+                      self.inFlight[id]?.eventStream?.receivedDone != true else { return }
+                do {
+                    if self.inFlight[id]?.eventStream == nil {
+                        self.inFlight[id]?.eventStream = ConverseEventStream()
+                    }
+                    if let delta = try self.inFlight[id]?.eventStream?.append(data),
+                       let count = self.inFlight[id]?.previewBytes, count < ConverseTurnHandle.draftByteLimit {
+                        self.inFlight[id]?.previewBytes = count + delta.utf8.count
+                        DispatchQueue.main.async { turn.appendReplyDelta(delta) }
+                    }
+                    // This is a local close after a terminal protocol event.
+                    // Keep the delegate as the single persistence boundary.
+                    if self.inFlight[id]?.eventStream?.receivedDone == true { dataTask.cancel() }
+                } catch {
+                    // Same invalid-response verdict as an over-budget body.
+                    self.overCapTaskIDs.insert(id)
+                    self.inFlight[id]?.eventStream = nil
+                    dataTask.cancel()
+                }
+                return
+            }
+
             // BOUNDED accumulate. The body is gateway-controlled and was
             // previously appended with no ceiling at all, so a fabricated
             // multi-hundred-MB answer grew this dictionary until the OS jetsammed
@@ -1266,6 +1372,22 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
             // the value out and back would make accumulation quadratic.
             self.responseBuffers[id, default: Data()].append(data)
         }
+    }
+
+    /// Background tasks never call this delegate. Apply the Mac foreground
+    /// redirect policy when the opted-in session can veto a change of origin.
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let source = response.url, let target = request.url,
+              RemoteAgentTrustEvaluator.sameOrigin(source, target),
+              EndpointURLPolicy.isAdmissible(target) else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 
     /// TASK-level server-trust challenge handler — per-ref pinning for the
@@ -1367,8 +1489,28 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
                 try? FileManager.default.removeItem(at: bodyURL)
             }
 
-            let entry = self.inFlight.removeValue(forKey: id)
-            let buffered = self.responseBuffers.removeValue(forKey: id) ?? Data()
+            var terminal = self.inFlight.removeValue(forKey: id)
+            let closedAfterDone = terminal?.eventStream?.receivedDone == true
+            let raw = self.responseBuffers.removeValue(forKey: id) ?? Data()
+            // A clean network EOF is insufficient. Only a valid terminal
+            // stream may enter the ordinary JSON decoder and reply writer.
+            let buffered: Data
+            var streamInterrupted = false
+            if terminal?.eventStream != nil {
+                streamInterrupted = terminal?.eventStream?.interrupted(by: error) == true
+                do {
+                    buffered = try terminal?.eventStream?.finish() ?? Data()
+                } catch AppError.remoteAgentStreamInterrupted {
+                    if error == nil { streamInterrupted = true }
+                    buffered = Data()
+                } catch {
+                    buffered = Data() // Malformed stream goes to invalid-response handling.
+                }
+                terminal?.eventStream = nil
+            } else {
+                buffered = raw
+            }
+            let entry = terminal
 
             // Consume every per-task delegate note. Each records a reason THIS
             // delegate cancelled the task, and all of them surface as
@@ -1439,7 +1581,25 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
             }
 
             // --- Transport error path ---
-            if let error {
+            let transportError: Error?
+            if self.streaming && stopWasRequested {
+                transportError = URLError(.cancelled)
+            } else if streamInterrupted {
+                let failure = AppError.remoteAgentStreamInterrupted
+                resolve(.failure(failure))
+                if let cid = conversationID {
+                    self.postTurnFailed(
+                        conversationID: cid, userMessageID: userMessageID, error: failure,
+                        notifyUser: notifyUserOnFailure, attempt: observe(.failed, failure.errorCode)
+                    )
+                }
+                return
+            } else if closedAfterDone, (error as? URLError)?.code == .cancelled {
+                transportError = nil
+            } else {
+                transportError = error
+            }
+            if let error = transportError {
                 if let urlError = error as? URLError {
                     // OUR over-cap cancel (`didReceive data:`) — a body past
                     // `Constants.maxBackgroundResponseBytes`, i.e. a peer
@@ -1617,6 +1777,7 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
                             )
                             self.beginPersistenceWork()
                             Task {
+                                defer { self.endPersistenceWork() }
                                 switch verdict {
                                 case .unknownDelivery:
                                     if let mid = userMessageID {
@@ -1662,10 +1823,11 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
                                         }
                                     }
                                 }
-                                self.endPersistenceWork()
+                                resolve(.failure(CancellationError()))
                             }
+                        } else {
+                            resolve(.failure(CancellationError()))
                         }
-                        resolve(.failure(CancellationError()))
                         return
                     }
                     let mapped = Self.mapURLError(urlError)
@@ -1717,7 +1879,7 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
             // the bare AppError) rides both the continuation AND the failure
             // writer so the classification is persisted even when the
             // awaiting VM died with the process.
-            if let classified = RemoteAgentClient.classifyBodyError(status: http.statusCode, body: buffered) {
+            if let classified = RemoteAgentClient.classifyBodyError(status: http.statusCode, body: buffered, streaming: self.streaming) {
                 resolve(.failure(classified))
                 if let cid = conversationID {
                     self.postTurnFailed(

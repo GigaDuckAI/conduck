@@ -5,8 +5,7 @@
 //
 // Foreground actor that issues the agent
 // round-trip to the user's Personal AI gateway
-// (`docs/ai-context/spec.md`). Backend-agnostic by design — under client-owned history (locked
-// 2026-05-20) the request is byte-shape-identical for OpenClaw and Hermes:
+// (`docs/ai-context/spec.md`). Every backend receives
 // a STATELESS `POST /v1/chat/completions` carrying the FULL client-owned
 // `messages[]` history. There is NO session header,
 // NO `conversation` body field, NO per-backend dispatch.
@@ -110,6 +109,7 @@ extension RemoteAgentSendFailure: LocalizedError {
 /// Foreground client for the Personal AI gateway round-trip
 /// (`POST /v1/chat/completions`).
 actor RemoteAgentClient {
+    typealias ReplyDelta = @MainActor @Sendable (String) -> Void
 
     // MARK: - Singleton
 
@@ -254,13 +254,20 @@ actor RemoteAgentClient {
         // lane-capable dispatch surface passes a key, and one that does not is a
         // bug.
         outboxKey: String? = nil,
-        transport: Transport
+        transport: Transport,
+        onReplyDelta: ReplyDelta? = nil
     ) async throws -> RemoteAgentReply {
         await ProSubscriptionStore.shared.awaitInitialAccess()
         guard await isGatewayActive(ref) else {
             throw AppError.invalidRequest(message: GatewayActivationState.inactiveMessage)
         }
+        #if os(watchOS)
+        let streaming = false
+        #else
+        let streaming = onReplyDelta != nil
+        #endif
         let request = Self.buildRequest(
+            ref: ref,
             url: url,
             token: token,
             authScheme: authScheme,
@@ -274,7 +281,8 @@ actor RemoteAgentClient {
             newUserTextFileServerRefs: newUserTextFileServerRefs,
             newUserUnavailableFileCount: newUserUnavailableFileCount,
             fileServerReady: fileServerReady,
-            outboxKey: outboxKey
+            outboxKey: outboxKey,
+            streaming: streaming
         )
 
 #if DEBUG
@@ -300,7 +308,8 @@ actor RemoteAgentClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await Self.performRequest(request, transport: transport)
+            (data, response) = try await Self.performRequest(
+                request, transport: transport, onReplyDelta: onReplyDelta)
         } catch {
             // Stamped FIRST, before the log and before the carrier is built: the
             // hop ended when the transport gave up, not when this frame finished
@@ -350,7 +359,7 @@ actor RemoteAgentClient {
 #endif
 
         do {
-            let text = try Self.decodeReply(data: data, response: response, backend: backend)
+            let text = try Self.decodeReply(data: data, response: response, backend: backend, streaming: streaming)
             return RemoteAgentReply(text: text, metadata: metadata, completedAt: completedAt)
         } catch {
 #if DEBUG
@@ -516,9 +525,10 @@ actor RemoteAgentClient {
     // MARK: - Private — request construction
 
     /// Build the stateless `POST /v1/chat/completions` request carrying the
-    /// full client-owned history. Identical for every backend — no session
-    /// header, no `conversation` field (`docs/ai-context/spec.md`).
+    /// full client-owned history. Only known gateways get extra usage
+    /// options. No session header or `conversation` field.
     private static func buildRequest(
+        ref: RemoteAgentRef,
         url: URL,
         token: String,
         authScheme: RemoteAgentAuthScheme = .bearer,
@@ -534,7 +544,8 @@ actor RemoteAgentClient {
         newUserUnavailableFileCount: Int = 0,
         fileServerReady: Bool = false,
         // The folder this dispatch names for its reply's files — see `send`.
-        outboxKey: String? = nil
+        outboxKey: String? = nil,
+        streaming: Bool
     ) -> URLRequest {
         // `URL.appending(path:)` (iOS 16+) preserves the user's optional
         // trailing slash and avoids URLComponents round-trip surprises.
@@ -548,7 +559,8 @@ actor RemoteAgentClient {
         // `.bearer` sets the Authorization header; `.none` (keyless) omits it.
         // The caller's configured-gate guarantees a non-empty token for `.bearer`.
         authScheme.apply(to: &request, token: token)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(streaming ? "text/event-stream, application/json" : "application/json",
+                         forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let body = ConverseRequest(
@@ -564,8 +576,9 @@ actor RemoteAgentClient {
                 fileServerReady: fileServerReady,
                 outboxKey: outboxKey
             ),
-            stream: false,
-            model: model
+            stream: streaming,
+            model: model,
+            gateway: ref
         )
 
         // `ConverseRequest` is pure value-data (`String` + `Bool` — no
@@ -746,9 +759,15 @@ actor RemoteAgentClient {
     /// thrown error.
     private static func performRequest(
         _ request: URLRequest,
-        transport: Transport
+        transport: Transport,
+        onReplyDelta: ReplyDelta?
     ) async throws -> (Data, URLResponse) {
         do {
+            #if !os(watchOS)
+            if let onReplyDelta {
+                return try await readReply(request, session: transport.session, onReplyDelta: onReplyDelta)
+            }
+            #endif
             return try await transport.session.data(for: request)
         } catch let error as URLError {
             // `.empty` for a lane with no evaluator: no challenge was answered,
@@ -769,11 +788,65 @@ actor RemoteAgentClient {
             // Preserve an upstream cancellation as-is rather than collapsing
             // it to `.remoteAgentUnreachable` — a cancelled turn is benign.
             throw CancellationError()
+        } catch let error as AppError {
+            throw error
         } catch {
             // Non-URLError transport failure — collapse to unreachable.
             throw AppError.remoteAgentUnreachable
         }
     }
+
+    #if !os(watchOS)
+    /// Keep the caller's trust delegate and issue one POST. A compatible
+    /// server may answer with a single JSON body even when asked to stream.
+    /// Return that body (including HTTP errors) to the same strict decoder.
+    private static func readReply(
+        _ request: URLRequest, session: URLSession, onReplyDelta: @escaping ReplyDelta
+    ) async throws -> (Data, URLResponse) {
+        let (bytes, response) = try await session.bytes(for: request)
+        let task = bytes.task
+        return try await withTaskCancellationHandler {
+            var stream = ConverseEventStream()
+            do {
+                let events = ConverseEventStream.accepts(response)
+                var pending = Data()
+                var previewBytes = 0
+                for try await byte in bytes {
+                    if pending.count == Constants.maxBackgroundResponseBytes {
+                        throw AppError.remoteAgentInvalidResponse
+                    }
+                    pending.append(byte)
+                    // Bound unfinished lines even if a peer never sends a break.
+                    if events && (byte == 10 || byte == 13 || pending.count >= 4096) {
+                        if let delta = try stream.append(pending), previewBytes < ConverseTurnHandle.draftByteLimit {
+                            previewBytes += delta.utf8.count
+                            try Task.checkCancellation()
+                            await onReplyDelta(delta)
+                        }
+                        if stream.receivedDone {
+                            let answer = try stream.finish()
+                            task.cancel()
+                            try Task.checkCancellation()
+                            return (answer, response)
+                        }
+                        pending.removeAll(keepingCapacity: true)
+                    }
+                }
+                try Task.checkCancellation()
+                if !events { return (pending, response) }
+                if !pending.isEmpty { _ = try stream.append(pending) }
+                return (try stream.finish(), response)
+            } catch {
+                task.cancel()
+                try Task.checkCancellation()
+                if stream.interrupted(by: error) { throw AppError.remoteAgentStreamInterrupted }
+                throw error
+            }
+        } onCancel: {
+            task.cancel()
+        }
+    }
+    #endif
 
     // MARK: - Private — response decode
 
@@ -783,7 +856,8 @@ actor RemoteAgentClient {
     private static func decodeReply(
         data: Data,
         response: URLResponse,
-        backend: RemoteAgentBackend
+        backend: RemoteAgentBackend,
+        streaming: Bool
     ) throws -> String {
         guard let http = response as? HTTPURLResponse else {
             throw AppError.remoteAgentInvalidResponse
@@ -797,7 +871,7 @@ actor RemoteAgentClient {
         // status map unchanged). Thrown as `ClassifiedRemoteAgentFailure` so
         // the failure writers can persist the classification — catch
         // it BEFORE `catch let error as AppError`.
-        if let classified = Self.classifyBodyError(status: http.statusCode, body: data) {
+        if let classified = Self.classifyBodyError(status: http.statusCode, body: data, streaming: streaming) {
             throw classified
         }
 
@@ -869,14 +943,20 @@ actor RemoteAgentClient {
     /// which keep their original narrow status gate (400/404/413 + the 422
     /// model-required carve-out) — a code upgrade must never widen what the
     /// heuristics can claim.
-    static func classifyBodyError(status: Int, body: Data) -> ClassifiedRemoteAgentFailure? {
+    static func classifyBodyError(status: Int, body: Data, streaming: Bool = false) -> ClassifiedRemoteAgentFailure? {
         if (400..<600).contains(status),
            let raw = Self.extractErrorCode(from: body),
            let code = AdapterWireCode(rawValue: raw) {
             return ClassifiedRemoteAgentFailure(appError: code.appError, wireCode: code)
         }
-        guard let heuristic = Self.heuristicBodyError(status: status, body: body) else { return nil }
-        return ClassifiedRemoteAgentFailure(appError: heuristic, wireCode: nil)
+        if let heuristic = Self.heuristicBodyError(status: status, body: body) {
+            return ClassifiedRemoteAgentFailure(appError: heuristic, wireCode: nil)
+        }
+        #if !os(watchOS)
+        return StreamingRefusal.classify(status: status, body: body, streaming: streaming)
+        #else
+        return nil
+        #endif
     }
 
     private static func heuristicBodyError(status: Int, body: Data) -> AppError? {

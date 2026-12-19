@@ -227,6 +227,7 @@ struct ConduckApp: App {
     private let workCaptureObserver = WorkCaptureChangeObserver()
 
     init() {
+        ForegroundReplyRecovery.shared.recoverAtLaunch()
         // Foreground banner delegate stays App-scope (shared with iOS branch
         // posture); AppDelegate owns the rest of the init wiring on macOS.
         UNUserNotificationCenter.current().delegate = notificationDelegate
@@ -454,6 +455,7 @@ struct ConduckApp: App {
     private let shareTargetsObserver = ShareTargetsSnapshotObserver()
 
     init() {
+        ForegroundReplyRecovery.shared.recoverAtLaunch()
         // 0. Share Extension snapshot. Write the initial "Send to" targets
         //    snapshot the appex picker reads, and start the change observers that
         //    keep it fresh.

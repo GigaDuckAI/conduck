@@ -261,7 +261,7 @@ final class WSDDeclinedTurnTests: XCTestCase {
             wordlessTurn: .absent
         )
         XCTAssertEqual(legacy.kind, .generic)
-        XCTAssertEqual(legacy.body, "This message wasn't delivered.")
+        XCTAssertEqual(legacy.body, "No complete reply was saved. Your AI may have received this message.")
         XCTAssertNil(legacy.troubleshootCode)
         XCTAssertTrue(legacy.offersRetry, "no persisted taxonomy is not a terminal verdict")
 

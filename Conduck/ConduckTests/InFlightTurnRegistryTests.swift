@@ -273,6 +273,89 @@ final class InFlightTurnRegistryTests: XCTestCase {
         XCTAssertTrue(registry.liveIDs.isEmpty)
     }
 
+    // MARK: - Local reply preview
+
+    func testReplyDraftCoalescesBurstsWithoutInvalidatingOtherReaders() async {
+        let registry = InFlightTurnRegistry()
+        let id = UUID()
+        let turn = ConverseTurnHandle(userMessageID: UUID(), startedAt: now)
+        registry.noteBegan(id, lane: .viewModel, isCancellable: true, turn: turn, at: now)
+        let list = InvalidationFlag()
+        withObservationTracking {
+            _ = registry.liveIDs
+            _ = registry.activeTurn(id)?.dispatchedAt
+        } onChange: {
+            list.fired = true
+        }
+
+        turn.appendReplyDelta("\n \t\u{200B}\u{202E}")
+        XCTAssertTrue(turn.replyDraft.isEmpty, "Keep the normal progress row until there is text.")
+        turn.appendReplyDelta("  Hello")
+        let reopened = registry.activeTurn(id)
+        XCTAssertEqual(reopened?.replyDraft, "Hello")
+        let update = expectation(description: "The next draft snapshot reached the reopened thread")
+        withObservationTracking {
+            _ = reopened?.replyDraft
+        } onChange: {
+            update.fulfill()
+        }
+        turn.appendReplyDelta(", ")
+        turn.appendReplyDelta("世界")
+        turn.appendReplyDelta("\n\n**Hi** \u{202E}🐥")
+        XCTAssertEqual(reopened?.replyDraft, "Hello", "No per-token reflow in a burst.")
+        await fulfillment(of: [update], timeout: 2)
+        XCTAssertEqual(reopened?.replyDraft, "Hello, 世界\n\n**Hi** 🐥")
+        XCTAssertFalse(list.fired)
+    }
+
+    func testStoppingAndEndingCloseOnlyTheirOwnReplyDraft() {
+        let registry = InFlightTurnRegistry()
+        let id = UUID()
+        let message = UUID()
+        let turn = ConverseTurnHandle(userMessageID: message, startedAt: now)
+        let token = registry.noteBegan(id, lane: .viewModel, isCancellable: true, turn: turn, at: now)
+        XCTAssertTrue(turn.handOff(photoBodyBytes: nil))
+        var cancelled = false
+        turn.cancelForeground = { cancelled = true }
+        turn.appendReplyDelta("partial")
+        turn.appendReplyDelta(" buffered")
+        let reopened = registry.activeTurn(id)
+        XCTAssertEqual(reopened?.requestStop(), true)
+        reopened?.cancelForeground?()
+        XCTAssertTrue(cancelled, "Clearing the draft must not disconnect the Stop action.")
+        turn.appendReplyDelta("late")
+        XCTAssertTrue(turn.replyDraft.isEmpty)
+        registry.noteEnded(token)
+        XCTAssertNil(turn.cancelForeground)
+
+        let retry = ConverseTurnHandle(userMessageID: message, startedAt: now.addingTimeInterval(1))
+        let next = registry.noteBegan(id, lane: .viewModel, isCancellable: true, turn: retry)
+        retry.appendReplyDelta("new answer")
+        registry.noteEnded(token)
+        turn.appendReplyDelta("late again")
+        XCTAssertEqual(registry.activeTurn(id)?.replyDraft, "new answer")
+        registry.noteEnded(next)
+        retry.appendReplyDelta("after save")
+        XCTAssertTrue(retry.replyDraft.isEmpty)
+    }
+
+    func testOversizedReplyPreviewCutsOnlyAtAUnicodeBoundary() {
+        let turn = ConverseTurnHandle(userMessageID: UUID(), startedAt: now)
+        turn.appendReplyDelta(String(repeating: "🐥", count: ConverseTurnHandle.draftByteLimit))
+        XCTAssertLessThanOrEqual(turn.replyDraft.utf8.count, ConverseTurnHandle.draftByteLimit)
+        XCTAssertTrue(turn.replyDraft.hasSuffix("🐥…"))
+        XCTAssertFalse(turn.replyDraft.contains("\u{FFFD}"))
+    }
+
+    func testReplyPreviewBoundsDiscardedInputAcrossDeltas() {
+        let turn = ConverseTurnHandle(userMessageID: UUID(), startedAt: now)
+        let count = ConverseTurnHandle.draftByteLimit / 2
+        turn.appendReplyDelta(String(repeating: " ", count: count))
+        turn.appendReplyDelta(String(repeating: "\u{0001}", count: count))
+        turn.appendReplyDelta("Beyond the preview budget")
+        XCTAssertTrue(turn.replyDraft.isEmpty, "Keep regular progress until the complete message arrives.")
+    }
+
     // MARK: - Dispatch stamp
 
     /// The composer mints the `.viewModel` claim several awaits before the

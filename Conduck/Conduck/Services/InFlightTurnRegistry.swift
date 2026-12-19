@@ -54,10 +54,69 @@ final class ConverseTurnHandle: Equatable {
     @ObservationIgnored private var handedOff = false
     @ObservationIgnored private(set) var stoppedBeforeHandoff = false
     @ObservationIgnored private var cancelProbe: (() -> Void)?
+    @ObservationIgnored var cancelForeground: (() -> Void)?
+
+    // The preview belongs to this attempt, including when a second window
+    // opens its thread. The transport assembles the authoritative reply.
+    // Only the bubble observes the published snapshot. Accumulating tokens
+    // doesn't invalidate the conversation list or re-diff the thread.
+    private(set) var replyDraft = ""
+    @ObservationIgnored private var bufferedReply = ""
+    @ObservationIgnored private var draftInputBytes = 0
+    @ObservationIgnored private var draftPublication: Task<Void, Never>?
+    @ObservationIgnored private var draftClosed = false
+    nonisolated static let draftByteLimit = 32 * 1024
 
     init(userMessageID: UUID, startedAt: Date) {
         self.userMessageID = userMessageID
         self.startedAt = startedAt
+    }
+
+    /// Keep a bounded, inert prefix on screen. Even an oversized delta can
+    /// only cost one preview's worth of layout. The full answer arrives via
+    /// the ordinary persisted message, with its formatting and actions.
+    func appendReplyDelta(_ delta: String) {
+        guard !draftClosed, !delta.isEmpty else { return }
+        let previousCount = bufferedReply.utf8.count
+        // Charge even discarded scalars. A flood of leading whitespace or
+        // invisible controls must not consume the main actor's whole turn.
+        var bytes = draftInputBytes
+        for scalar in delta.unicodeScalars {
+            bytes += scalar.utf8.count
+            guard bytes <= Self.draftByteLimit - "…".utf8.count else {
+                if !bufferedReply.isEmpty { bufferedReply.append("…") }
+                draftClosed = true
+                break
+            }
+            if scalar.properties.isBidiControl { continue }
+            if scalar.properties.generalCategory == .control && !scalar.properties.isWhitespace { continue }
+            if bufferedReply.isEmpty && (scalar.properties.isWhitespace || scalar.properties.isDefaultIgnorableCodePoint) {
+                continue
+            }
+            bufferedReply.unicodeScalars.append(scalar)
+        }
+        draftInputBytes = bytes
+        guard bufferedReply.utf8.count != previousCount else { return }
+        if replyDraft.isEmpty {
+            replyDraft = bufferedReply
+        } else if draftPublication == nil {
+            draftPublication = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self else { return }
+                self.draftPublication = nil
+                self.replyDraft = self.bufferedReply
+            }
+        }
+    }
+
+    /// Terminal for this attempt. A late delegate hop cannot resurrect it
+    /// even if a retry has already begun on the same user message.
+    func clearReplyDraft() {
+        draftClosed = true
+        draftPublication?.cancel()
+        draftPublication = nil
+        bufferedReply = ""
+        if !replyDraft.isEmpty { replyDraft = "" }
     }
 
     /// The two file-server checks are the only network waits before handoff.
@@ -80,6 +139,7 @@ final class ConverseTurnHandle: Equatable {
 
     /// True only when the caller must also stop the transport by message ID.
     func requestStop() -> Bool {
+        clearReplyDraft()
         guard !handedOff else { return true }
         stoppedBeforeHandoff = true
         cancelProbe?()
@@ -386,7 +446,10 @@ final class InFlightTurnRegistry {
     /// Release one claim. Ending an already-ended (or expired-and-pruned) token
     /// is a no-op, which is what makes the known double-end sites safe.
     func noteEnded(_ token: ClaimToken) {
-        entries.removeValue(forKey: token)
+        if let turn = entries.removeValue(forKey: token)?.turn {
+            turn.clearReplyDraft()
+            turn.cancelForeground = nil
+        }
     }
 
     // MARK: - Queries

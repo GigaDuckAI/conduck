@@ -21,14 +21,10 @@
 // no `conversation` body field, no per-backend dispatch. The conversation
 // store is the single source of truth for the context that gets
 // sent; `RemoteAgentClient` assembles `messages[]` from it (subject to the
-// trim policy) and sends the identical request shape to every
-// backend. Reply parsing, transport, and error mapping are likewise
-// backend-agnostic.
+// trim policy). Stream accounting is negotiated separately from history.
 //
-// `model` is omitted from the encoded body — V1 lets the gateway pick
-// its configured default. The gateway operator is the one who chose
-// the upstream LLM; the client second-guessing that with a `model`
-// override defeats the point of self-hosting.
+// The built-in self-hosted gateways choose the model. Hosted and custom
+// connections can supply a model name.
 
 import Foundation
 #if DEBUG
@@ -40,38 +36,44 @@ import os.log
 /// `messages` carries the **full client-owned history** (oldest → newest,
 /// after the trim policy) plus the new user turn. There is no
 /// session-ID field of any kind — continuity rides on the local
-/// conversation store, not a wire identifier. The encoded body is
-/// byte-shape-identical for OpenClaw and Hermes.
+/// conversation store, not a wire identifier.
 nonisolated struct ConverseRequest: Encodable, Sendable {
     let messages: [Message]
     let stream: Bool
+    private let includeStreamUsage: Bool
 
-    /// Optional model name. OMITTED from the encoded body when nil — V1
-    /// built-ins (OpenClaw/Hermes) always pass nil so the gateway picks its
-    /// configured default (the original posture). A user's CUSTOM gateway may
-    /// set it (many OpenAI-compatible servers — vLLM/Ollama/LiteLLM — require an
-    /// explicit model). Encoded only when present (custom `encode(to:)` below),
-    /// so the built-in / text-only wire stays byte-identical.
+    /// Omitted for OpenClaw and Hermes, required for OpenRouter and
+    /// optional for the user's custom OpenAI-compatible connections.
     let model: String?
 
-    init(messages: [Message], stream: Bool, model: String? = nil) {
+    init(messages: [Message], stream: Bool, model: String? = nil, gateway: RemoteAgentRef? = nil) {
         self.messages = messages
         self.stream = stream
         self.model = model
+        // OpenClaw requires explicit opt-in for the final usage frame.
+        // Hermes and OpenRouter already supply usage. A custom endpoint can
+        // use the OpenClaw status mapper without accepting its options.
+        if case .builtin(.openclaw)? = gateway {
+            self.includeStreamUsage = stream
+        } else {
+            self.includeStreamUsage = false
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
         case messages, stream, model
+        case streamOptions = "stream_options"
     }
 
-    /// Custom encoder: OMIT `model` when nil (the synthesized encoder would
-    /// emit `"model": null`; `encodeIfPresent` drops the key entirely). Keeps
-    /// the built-in body exactly `{messages, stream}` as before.
+    /// Omit absent options entirely. Some servers reject unknown keys.
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(messages, forKey: .messages)
         try container.encode(stream, forKey: .stream)
         try container.encodeIfPresent(model, forKey: .model)
+        if includeStreamUsage {
+            try container.encode(["include_usage": true], forKey: .streamOptions)
+        }
     }
 
     /// Single user/assistant turn. `content` is multimodal: a `.text` case

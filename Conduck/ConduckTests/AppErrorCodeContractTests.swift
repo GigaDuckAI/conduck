@@ -149,6 +149,8 @@ final class AppErrorCodeContractTests: XCTestCase {
         // and whose picture did not needs a code whose copy names the artifact
         // that is actually missing.
         ("workScreenshotWriteFailed",     .workScreenshotWriteFailed,        79),
+        ("remoteAgentStreamInterrupted",  .remoteAgentStreamInterrupted,     80),
+        ("remoteAgentStreamingUnsupported", .remoteAgentStreamingUnsupported, 81),
         ("unknown",                       .unknown(NSError(domain: "test", code: 0)), 99),
     ]
 
@@ -223,8 +225,8 @@ final class AppErrorCodeContractTests: XCTestCase {
     // MARK: - Completeness guard
 
     func testForwardTableIsExhaustiveOverEmittedCodes() {
-        // The getter emits codes 1...79 with 27 omitted (reserved gap), plus
-        // the catch-all 99 — that is 78 + 1 = 79 distinct codes. If a NEW case
+        // The getter emits codes 1...81 with 27 omitted (reserved gap), plus
+        // the catch-all 99 — that is 80 + 1 = 81 distinct codes. If a NEW case
         // is added to AppError without a row in `forwardTable`, this count
         // diverges and forces a test update. (Computed independently of the
         // table to avoid the table validating itself.)
@@ -232,26 +234,31 @@ final class AppErrorCodeContractTests: XCTestCase {
         // The range grows by one every time a case claims the next free slot:
         // `.remoteAgentDefaultNeedsSetup` took 74, `.sttKeyUnreadable` 75,
         // `.turnStoppedBeforeSend` 76, `.insecureConnectionBlocked` 77,
-        // `.workDeskWriteFailed` 78 and `.workScreenshotWriteFailed` 79. This
-        // guard is written for exactly that
+        // `.workDeskWriteFailed` 78, `.workScreenshotWriteFailed` 79,
+        // `.remoteAgentStreamInterrupted` 80, and `.remoteAgentStreamingUnsupported`
+        // 81. This guard is written for exactly that
         // event — a new case landing with no wire row — so the fix is to RECORD
         // the new code here, never to loosen the assertion.
-        let expectedDistinctCodes = Set((1...79).filter { $0 != 27 }).union([99])
-        XCTAssertEqual(expectedDistinctCodes.count, 79,
-                       "Sanity: 1...79 minus the 27 gap plus 99 = 79 distinct codes.")
+        let expectedDistinctCodes = Set((1...81).filter { $0 != 27 }).union([99])
+        XCTAssertEqual(expectedDistinctCodes.count, 81,
+                       "Sanity: 1...81 minus the 27 gap plus 99 = 81 distinct codes.")
 
         let tableCodes = Self.forwardTable.map(\.code)
         XCTAssertEqual(Set(tableCodes).count, tableCodes.count,
                        "Forward table must have no duplicate codes (each case owns a unique slot).")
         XCTAssertEqual(Set(tableCodes), expectedDistinctCodes,
-                       "Forward table must cover EXACTLY the codes the getter emits (1...79 except 27, plus 99). A diff here means a new/renamed/removed case is untested.")
-        XCTAssertEqual(Self.forwardTable.count, 79,
-                       "Forward table must enumerate all 79 emittable codes — a new AppError case without a row here is a wire-contract gap.")
+                       "Forward table must cover EXACTLY the codes the getter emits (1...81 except 27, plus 99). A diff here means a new/renamed/removed case is untested.")
+        XCTAssertEqual(Self.forwardTable.count, 81,
+                       "Forward table must enumerate all 81 emittable codes — a new AppError case without a row here is a wire-contract gap.")
     }
 
     // MARK: - Locked isRetryable flags (load-bearing)
 
     func testLockedRetryableFlags() {
+        XCTAssertTrue(AppError.remoteAgentStreamingUnsupported.isRetryable,
+                      "A person may retry this turn without streaming.")
+        XCTAssertEqual(AppError.remoteAgentStreamingUnsupported.maxAttempts, 1,
+                       "An explicit streaming refusal must never replay the turn automatically.")
         // ttsContentBlocked (41): a safety-filter block is terminal — retrying
         // the same text won't pass; fall straight to the Apple voice.
         XCTAssertFalse(AppError.ttsContentBlocked.isRetryable,

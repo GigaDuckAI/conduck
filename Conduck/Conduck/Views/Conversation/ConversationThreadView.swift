@@ -9,6 +9,7 @@
 //   - optimistic user bubble (already in the store via `sendUserTurn`)
 //   - phase-aware in-flight indicator ("Sending…" / "Waiting for a
 //     connection…" / "{Gateway} is answering…") + a phase-scoped elapsed timer
+//   - optional, local-only reply preview in that same row
 //   - Cancel affordance (cancels the real URLSessionTask)
 //   - smart scroll: auto-scroll only when pinned to bottom; otherwise a
 //     floating "↓ New reply below" badge that snaps to bottom on tap
@@ -117,6 +118,7 @@ struct ConversationThreadView: View {
     /// new reply auto-scrolls into view; when false (scrolled up), the
     /// floating "New reply below" badge appears instead.
     @State private var isAtBottom = true
+    @State private var hasDisplayedDraft = false
     /// True when a reply landed while the user was scrolled up — drives the
     /// floating badge.
     @State private var hasUnseenReply = false
@@ -572,16 +574,19 @@ struct ConversationThreadView: View {
                     // (`thinkingIndicator`), so it can own the whole wait —
                     // including one the background session has not sent yet.
                     if viewModel.showsGatewayWaitIndicator {
-                        thinkingIndicator(in: proxy)
+                        inFlightRow(in: proxy)
                             .id(Self.thinkingAnchorID)
                     }
 
-                    // Bottom sentinel for at-bottom detection.
+                    // Re-pin when a direct jump brings the bottom back into
+                    // view. Growing text can push this mark out of sight, so
+                    // its disappearance alone cannot tell us the reader left.
                     Color.clear
                         .frame(height: 1)
                         .id(Self.bottomAnchorID)
-                        .onAppear { isAtBottom = true; hasUnseenReply = false }
-                        .onDisappear { isAtBottom = false }
+                        .onScrollVisibilityChange { visible in
+                            if visible { isAtBottom = true; hasUnseenReply = false }
+                        }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 16)
@@ -593,11 +598,44 @@ struct ConversationThreadView: View {
             }
             .scrollContentBackground(.hidden)
             .dismissesKeyboardOnScrollOrTap()
+            .onScrollPhaseChange { _, phase, context in
+                // Stop following immediately during a drag, including while
+                // the lazy stack still has the offscreen bottom instantiated.
+                if phase == .interacting || phase == .decelerating {
+                    isAtBottom = false
+                } else if phase == .idle {
+                    let geometry = context.geometry
+                    // The scroll target sits just inside the 16pt stack inset.
+                    isAtBottom = geometry.visibleRect.maxY >= geometry.contentSize.height - 18
+                    if isAtBottom { hasUnseenReply = false }
+                }
+            }
             .onChange(of: viewModel.messages.count) { _, newCount in
                 handleMessageCountChange(newCount, proxy: proxy)
             }
+            .onChange(of: viewModel.messages.last?.status) { _, status in
+                // A failed send grows the existing user bubble in place. Its
+                // recovery actions can otherwise sit behind the composer when
+                // the draft disappears with the keyboard still open.
+                if status == "failed", isAtBottom {
+                    proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+                }
+            }
+            #if os(iOS)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.containerSize.height - geometry.contentInsets.bottom
+            } action: { previous, current in
+                // The keyboard may reopen after changing the streaming setting.
+                // Keep the draft or retry controls visible for a pinned reader.
+                if current < previous, isAtBottom,
+                   hasDisplayedDraft || viewModel.messages.last?.status == "failed" {
+                    proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+                }
+            }
+            #endif
             .onChange(of: viewModel.showsGatewayWaitIndicator) { _, awaiting in
-                if awaiting {
+                if !awaiting { hasDisplayedDraft = false }
+                if awaiting && isAtBottom {
                     // macOS: NON-animated — the synchronous NSView markdown layout
                     // beachballs if an animated scroll re-drives layout every frame.
                     #if os(macOS)
@@ -797,6 +835,12 @@ struct ConversationThreadView: View {
         #endif
         guard newCount > lastMessageCount else { return }
         if isAtBottom {
+            // Replace the draft in place, without a second animated arrival
+            // when the final Markdown takes a different amount of space.
+            if hasDisplayedDraft {
+                proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+                return
+            }
             // macOS: NON-animated (see `.onChange(of: showsGatewayWaitIndicator)`) — a reply
             // landing drives synchronous NSView markdown layout; an animated scroll
             // re-drives it every frame and beachballs on longer threads.
@@ -814,6 +858,23 @@ struct ConversationThreadView: View {
     }
 
     // MARK: - Thinking indicator (borderless, left-aligned)
+
+    @ViewBuilder
+    private func inFlightRow(in proxy: ScrollViewProxy) -> some View {
+        if let turn = viewModel.liveTurn,
+           let user = viewModel.messages.last(where: { $0.id == turn.userMessageID }) {
+            // The store flips this exact user row and inserts the durable
+            // reply together. A reload can beat teardown of the live claim.
+            if user.status == "sending" {
+                LiveReplyRow(turn: turn, status: thinkingIndicator(in: proxy)) {
+                    if !hasDisplayedDraft { hasDisplayedDraft = true }
+                    if isAtBottom { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
+                }
+            }
+        } else {
+            thinkingIndicator(in: proxy)
+        }
+    }
 
     /// Borderless in-flight indicator: a leading glyph + the phase's words + a
     /// subtle elapsed clock that appears only after ~3s (so it doesn't flicker at
@@ -940,9 +1001,7 @@ struct ConversationThreadView: View {
     private var newReplyBadge: some View {
         Button {
             withAnimation { hasUnseenReply = false }
-            // Toggling isAtBottom triggers the sentinel onAppear path; the
-            // explicit scroll happens via the message-count observer next
-            // render. Drive it directly here for immediacy.
+            // The bottom sentinel will re-enable following on arrival.
             NotificationCenter.default.post(name: .scrollThreadToBottom, object: nil)
         } label: {
             HStack(spacing: 6) {
@@ -1627,6 +1686,36 @@ struct MessageWorkCaptureNotice: Identifiable, Equatable {
 
 // MARK: - MessageBubble
 
+/// Only this row observes the coalesced draft. Retain the same progress
+/// and accessibility cues while text is arriving under the Stop control.
+private struct LiveReplyRow<Status: View>: View {
+    let turn: ConverseTurnHandle
+    let status: Status
+    let onHeightChange: () -> Void
+
+    var body: some View {
+        let draft = turn.replyDraft
+        if draft.isEmpty {
+            status
+        } else {
+            HStack {
+                VStack(alignment: .leading, spacing: 8) {
+                    LiveReplyPreview(text: draft)
+                    status
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(AppColors.cardBackgroundElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .frame(maxWidth: 520, alignment: .leading)
+                Spacer(minLength: 48)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                onHeightChange()
+            }
+        }
+    }
+}
+
 #if os(iOS)
 /// The same measured row represents a slow upload and a stalled one. Only
 /// the hint changes, so receiving more bytes never restarts the elapsed clock.
@@ -2082,7 +2171,11 @@ private struct MessageBubble: View, Equatable {
                     Button(action: onRetry) {
                         HStack(spacing: 3) {
                             Image(systemName: "arrow.clockwise")
-                            Text(LocalizedStringResource("declinedTurn.action.tryAgain", defaultValue: "Try again", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            if message.retryWithoutStreaming {
+                                Text(LocalizedStringResource("declinedTurn.action.sendWithoutStreaming", defaultValue: "Send without streaming", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            } else {
+                                Text(LocalizedStringResource("declinedTurn.action.tryAgain", defaultValue: "Try again", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            }
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(AppColors.error)

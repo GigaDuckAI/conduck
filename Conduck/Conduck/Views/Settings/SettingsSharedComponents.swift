@@ -151,6 +151,15 @@ struct AppIdentityHeader: View {
             identity
             DisclosureGroup(isExpanded: $showsChanges) {
                 VStack(alignment: .leading, spacing: 10) {
+                    #if os(macOS)
+                    Text(LocalizedStringResource("settings.whatsNew.stream.mac",
+                        defaultValue: "Live replies are on by default for Chats and Work conversations. You can turn them off in Settings → Personal AI.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    #else
+                    Text(LocalizedStringResource("settings.whatsNew.stream.ios",
+                        defaultValue: "Start reading replies as they arrive in Chats and Work conversations. Turn on Stream replies in Settings → Personal AI. Keep the app open while you wait.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    #endif
                     Text(LocalizedStringResource("settings.whatsNew.math",
                         defaultValue: "Read fractions, powers and other LaTeX formulas directly in AI replies, including in earlier chats.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))

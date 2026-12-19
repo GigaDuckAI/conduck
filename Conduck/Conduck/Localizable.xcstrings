@@ -13734,6 +13734,35 @@
         }
       }
     },
+    "declinedTurn.action.sendWithoutStreaming" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send without streaming"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用流式传输发送"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar sin respuesta en tiempo real"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ストリーミングなしで送信"
+          }
+        }
+      }
+    },
     "declinedTurn.action.tryAgain" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -13769,25 +13798,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This message wasn't delivered."
+            "value" : "No complete reply was saved. Your AI may have received this message."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此消息未送达。"
+            "value" : "未保存完整回复。你的 AI 可能已收到此消息。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este mensaje no se entregó."
+            "value" : "No se guardó una respuesta completa. Es posible que tu IA haya recibido este mensaje."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このメッセージは届いていません。"
+            "value" : "完全な返信は保存されませんでした。AI にメッセージが届いている可能性があります。"
           }
         }
       }
@@ -32560,6 +32589,64 @@
         }
       }
     },
+    "remoteAgent.error.streamingUnsupported" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Streaming isn’t available for this request."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此请求不支持流式回复。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta solicitud no admite respuestas en tiempo real."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリクエストではストリーミングを利用できません。"
+          }
+        }
+      }
+    },
+    "remoteAgent.error.streamingUnsupported.recovery" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again without streaming."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请关闭流式传输后重试。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a intentarlo sin la opción de respuesta en tiempo real."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ストリーミングなしで再試行してください。"
+          }
+        }
+      }
+    },
     "remoteAgent.error.timeout" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -32585,6 +32672,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "パーソナルAIからの応答に時間がかかりすぎました。"
+          }
+        }
+      }
+    },
+    "remoteAgent.error.streamInterrupted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The live reply was interrupted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时回复已中断。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se interrumpió la respuesta en tiempo real."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信のストリーミングが中断されました。"
+          }
+        }
+      }
+    },
+    "remoteAgent.error.streamInterrupted.recovery" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trying again may repeat an action or charge. If this keeps happening, choose Complete replies only for this gateway in Personal AI."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试可能会重复执行操作或再次扣费。如果问题持续出现，请在“个人 AI”中为此网关选择“仅显示完整回复”。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si vuelves a intentarlo, podrían repetirse acciones o cobros. Si sigue ocurriendo, elige «Solo respuestas completas» para esta puerta de enlace en «IA personal»."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再試行すると、操作や課金が重複する可能性があります。中断が続く場合は「パーソナルAI」でこのゲートウェイを「返信をまとめて表示」に設定してください。"
           }
         }
       }
@@ -33658,6 +33803,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新内容"
+          }
+        }
+      }
+    },
+    "settings.whatsNew.stream.mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live replies are on by default for Chats and Work conversations. You can turn them off in Settings → Personal AI."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las respuestas en tiempo real están activadas por defecto en Chats y en las conversaciones de Trabajo. Puedes desactivarlas en Ajustes → IA personal."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットとワークスペースの会話では、返信が届いた部分から順に表示されます。「設定」→「パーソナルAI」でオフにできます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天和工作台项目对话默认流式显示回复。你可以在「设置」→「个人 AI」中关闭。"
+          }
+        }
+      }
+    },
+    "settings.whatsNew.stream.ios" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start reading replies as they arrive in Chats and Work conversations. Turn on Stream replies in Settings → Personal AI. Keep the app open while you wait."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lee las respuestas a medida que llegan en Chats y en las conversaciones de Trabajo. Activa «Mostrar respuestas en tiempo real» en Ajustes → IA personal. Mantén abierta la app mientras esperas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットとワークスペースの会話で、返信が届いた部分から順に読めます。「設定」→「パーソナルAI」で「返信をストリーミング表示」をオンにし、返信が完了するまでアプリを開いたままにしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天和工作台项目对话支持边生成边阅读。请在「设置」→「个人 AI」中开启「流式显示回复」，并在等待期间保持应用打开。"
           }
         }
       }
@@ -39839,6 +40042,267 @@
         }
       }
     },
+    "settings.personalAI.streamReplies.alwaysComplete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Complete replies only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅显示完整回复"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo respuestas completas"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信をまとめて表示"
+          }
+        }
+      }
+    },
+    "settings.personalAI.streamReplies.alwaysStream" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always stream"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "始终流式显示"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre en tiempo real"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "常にストリーミング"
+          }
+        }
+      }
+    },
+    "settings.personalAI.streamReplies.byGateway" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By gateway"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按网关设置"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Por puerta de enlace"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲートウェイ別"
+          }
+        }
+      }
+    },
+    "settings.personalAI.streamReplies.customized" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已自定义"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustes personalizados"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタム設定"
+          }
+        }
+      }
+    },
+    "settings.personalAI.streamReplies.defaultOff" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default (off)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认（关）"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Por omisión (no)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルト（オフ）"
+          }
+        }
+      }
+    },
+    "settings.personalAI.streamReplies.defaultOn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default (on)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认（开）"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Por omisión (sí)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルト（オン）"
+          }
+        }
+      }
+    },
+    "settings.personalAI.streamReplies.header" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats and Work"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天与工作台"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats y Trabajo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットとワークスペース"
+          }
+        }
+      }
+    },
+    "settings.personalAI.streamReplies.label" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stream replies"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "流式显示回复"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar respuestas en tiempo real"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信をストリーミング表示"
+          }
+        }
+      }
+    },
+    "settings.personalAI.streamReplies.warning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switching apps or locking the screen can interrupt a live reply."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换 App 或锁定屏幕可能会中断正在生成的回复。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar de app o bloquear la pantalla puede interrumpir una respuesta en curso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリを切り替えたり画面をロックしたりすると、返信が途中で止まる場合があります。"
+          }
+        }
+      }
+    },
     "settings.personalAI.tip.newChats.a11y" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39922,6 +40386,93 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新しいチャットの開始先"
+          }
+        }
+      }
+    },
+    "settings.personalAI.tip.streamReplies.a11y" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About streaming replies"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关于流式显示回复"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acerca de las respuestas en tiempo real"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信のストリーミング表示について"
+          }
+        }
+      }
+    },
+    "settings.personalAI.tip.streamReplies.message.ios" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read replies as they arrive in Chats and Work. This switch sets the default for this device. Choose By gateway to change it for individual servers. Switching apps or locking the screen can interrupt a live reply."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在聊天和工作台中，边生成边阅读回复。此开关设置本设备的默认方式。选择“按网关设置”可为各个服务器单独设置。切换 App 或锁定屏幕可能会中断回复。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lee las respuestas a medida que llegan en Chats y Trabajo. Este ajuste es el predeterminado del dispositivo. En «Por puerta de enlace» puedes cambiarlo para cada servidor. Cambiar de app o bloquear la pantalla puede interrumpir la respuesta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットとワークスペースで届いた分から返信を読めます。このスイッチはこのデバイスのデフォルトです。「ゲートウェイ別」でサーバーごとに変更できます。アプリの切り替えや画面のロックで返信が中断される場合があります。"
+          }
+        }
+      }
+    },
+    "settings.personalAI.tip.streamReplies.message.mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read replies as they arrive in Chats and Work. This switch sets the default for this Mac. Choose By gateway to change it for individual servers. Quitting Conduck or putting your Mac to sleep can interrupt a live reply."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在聊天和工作台中，边生成边阅读回复。此开关设置这台 Mac 的默认方式。选择“按网关设置”可为各个服务器单独设置。退出 Conduck 或让 Mac 进入睡眠状态可能会中断回复。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lee las respuestas a medida que llegan en Chats y Trabajo. Este ajuste es el predeterminado del Mac. En «Por puerta de enlace» puedes cambiarlo para cada servidor. Salir de Conduck o poner el Mac en reposo puede interrumpir la respuesta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットとワークスペースで届いた分から返信を読めます。このスイッチはこの Mac のデフォルトです。「ゲートウェイ別」でサーバーごとに変更できます。Conduck を終了したり Mac をスリープさせたりすると、返信が中断される場合があります。"
           }
         }
       }

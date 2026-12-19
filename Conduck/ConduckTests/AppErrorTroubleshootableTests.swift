@@ -41,6 +41,7 @@ final class AppErrorTroubleshootableTests: XCTestCase {
             ("remoteAgentVisionUnsupported", .remoteAgentVisionUnsupported),
             ("remoteAgentImageTooLarge",    .remoteAgentImageTooLarge),
             ("remoteAgentContextTooLong",   .remoteAgentContextTooLong),
+            ("remoteAgentStreamingUnsupported", .remoteAgentStreamingUnsupported),
             ("ttsContentBlocked",           .ttsContentBlocked),
         ]
         for kase in denyList {

@@ -9,6 +9,55 @@ import Textual
 
 @MainActor
 final class ReplyFormattingTests: XCTestCase {
+    func testLiveReplySealsCompletedMarkdownAndMathWithoutActivatingLinksOrImages() throws {
+        let paragraph = #"**Lens** \(\frac1{d_1}\) [report](file:///private/report) ![pic](https://example.test/a)"#
+        let open = #"\[\frac1{d_2}"#
+        let preview = LiveReplySections(paragraph + "\n\n" + open)
+        XCTAssertEqual(preview.closed, [paragraph])
+        XCTAssertEqual(preview.tail, open)
+        XCTAssertEqual(preview.standaloneEquation, "")
+        let parsed = LiveReplyParser().attributedString(for: try XCTUnwrap(preview.closed.first))
+        XCTAssertTrue(parsed.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+        XCTAssertEqual(parsed.runs.compactMap { $0.textual.attachment?.description }, [#"$\frac1{d_1}$"#])
+        XCTAssertTrue(String(parsed.characters).contains("report"))
+        XCTAssertFalse(parsed.runs.contains { $0.link != nil || $0.imageURL != nil })
+
+        let equation = open + #"\]"#
+        XCTAssertEqual(LiveReplySections(equation).standaloneEquation, equation)
+        XCTAssertNil(LiveReplySections(equation + " and more").standaloneEquation)
+        let next = LiveReplySections(paragraph + "\n\n" + equation + "\n\nMore")
+        XCTAssertEqual(next.closed, [paragraph, equation])
+        XCTAssertEqual(next.tail, "More")
+    }
+
+    func testLiveReplyKeepsOpenBlocksIntactAcrossBlankLines() {
+        for (start, end) in [
+            ("````swift\nlet x = 1\n\n```\n", "````"),
+            ("~~~\n$$\n\nstill code\n", "~~~"),
+            ("$$\nx\n\n+y\n", "$$"),
+            ("\\[\nx\n\n+y\n", "\\]")
+        ] {
+            let open = LiveReplySections(start)
+            XCTAssertTrue(open.closed.isEmpty)
+            XCTAssertEqual(open.tail, start)
+            let sealed = LiveReplySections(start + end + "\n\nNext")
+            XCTAssertEqual(sealed.closed, [start + end])
+            XCTAssertEqual(sealed.tail, "Next")
+        }
+    }
+
+    func testLiveReplyFallsBackToLiteralTailAtFormattingLimits() {
+        let paragraph = "保留"
+        let repeated = String(repeating: paragraph + "\r\n\r\n", count: LiveReplySections.blockLimit + 1)
+        let preview = LiveReplySections(repeated)
+        XCTAssertEqual(preview.closed, Array(repeating: paragraph, count: LiveReplySections.blockLimit))
+        XCTAssertEqual(preview.tail, paragraph + "\r\n\r\n")
+        let huge = String(repeating: "🐥", count: LiveReplySections.markupByteLimit) + "\n\nMore"
+        let capped = LiveReplySections("Done\n\n" + huge)
+        XCTAssertEqual(capped.closed, ["Done"])
+        XCTAssertEqual(capped.tail, huge)
+    }
+
     func testTwoBlocksWithSameLanguageCopyIndependentlyAndPreserveWhitespace() {
         let reply = """
         # Two examples

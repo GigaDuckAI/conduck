@@ -38,6 +38,104 @@ final class RemoteAgentClientTests: XCTestCase {
 
     // MARK: - Happy path — full client-owned history (backend-agnostic)
 
+    @MainActor
+    func testLiveReplyUsesOneRequestAndDeliversOnlyAnswerTextWithFinalUsage() async throws {
+        var requests: [Data] = []
+        MockURLProtocol.requestHandler = { request in
+            requests.append(try XCTUnwrap(request.httpBody ?? Self.readStreamBody(request)))
+            XCTAssertTrue(request.value(forHTTPHeaderField: "Accept")?.contains("text/event-stream") == true)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "text/event-stream; charset=utf-8"])!
+            let payload = #"""
+            : keepalive
+
+            data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"private"}}]}
+
+            data: {"choices":[{"index":0,"delta":{"content":"Lamp "}}]}
+
+            data: {"choices":[{"index":0,"delta":{"content":"90 cm"},"finish_reason":"stop"}]}
+
+            data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":8,"total_tokens":20}}
+
+            data: [DONE]
+
+            """#
+            return (response, Data(payload.utf8))
+        }
+        var previews: [String] = []
+        let reply = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            backend: .openrouter, ref: .builtin(.openrouter), url: baseURL, token: token,
+            model: "fixture", newUserText: "Where?", fileServerReady: false,
+            transport: .unevaluated(session: session), onReplyDelta: { previews.append($0) })
+        XCTAssertEqual(requests.count, 1)
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(requests.first)) as? [String: Any])
+        XCTAssertEqual(request["stream"] as? Bool, true)
+        XCTAssertEqual(request["model"] as? String, "fixture")
+        XCTAssertEqual(previews, ["Lamp ", "90 cm"])
+        XCTAssertEqual(reply.text, "Lamp 90 cm")
+        XCTAssertEqual(reply.metadata?.reportedTotalTokens, 20)
+    }
+
+    func testStreamRequestAcceptsTheSameServersCompleteJSONWithoutASecondPOST() async throws {
+        var sends = 0
+        MockURLProtocol.requestHandler = { request in
+            sends += 1
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "application/json"])!
+            return (response, Data(#"{"choices":[{"message":{"content":"single reply"}}]}"#.utf8))
+        }
+        let reply = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            backend: .openclaw, ref: .custom(UUID()), url: baseURL, token: token,
+            newUserText: "Question", fileServerReady: false, transport: .unevaluated(session: session),
+            onReplyDelta: { _ in XCTFail("JSON must stay on the complete reply path") })
+        XCTAssertEqual(sends, 1)
+        XCTAssertEqual(reply.text, "single reply")
+    }
+
+    func testStreamRefusalDoesNotResendTheMessageOrPhoto() async throws {
+        var sends = 0
+        MockURLProtocol.requestHandler = { request in
+            sends += 1
+            let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil,
+                                           headerFields: ["Content-Type": "application/json"])!
+            return (response, Data(#"{"error":{"message":"stream is not supported."}}"#.utf8))
+        }
+        do {
+            _ = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+                backend: .openclaw, ref: .custom(UUID()), url: baseURL, token: token,
+                newUserText: "Question", newUserImageDataURIs: ["data:image/jpeg;base64,AA=="],
+                fileServerReady: false, transport: .unevaluated(session: session),
+                onReplyDelta: { _ in XCTFail("No answer was received") })
+            XCTFail("Expected a refusal")
+        } catch {
+            let failure = try XCTUnwrap(error.unwrappedAppError)
+            XCTAssertEqual(failure.errorCode, AppError.remoteAgentStreamingUnsupported.errorCode)
+            XCTAssertTrue(AppError.from(errorCode: failure.errorCode, message: nil).isRetryable)
+            XCTAssertEqual(failure.maxAttempts, 1)
+        }
+        XCTAssertEqual(sends, 1)
+    }
+
+    func testInterruptedStreamIsNotReplayedOrAcceptedAsACompleteAnswer() async {
+        var sends = 0
+        MockURLProtocol.requestHandler = { request in
+            sends += 1
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "text/event-stream"])!
+            return (response, Data("data: {\"choices\":[{\"delta\":{\"content\":\"unfinished\"}}]}\n\n".utf8))
+        }
+        do {
+            _ = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+                backend: .hermes, ref: .builtin(.hermes), url: baseURL, token: token,
+                newUserText: "Question", fileServerReady: false,
+                transport: .unevaluated(session: session), onReplyDelta: { _ in })
+            XCTFail("A partial response must not be persisted")
+        } catch {
+            XCTAssertEqual(error.unwrappedAppError?.errorCode, AppError.remoteAgentStreamInterrupted.errorCode)
+        }
+        XCTAssertEqual(sends, 1)
+    }
+
     func testHappyPathSendsFullHistoryWithNoSessionWireFields() async throws {
         var capturedRequest: URLRequest?
         var capturedBody: Data?
@@ -981,5 +1079,45 @@ final class RemoteAgentClientTests: XCTestCase {
             data.append(buffer, count: read)
         }
         return data
+    }
+}
+
+extension RemoteAgentClientTests {
+    /// A custom connection uses the OpenClaw status mapper too. Only the
+    /// actual built-in may opt in to its extra streaming request field.
+    @MainActor
+    func testStreamUsageOptionIsScopedToTheBuiltInOpenClawConnection() async throws {
+        let client = RemoteAgentClient(isGatewayActive: { _ in true })
+        let preview: RemoteAgentClient.ReplyDelta = { _ in XCTFail("Expected one JSON reply") }
+        let cases: [(RemoteAgentBackend, RemoteAgentRef, Bool, Bool)] = [
+            (.openclaw, .builtin(.openclaw), true, true),
+            (.openclaw, .builtin(.openclaw), false, false),
+            (.openclaw, .custom(UUID()), true, false),
+            (.openclaw, .custom(UUID()), false, false),
+            (.hermes, .builtin(.hermes), true, false),
+            (.openrouter, .builtin(.openrouter), true, false)
+        ]
+        for (backend, ref, streaming, requestsUsage) in cases {
+            MockURLProtocol.requestHandler = { request in
+                let data = try XCTUnwrap(request.httpBody ?? Self.readStreamBody(request))
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                XCTAssertEqual(body["stream"] as? Bool, streaming)
+                if requestsUsage {
+                    XCTAssertEqual(body["stream_options"] as? [String: Bool], ["include_usage": true])
+                } else {
+                    XCTAssertNil(body["stream_options"])
+                }
+                let response = try XCTUnwrap(HTTPURLResponse(
+                    url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil,
+                    headerFields: ["Content-Type": "application/json"]))
+                return (response, Data(#"{"choices":[{"message":{"content":"Ready"}}]}"#.utf8))
+            }
+            let reply = try await client.send(
+                backend: backend, ref: ref, url: baseURL, token: token,
+                model: backend == .openrouter ? "fixture" : nil,
+                newUserText: "Question", fileServerReady: false,
+                transport: .unevaluated(session: session), onReplyDelta: streaming ? preview : nil)
+            XCTAssertEqual(reply.text, "Ready")
+        }
     }
 }

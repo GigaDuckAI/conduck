@@ -79,7 +79,7 @@ The conversation store on the device is the authority. Each turn sends the messa
 
 **Rejected:** session pinning, and the session-busy failure path that comes with it.
 
-**Also deliberately absent from the request body: the OpenAI `user` field.** It looks harmless and standard, which is exactly the danger — at least one supported gateway falls back to `user` as a session key when no explicit one is present, so sending it would silently pin a server-side session and quietly undo everything above. The body carries the messages, the streaming flag, and a model name where one is required. Nothing else.
+**Also deliberately absent from the request body: the OpenAI `user` field.** It looks harmless and standard, which is exactly the danger — at least one supported gateway falls back to `user` as a session key when no explicit one is present, so sending it would silently pin a server-side session and quietly undo everything above. The request carries messages, the streaming flag and an optional model name. Only known compatible gateways receive additional usage options.
 
 Two separate things trim what is sent, and both are caps on the wire rather than retention policies. Turn-count trimming happens in one function, bounded by `Constants.contextMaxTurns`, and all four request builders — in-app, background, CarPlay, Watch — go through it. Independently, a per-gateway image-history policy decides how far back image bytes are re-sent, because re-uploading every past picture on every turn is the single most expensive thing a long thread can do. Nothing is ever deleted from history for being old; conversations persist until the user deletes them.
 
@@ -145,13 +145,17 @@ Automatic delivery follows the content-sync choice. The Watch holds no file-serv
 
 **Reading filenames out of reply text happens only when the user asks for it.** It is available on every agent turn, including ones that never named a folder, and what it finds is labelled as found on the file server rather than as produced by the reply, because a name lifted from a reply is a name the reply chose and the folder had no part in. It never spends bytes without a tap. The names in a reply are read without one in a single place — deciding whether the folder-less notice has a search worth offering on that turn — and that reading is local, costs no request, and reaches no server.
 
-### Replies are not streamed, and that is deliberate on both sides
+### A live reply is a local preview until the answer is complete
 
-Every request asks for a complete response, the decoder only ever reads one whole JSON body, and the published adapter contract tells third-party gateway authors to answer synchronously even if a request appears to ask for a stream.
+Chat and project conversations can display an answer incrementally on the sending device. Each gateway inherits the device default unless the user selects a different mode for that connection. Both choices stay local because the trade-off depends on the device and server. Mac windows already use foreground requests. The menu bar, unattended captures, shares, Watch and CarPlay keep complete replies.
 
-**Why:** on iOS the whole turn rides a background upload task that survives the app being suspended or killed. That is what lets a capture from the Action Button, the Watch or CarPlay complete after the user has put the phone away — and such a task buffers one complete response body, with nowhere to put incremental tokens. Streaming would require a live foreground process for the length of every reply, which is exactly what those surfaces cannot promise. (The Mac has no background sessions and sends from a long-lived foreground process instead, so the constraint is not its own — but the wire contract is shared, so the decision is made once.)
+On iPhone and iPad a background upload lets the system finish a turn after suspension. It can buffer the entire response even when the server streams it. Live text therefore requires opting into a foreground connection. The app can ask for more time during a brief absence, but cannot promise delivery after suspension or termination. An interrupted foreground turn is identifiable locally by its message and delivery attempt, so the app can offer a manual retry without disturbing a newer attempt or another device's send.
 
-**That one transport choice closes a whole family of alternatives at once.** A background upload task is the *only* thing on iOS that survives suspension across a reply that can take minutes, because the system hands the transfer to a separate process and relaunches the app when it finishes. Anything that needs a live socket held open by our own process cannot do that — which rules out SSH tunnelling, an embedded mesh VPN, WebRTC, and any relay we would operate, all at once. Do not re-propose them individually; the answer is the same each time, and it is not about the merits of the protocol.
+The transport is chosen before dispatch. The existing adapter contract still permits only a complete JSON answer. A streaming request accepts that answer on the same connection. Only a user can authorize another send. After an explicit streaming refusal, that retry requests a complete reply without changing the saved preference. Automatic retries could bill twice or repeat an action.
+
+Only a validated answer enters history, sync, speech, notifications and file discovery. A partial response, a network close or an error inside a successful HTTP response cannot stand in for completion.
+
+Background delivery still requires a system-owned transfer. An app-held socket cannot replace it, which also rules out relying on an embedded tunnel, mesh VPN or WebRTC for that path.
 
 ### Who names the model is a property of the gateway, not a user preference
 

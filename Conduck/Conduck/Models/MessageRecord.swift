@@ -444,6 +444,12 @@ struct MessageRecord: Identifiable, Hashable, Sendable {
     /// successful retry (cleared with the `sent` flip). NEVER a raw server
     /// value — always Conduck's own taxonomy code.
     let failureCode: Int?
+    /// The retry label and the next request must agree even if the gateway's
+    /// preference has changed since this refusal, or it synced from a peer.
+    var retryWithoutStreaming: Bool {
+        failureCode == AppError.remoteAgentStreamingUnsupported.errorCode
+    }
+
     /// The adapter-contract wire `code` (`error.code`, revision 1.3 vocabulary)
     /// when the classification came from a structured code — nil when it came
     /// from the regex heuristics. Presence upgrades the row copy from hedged

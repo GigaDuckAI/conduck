@@ -69,6 +69,7 @@ struct PersonalAISettingsView: View {
                 GatewayPlanControls(viewModel: viewModel, flow: planFlow)
                 defaultSelectorSection
                 connectSection
+                StreamRepliesSettingsSection(rows: viewModel.personalAIRows)
                 selfHostedGatewaySection
                 hostedModelSection
                 customGatewaySection

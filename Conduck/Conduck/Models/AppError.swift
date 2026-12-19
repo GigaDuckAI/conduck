@@ -6,7 +6,7 @@
 // Application error taxonomy with gappy numeric error codes
 // (1-7, 9-11, 14-15, 20-23, 99) — the gaps are intentional, frozen for
 // Shortcuts user-facing continuity. Gappy slots (8, 13, 16, 17) are filled
-// and (24, 25) appended with the `stt*` taxonomy. The live range runs 1-75 with
+// and (24, 25) appended with the `stt*` taxonomy. The live range runs 1-81 with
 // 27 a permanently reserved gap, plus the 99 catch-all; every emitted code
 // round-trips through `from(errorCode:message:)`.
 //
@@ -387,6 +387,14 @@ enum AppError: LocalizedError {
     // picture. NOT troubleshootable, for 78's reason.
     case workScreenshotWriteFailed                           // 79 — the Work desk refused a screenshot
 
+    // At least one valid text delta arrived, but the reply never completed.
+    // Delivery is possible. Only an explicit user action can resend the turn.
+    case remoteAgentStreamInterrupted                        // 80
+
+    // The endpoint explicitly refused streaming for this request. Only a
+    // deliberate retry may send the turn again with streaming disabled.
+    case remoteAgentStreamingUnsupported                     // 81
+
     // Catch-all (99)
     case unknown(Error)
 
@@ -554,6 +562,10 @@ enum AppError: LocalizedError {
             // Catalog-value-wins rule: a reworded existing key ships the OLD
             // string, so this is a new key.
             return String(localized: "remoteAgent.error.authFailed.v3", defaultValue: "The request to your AI was refused.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        case .remoteAgentStreamInterrupted:
+            return String(localized: "remoteAgent.error.streamInterrupted", defaultValue: "The live reply was interrupted.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        case .remoteAgentStreamingUnsupported:
+            return String(localized: "remoteAgent.error.streamingUnsupported", defaultValue: "Streaming isn’t available for this request.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .remoteAgentTimeout:
             return String(localized: "remoteAgent.error.timeout.v2", defaultValue: "Your AI took too long to respond.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .remoteAgentServerError:
@@ -927,6 +939,10 @@ enum AppError: LocalizedError {
             // → "key", per the two-word secrets vocabulary), and a reworded key
             // ships the catalogued value, which would make the edit inert.
             return String(localized: "remoteAgent.error.authFailed.recovery.v3", defaultValue: "Check the key if your server needs one, and check anything in front of it — a proxy or tunnel can forward the request in a form it refuses.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        case .remoteAgentStreamInterrupted:
+            return String(localized: "remoteAgent.error.streamInterrupted.recovery", defaultValue: "Trying again may repeat an action or charge. If this keeps happening, choose Complete replies only for this gateway in Personal AI.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        case .remoteAgentStreamingUnsupported:
+            return String(localized: "remoteAgent.error.streamingUnsupported.recovery", defaultValue: "Try again without streaming.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .remoteAgentTimeout:
             // `.v2`: a timeout is the other half of the uncertain bucket — the
             // gateway may still be working, and a second attempt can repeat
@@ -1162,7 +1178,8 @@ enum AppError: LocalizedError {
              .apiFailure, .sttProviderUnreachable, .sttServerError,
              .sttTooManyRequests,
              .remoteAgentUnreachable,
-             .remoteAgentTimeout, .remoteAgentServerError,
+             .remoteAgentTimeout, .remoteAgentServerError, .remoteAgentStreamInterrupted,
+             .remoteAgentStreamingUnsupported,
              // 72/73 are transient by nature: a route outage clears, and a
              // gateway that is down or moved can come back. Both still retry
              // only on an explicit user tap (`maxAttempts` 1 below).
@@ -1280,7 +1297,8 @@ enum AppError: LocalizedError {
         // explicit Try Again rather than a silent burn of their own LLM
         // budget. (There is no lock-busy / 423 path under client-owned
         // history, so no multi-attempt-with-jitter arm exists.)
-        case .remoteAgentUnreachable, .remoteAgentTimeout, .remoteAgentServerError:
+        case .remoteAgentUnreachable, .remoteAgentTimeout, .remoteAgentServerError,
+             .remoteAgentStreamInterrupted, .remoteAgentStreamingUnsupported:
             return 1
         default:
             return 1
@@ -1350,7 +1368,7 @@ enum AppError: LocalizedError {
              // gateways, certificates and keys. It would report a healthy
              // network about a write that never left the device.
              .workDeskWriteFailed, .workScreenshotWriteFailed,
-             .remoteAgentContextTooLong, .ttsContentBlocked:
+             .remoteAgentContextTooLong, .remoteAgentStreamingUnsupported, .ttsContentBlocked:
             return false
         default:
             return true
@@ -1460,6 +1478,8 @@ enum AppError: LocalizedError {
         case 77: return .insecureConnectionBlocked
         case 78: return .workDeskWriteFailed
         case 79: return .workScreenshotWriteFailed
+        case 80: return .remoteAgentStreamInterrupted
+        case 81: return .remoteAgentStreamingUnsupported
         case 99: return .apiFailure(message: message ?? "")       // unknown(Error) — Error not reconstructible
         default:
             return .apiFailure(message: message ?? "")
@@ -1562,6 +1582,8 @@ extension AppError: CustomNSError {
         case .insecureConnectionBlocked: return 77
         case .workDeskWriteFailed: return 78
         case .workScreenshotWriteFailed: return 79
+        case .remoteAgentStreamInterrupted: return 80
+        case .remoteAgentStreamingUnsupported: return 81
         case .unknown: return 99
         }
     }

@@ -884,11 +884,9 @@ final class ConversationDetailViewModel {
         // to the Stop control in the same pass.
         isPreparingLiveTurn = false
         inFlightStartedAt = date
-        #if !os(macOS)
-        // Make Stop real in the same main-actor turn that exposes it, even
-        // though preparing a retry can still involve several network probes.
+        // The exact handle owns a transient draft across navigation. A
+        // sibling window may observe and stop it, never take over dispatch.
         inFlightTurn = ConverseTurnHandle(userMessageID: userMessageID, startedAt: date)
-        #endif
         inFlightClaim = InFlightTurnRegistry.shared.noteBegan(
             conversationID, lane: .viewModel, isCancellable: true, turn: inFlightTurn, at: date)
         #if os(macOS)
@@ -898,7 +896,7 @@ final class ConversationDetailViewModel {
         // gateway has it", and stamping here keeps every macOS surface reading
         // exactly what it reads today.
         InFlightTurnRegistry.shared.noteDispatched(
-            conversationID, lane: .viewModel, isCancellable: true, at: date)
+            conversationID, lane: .viewModel, isCancellable: true, turn: inFlightTurn, at: date)
         #endif
     }
 
@@ -910,6 +908,8 @@ final class ConversationDetailViewModel {
         inFlightStartedAt = nil
         // Dropped with the claim, never separately: a retained id outliving the
         // turn would aim the next Stop at a message that already resolved.
+        inFlightTurn?.clearReplyDraft()
+        inFlightTurn?.cancelForeground = nil
         inFlightTurn = nil
         if let token = inFlightClaim { InFlightTurnRegistry.shared.noteEnded(token) }
         inFlightClaim = nil
@@ -918,8 +918,44 @@ final class ConversationDetailViewModel {
     /// Only the originating VM may pass its handle into the transport. A
     /// re-opened VM can still read progress and stop the exact same attempt.
     private var inFlightTurn: ConverseTurnHandle?
-    private var liveTurn: ConverseTurnHandle? {
+    var liveTurn: ConverseTurnHandle? {
         inFlightTurn ?? InFlightTurnRegistry.shared.activeTurn(conversationID)
+    }
+
+    /// A popover and the main window can share a model. Only a turn
+    /// submitted by Chat or Work should request an incremental response.
+    static func streamsReply(
+        enabled: Bool, fromPopover: Bool, active: Bool, retrying message: MessageRecord? = nil
+    ) -> Bool {
+        enabled && !fromPopover && active && message?.retryWithoutStreaming != true
+    }
+
+    private func wantsStream(for ref: RemoteAgentRef, fromPopover: Bool, retrying message: MessageRecord? = nil) -> Bool {
+        #if os(iOS)
+        let active = UIApplication.shared.applicationState == .active
+        #else
+        let active = true
+        #endif
+        return Self.streamsReply(
+            enabled: SettingsManager.shared.streamReplies(for: ref),
+            fromPopover: fromPopover, active: active, retrying: message
+        )
+    }
+
+    #if os(macOS)
+    private func replyPreview(enabled: Bool) -> RemoteAgentClient.ReplyDelta? {
+        guard enabled, let turn = inFlightTurn else { return nil }
+        return { [weak turn] text in turn?.appendReplyDelta(text) }
+    }
+    #endif
+
+    /// Keep a streamed answer visible until its persisted replacement is
+    /// present, even when the store change notification is still in flight.
+    private func settleReplyDraft() async {
+        guard let turn = inFlightTurn, !turn.replyDraft.isEmpty,
+              messages.contains(where: { $0.id == turn.userMessageID && $0.status == "sending" })
+        else { return }
+        await reload()
     }
 
     /// A preflight Stop has no URLSession completion to release the durable
@@ -1870,6 +1906,7 @@ final class ConversationDetailViewModel {
                     dispatchSignature: dispatchChatSignature
                 )
             }
+            await self.settleReplyDraft()
             self.recordPopoverReplyIfNeeded(
                 agentReply: agentRecord,
                 surfaces: surfacesInPopover,
@@ -4408,6 +4445,16 @@ final class ConversationDetailViewModel {
         // row, the quit guard, and any VM minted for this thread later see the
         // same turn.
         beginInFlight(userMessageID: userMessageID)
+        let streaming = wantsStream(for: snapshot.ref, fromPopover: surfacesInPopover)
+        let streamAttempt = streaming ? userRecord.deliveryAttemptID : nil
+        if let attempt = streamAttempt {
+            ForegroundReplyRecovery.shared.begin(messageID: userMessageID, deliveryAttemptID: attempt)
+        }
+        defer {
+            if let attempt = streamAttempt {
+                ForegroundReplyRecovery.shared.end(messageID: userMessageID, deliveryAttemptID: attempt)
+            }
+        }
         #if !os(macOS)
         isAwaitingReply = true
         #endif
@@ -4549,7 +4596,8 @@ final class ConversationDetailViewModel {
                     newUserTextFileServerRefs: newUserTextFileServerRefs,
                     fileServerReady: dispatchFileLane != nil,
                     outboxKey: outboxKey,
-                    transport: .pinned(session: pinnedSession, evaluator: trustEvaluator)
+                    transport: .pinned(session: pinnedSession, evaluator: trustEvaluator),
+                    onReplyDelta: self.replyPreview(enabled: streaming)
                 )
                 // Cooperative-cancel check: a Cancel tapped between the reply
                 // landing and this point drops the reply — but neither half may
@@ -4629,15 +4677,18 @@ final class ConversationDetailViewModel {
             }
         }
         inFlightTask = task
+        inFlightTurn?.cancelForeground = { task.cancel() }
         await task.value
         #else
+        let sender = BackgroundRemoteAgent.chatSender(for: inFlightTurn, enabled: streaming)
         defer {
+            sender.finishChat()
             isAwaitingReply = false
             endInFlight()
         }
 
         do {
-            _ = try await BackgroundRemoteAgent.shared.send(
+            _ = try await sender.send(
                 backend: snapshot.backend,
                 ref: snapshot.ref,
                 url: snapshot.url,
@@ -4675,6 +4726,7 @@ final class ConversationDetailViewModel {
                 // when this rides true (quick-capture lane).
                 stampsActiveConversation: stampsQuickPointer
             )
+            await settleReplyDraft()
             // Success resolves only AFTER the delegate's atomic
             // reply-insert + user-sent transaction persisted. The caller never
             // writes `sent` independently: that could expose a delivered user
@@ -5284,6 +5336,7 @@ final class ConversationDetailViewModel {
                         outcome = try await inFlightTurn.probe(probe)
                     } catch {
                         await settleStoppedPreparation()
+                        isAwaitingReply = false
                         endInFlight()
                         return
                     }
@@ -5366,6 +5419,25 @@ final class ConversationDetailViewModel {
         // exactly what actually goes on the wire.)
         let requestHadHistoryImages = ConverseRequest.containsImageParts(priorTurns)
 
+        // A retry reuses the message ID but minted a new delivery identity.
+        // Never attach a crash marker to the original failed attempt.
+        // The user explicitly requested one complete reply after a refusal.
+        // Do not change their preference for subsequent turns.
+        let streaming = wantsStream(for: snapshot.ref, fromPopover: fromPopover, retrying: message)
+        var streamAttempt: UUID?
+        if streaming {
+            streamAttempt = try? await ConversationStore.shared
+                .fetchMessage(id: userMessageID, in: conversationID)?.deliveryAttemptID
+        }
+        if let attempt = streamAttempt {
+            ForegroundReplyRecovery.shared.begin(messageID: userMessageID, deliveryAttemptID: attempt)
+        }
+        defer {
+            if let attempt = streamAttempt {
+                ForegroundReplyRecovery.shared.end(messageID: userMessageID, deliveryAttemptID: attempt)
+            }
+        }
+
         // The registry claim is ALREADY held (taken at the `beginRetry` CAS, so
         // the pre-flight above is covered too) — re-taking it here would mint a
         // second token and orphan the first, which would then pin a spinner for
@@ -5376,6 +5448,12 @@ final class ConversationDetailViewModel {
         #endif
 
         #if os(macOS)
+        if inFlightTurn?.stoppedBeforeHandoff == true {
+            await settleStoppedPreparation()
+            isAwaitingReply = false
+            endInFlight()
+            return
+        }
         let task = Task { [weak self] in
             guard let self else { return }
             defer {
@@ -5481,7 +5559,8 @@ final class ConversationDetailViewModel {
                     newUserUnavailableFileCount: unavailableFileCount,
                     fileServerReady: readyOutputLane != nil,
                     outboxKey: outboxKey,
-                    transport: .pinned(session: pinnedSession, evaluator: trustEvaluator)
+                    transport: .pinned(session: pinnedSession, evaluator: trustEvaluator),
+                    onReplyDelta: self.replyPreview(enabled: streaming)
                 )
                 // The post-reply cancel race — same rule as the original-send
                 // path: drop the reply, close the attempt honestly, take the
@@ -5545,14 +5624,17 @@ final class ConversationDetailViewModel {
             }
         }
         inFlightTask = task
+        inFlightTurn?.cancelForeground = { task.cancel() }
         await task.value
         #else
+        let sender = BackgroundRemoteAgent.chatSender(for: inFlightTurn, enabled: streaming)
         defer {
+            sender.finishChat()
             isAwaitingReply = false
             endInFlight()
         }
         do {
-            _ = try await BackgroundRemoteAgent.shared.send(
+            _ = try await sender.send(
                 backend: snapshot.backend,
                 ref: snapshot.ref,
                 url: snapshot.url,
@@ -5584,6 +5666,7 @@ final class ConversationDetailViewModel {
                 // Inherited quick-lane provenance — see sendUserTurn's twin.
                 stampsActiveConversation: stampsQuickPointer
             )
+            await settleReplyDraft()
             // Terminal success — drop the provenance entry.
             quickStampMessageIDs.remove(userMessageID)
         } catch is CancellationError {
@@ -5739,11 +5822,19 @@ final class ConversationDetailViewModel {
         // Cancel the foreground `Task`; its `defer` clears the in-flight flags.
         // `RemoteAgentClient` surfaces a URLError(.cancelled) → CancellationError
         // when the session data task is torn down.
-        inFlightTask?.cancel()
+        if let cancel = liveTurn?.cancelForeground {
+            liveTurn?.clearReplyDraft()
+            cancel()
+        } else if let liveTurn {
+            _ = liveTurn.requestStop()
+        } else {
+            inFlightTask?.cancel()
+        }
         #else
         if let liveTurn {
             if liveTurn.requestStop() {
-                BackgroundRemoteAgent.shared.cancel(userMessageID: liveTurn.userMessageID)
+                if let cancel = liveTurn.cancelForeground { cancel() }
+                else { BackgroundRemoteAgent.shared.cancel(userMessageID: liveTurn.userMessageID) }
             }
         } else {
             BackgroundRemoteAgent.shared.cancel(conversationID: conversationID)

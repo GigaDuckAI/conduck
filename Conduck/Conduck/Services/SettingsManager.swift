@@ -27,6 +27,18 @@ import Security
 import Speech
 #endif
 
+extension Notification.Name {
+    /// Local settings windows only. The general settings notification would
+    /// also trigger a phone-to-Watch settings broadcast.
+    nonisolated static let streamRepliesDidChange = Notification.Name("streamRepliesDidChange")
+}
+
+/// On this device an absent choice follows the current master switch. An
+/// explicit match with today's default must survive a later change to it.
+nonisolated enum StreamRepliesOverride: String, CaseIterable, Sendable {
+    case useDeviceDefault, alwaysStream, alwaysComplete
+}
+
 /// Fully-resolved configuration for the BYO custom OpenAI-compatible STT
 /// endpoint (`STTProvider.customOpenAICompat`). Resolved as a single value in
 /// one actor hop inside `SettingsManager.activeSTTSnapshot()` so the foreground
@@ -416,6 +428,60 @@ actor SettingsManager {
     func setSpeakQuickLaneReplies(_ speak: Bool) {
         defaults.set(speak, forKey: Constants.speakQuickLaneRepliesKey)
         postSettingsDidChangeRemotely()
+    }
+
+    // MARK: - Streaming replies (device-local)
+
+    nonisolated static let streamRepliesKey = "streamReplies"
+
+    /// Snapshot at dispatch. On iPhone and iPad, preserve the background
+    /// delivery path until the user expressly opts into live replies.
+    @MainActor var streamReplies: Bool {
+        if let stored = defaults.object(forKey: Self.streamRepliesKey) as? Bool { return stored }
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// The switch is the only writer. Serialize its taps on the main actor
+    /// so all open windows see the committed local value in the same order.
+    @MainActor
+    func setStreamReplies(_ enabled: Bool) {
+        guard streamReplies != enabled else { return }
+        defaults.set(enabled, forKey: Self.streamRepliesKey)
+        NotificationCenter.default.post(name: .streamRepliesDidChange, object: self)
+    }
+
+    // Use the conversation's full gateway reference. Custom connections
+    // share a status mapper with OpenClaw, but each has its own identity.
+    nonisolated static let streamOverridePrefix = "remoteAgent.streamReplies."
+
+    @MainActor func streamRepliesOverride(for ref: RemoteAgentRef) -> StreamRepliesOverride {
+        let key = Self.streamOverridePrefix + ref.storageKeySuffix
+        return defaults.string(forKey: key).flatMap(StreamRepliesOverride.init(rawValue:)) ?? .useDeviceDefault
+    }
+
+    @MainActor func streamReplies(for ref: RemoteAgentRef) -> Bool {
+        switch streamRepliesOverride(for: ref) {
+        case .useDeviceDefault: return streamReplies
+        case .alwaysStream: return true
+        case .alwaysComplete: return false
+        }
+    }
+
+    @MainActor
+    func setStreamRepliesOverride(_ value: StreamRepliesOverride, for ref: RemoteAgentRef) {
+        let key = Self.streamOverridePrefix + ref.storageKeySuffix
+        if value == .useDeviceDefault {
+            guard defaults.object(forKey: key) != nil else { return }
+            defaults.removeObject(forKey: key)
+        } else {
+            guard streamRepliesOverride(for: ref) != value else { return }
+            defaults.set(value.rawValue, forKey: key)
+        }
+        NotificationCenter.default.post(name: .streamRepliesDidChange, object: self)
     }
 
     // MARK: - Menu-bar input mode (macOS, device-local)
@@ -5028,14 +5094,14 @@ actor SettingsManager {
 
     /// Remove the per-ref slots that no dedicated setter owns — the gateway's
     /// image-history policy, its transport hint, and this device's last-success
-    /// record. Called from BOTH Forget paths (built-in and custom).
+    /// record and streaming choice. Called from BOTH Forget paths.
     ///
     /// They are removed, not defaulted: a written-back default value is
     /// indistinguishable from a user choice on the next read, and the orphan
     /// sweep can only recognise a slot as dead if the key is gone. The policy
     /// key is dual-written, so its removal must reach BOTH stores or the next
     /// inbound mirror re-hydrates it — the shape `deleteCustomVoiceEndpoint(id:)`
-    /// already uses. The other two are App-Group-only by design (see their
+    /// already uses. The other three are App-Group-only by design (see their
     /// `Constants` docs), so removing them from KVS would be meaningless.
     func clearAuxiliaryRemoteAgentSlots(for ref: RemoteAgentRef) {
         let policyKey = Constants.imageHistoryPolicyKey(for: ref)
@@ -5044,6 +5110,7 @@ actor SettingsManager {
 
         defaults.removeObject(forKey: Constants.remoteAgentTransportHintKey(for: ref))
         defaults.removeObject(forKey: Constants.remoteAgentLastChatSuccessKey(for: ref))
+        defaults.removeObject(forKey: Self.streamOverridePrefix + ref.storageKeySuffix)
 
         // The retired single-config slot. A built-in Forget that leaves it
         // behind lets `migrateRemoteAgentToPerBackend` (or the legacy read
@@ -7055,7 +7122,7 @@ actor SettingsManager {
     static let gatewayOwnedKeyPrefixes = [
         "remoteAgent.url.", "remoteAgent.authScheme.", "remoteAgent.model.",
         "remoteAgent.certFingerprint.", "remoteAgent.transportHint.",
-        "remoteAgent.lastChatSuccess.",
+        "remoteAgent.lastChatSuccess.", streamOverridePrefix,
         "fileServer.url.", "fileServer.available.", "fileServer.folderCapable.",
         "fileServer.certFingerprint.", "fileServer.testedLocally.",
         // A SEPARATE entry, not covered by the line above: the stamp key is
@@ -7097,7 +7164,7 @@ actor SettingsManager {
     static let gatewayUserStateKeyPrefixes = [
         "remoteAgent.url.", "remoteAgent.authScheme.", "remoteAgent.model.",
         "remoteAgent.certFingerprint.", "remoteAgent.transportHint.",
-        "remoteAgent.lastChatSuccess.",
+        "remoteAgent.lastChatSuccess.", streamOverridePrefix,
         "fileServer.url.", "fileServer.certFingerprint.",
         Constants.imageHistoryPolicyKeyPrefix
     ]

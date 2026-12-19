@@ -126,7 +126,13 @@ The official app is built from this same source, plus branding, signing, and the
 
 An unsigned simulator build can't save keys, so a gateway added there won't persist — see [QA mode](docs/qa/qa-mode.md) or [building for your own devices](CONTRIBUTING.md#building-from-source). If you redistribute a build, pick your own name and icons as [TRADEMARKS.md](TRADEMARKS.md) requires.
 
-### Reading replies in the 1.8 source build
+### Reading replies in the 1.9 source build
+
+Under **Settings → Personal AI**, **Stream replies** sets the default for Chats and Work project conversations on this device. It starts on in the Mac main window and off on iPhone and iPad. Streaming lets you read as your AI answers. On mobile, switching apps or locking the screen can interrupt a live reply. The Mac menu bar, Apple Watch and CarPlay always wait for a complete answer.
+
+Open **By gateway** to change one connection. **Default** follows the switch above it. **Always stream** asks that gateway for live text. **Complete replies only** waits for the full answer. Changes apply to the next send on this device.
+
+A server can answer a streaming request with a complete reply. If it explicitly refuses streaming, **Send without streaming** makes one new attempt with the original message and attachments. It leaves your preferences unchanged. Conduck never resends automatically. After an interruption, check whether your AI has already acted before you try again.
 
 - **Math.** On iPhone, iPad, Mac and Apple Watch, Conduck renders common LaTeX expressions locally, including in past replies. Ask your AI to use `\(x_1\)` for inline math and `\[\frac{1}{2}\]` for a separate equation. Unsupported expressions stay readable as source.
 - **Code and tables.** On iPhone, iPad and Mac, tap or click the copy icon above a code block to copy just that example. Scroll sideways inside a wide table to read the remaining columns.
