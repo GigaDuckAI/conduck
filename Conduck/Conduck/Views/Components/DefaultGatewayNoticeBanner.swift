@@ -168,18 +168,14 @@ struct DefaultGatewayNoticeBanner: View {
         }
     }
 
-    // The closing sentence of the "…start a chat from outside the app" body
-    // — "New chats you start here are fine" — is true ONLY because
-    // `NewChatGatewaySeed.resolve` FILTERS unconfigured gateways out of the
-    // picker's pre-selection, so the in-app composer always opens on a gateway
-    // that can send. If that ladder is ever taught to honour the stored default
-    // unconditionally, this sentence becomes a lie and both strings need new keys.
+    // Chat here still works because `NewChatGatewaySeed.resolve` only
+    // preselects a gateway that can send, even without a saved default.
     private var message: String {
         switch notice {
         case .noDefaultChosen:
             return String(localized: LocalizedStringResource(
                 "chat.defaultGateway.noDefault.body",
-                defaultValue: "Anything that starts a chat from outside the app doesn't know which one to use. Pick one and new chats will start on it. New chats you start here are fine."
+                defaultValue: "Choose a default to start chats outside Conduck. You can still chat here."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
 
         case .adopted(_, let previousName):

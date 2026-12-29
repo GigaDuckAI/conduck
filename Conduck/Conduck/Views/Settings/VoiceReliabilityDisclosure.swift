@@ -15,11 +15,9 @@
 // The copy is deliberately EVERGREEN: no provider names, no tier names, no
 // numbers. Conduck has no telemetry and cannot track when a provider changes
 // its limits, so any specific claim ("provider X's free tier allows N
-// requests") would rot undetectably. It states (1) WHY replies are fetched in
-// several requests (latency — playback starts before the whole reply is
-// synthesized), (2) the one symptom a limit produces, (3) whose knob fixes it
-// (the provider's usage tier), and (4) the reassurance that replies always
-// finish via the built-in-voice fallback.
+// requests") would rot undetectably. The Apple voice can take over for more
+// than one reason, so suggest checking request limits without promising that
+// upgrading a plan will fix a playback failure.
 //
 // TWO IMPLEMENTATIONS, one set of strings. iOS keeps `DisclosureGroup`, where
 // the whole row already toggles and hit-tests. macOS hand-rolls the expander
@@ -116,7 +114,7 @@ struct VoiceReliabilityDisclosure: View {
     private var expandedCopy: some View {
         Text(LocalizedStringResource(
             "settings.voice.reliability.body",
-            defaultValue: "Long spoken replies fetch audio from your provider in several small requests, so playback starts quickly instead of waiting for the whole reply. Some providers limit how often audio can be requested — most commonly on free usage tiers. If a long reply switches to the built-in voice partway through, that's usually why; a higher usage tier at your provider prevents it. Replies always finish: Conduck falls back to the built-in voice whenever needed."
+            defaultValue: "Conduck requests audio in short sections so you can start listening sooner.\n\nIf Apple's voice takes over mid-reply, check your provider's request limits."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         .font(.footnote)
         .foregroundStyle(AppColors.textSecondary)

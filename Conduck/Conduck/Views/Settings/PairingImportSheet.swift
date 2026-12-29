@@ -33,11 +33,12 @@ import SwiftUI
 struct PairingImportSheet: View {
 
     /// Fired after `dismiss()` when the user, sitting on a failed gateway stage,
-    /// picks "Fix it manually" — lets the host route to the per-ref/manual
+    /// picks "Gateway settings" — lets the host route to the per-ref/manual
     /// editor. nil → the affordance is hidden.
     private let onOpenManualSettings: (() -> Void)?
 
     @State private var flow: PairingImportFlow
+    @State private var showsTailscaleHelp = false
 
     /// CAPTURED ONCE. `State(initialValue:)` runs on every re-render but SwiftUI
     /// keeps the FIRST flow, so `lockedTarget`, `onImported` and `onConnected` are
@@ -116,10 +117,9 @@ struct PairingImportSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    // Also live during `.review` — a card with no way out but
-                    // Connect is not a consent step. `.running`/`.done` keep their
-                    // own exits (the run must not be interrupted; Done dismisses).
-                    if flow.phase == .input || flow.phase == .review {
+                    // A failed check is not a successful finish. Cancel leaves any
+                    // committed configuration intact and closes only this sheet.
+                    if flow.phase == .input || flow.phase == .review || flow.importFailed {
                         Button(role: .cancel) {
                             // A resolution may be in flight and a roster draft may
                             // exist — invalidate both, or the import persists
@@ -194,7 +194,7 @@ struct PairingImportSheet: View {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     }
 
-    /// The sheet's trailing action. `.done` offers Done everywhere; on macOS the
+    /// Only a verified gateway earns Done; on macOS the
     /// INPUT step also puts Import here, because `.confirmationAction`
     /// bottom-docks inside a macOS sheet — with Import inline instead, `Cancel`
     /// occupied the default-button slot and the primary action sat somewhere
@@ -202,7 +202,7 @@ struct PairingImportSheet: View {
     /// review card's `actionSection` already uses.
     @ViewBuilder
     private var confirmationAction: some View {
-        if flow.phase == .done {
+        if flow.phase == .done && !flow.importFailed {
             Button {
                 dismiss()
             } label: {
@@ -918,7 +918,7 @@ struct PairingImportSheet: View {
 
     @ViewBuilder
     private var progressSections: some View {
-        if flow.activePayload?.transport == .tailscale {
+        if flow.needsTailscaleHelp {
             tailscaleCalloutSection
         }
         Section {
@@ -934,168 +934,119 @@ struct PairingImportSheet: View {
             .settingsCardPassiveRow()
         }
 
-        // Recovery path: the gateway stage failed. The save already committed,
-        // so these actions never re-persist the config.
-        if flow.phase == .done, flow.gatewayStageFailed {
+        // A failed save can start over. A failed check can also open the
+        // saved gateway or repeat just the probes if the failure is retryable.
+        if flow.importFailed {
             recoverySection
         }
     }
 
-    /// Recovery actions below the checklist after a failed gateway stage. None
-    /// re-run Stage 1 (save) — the config is already persisted.
-    ///
-    /// "Try again" is gated on `flow.gatewayFailureIsRetryable`, the same
-    /// `AppError.isRetryable` question every other failure surface asks
-    /// (`DeclinedTurnPresentation.offersRetry`, `StagedAttachment.failure(for:)`,
-    /// `ServerFileDownloadChip.acceptsTap`). A certificate this device refuses,
-    /// a rejected token or a URL that isn't an AI endpoint sends the identical
-    /// probe into the identical refusal, so a prominent retry there is a promise
-    /// the app cannot keep — and it buries the stage row's remedy, which is the
-    /// real way out. The other two actions stay: they lead somewhere on every
-    /// failure.
+    /// Rechecking never saves twice. If the save itself failed, return to
+    /// code entry for a fresh review instead of testing a missing configuration.
     private var recoverySection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 10) {
-                // Two prompts, because one sentence cannot honestly cover both.
-                // "Couldn't be verified" reads as a blip that might clear on its
-                // own, which is true of an unreachable gateway and false of a
-                // refusal — and the sheet has no retry to soften the terminal
-                // one with, so understating it would leave the user waiting for
-                // a problem that will never clear.
-                Text(flow.gatewayFailureIsRetryable
-                     ? LocalizedStringResource(
-                        "settings.pairing.recovery.prompt",
-                        defaultValue: "Your settings were saved, but the connection couldn't be verified.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                     : LocalizedStringResource(
-                        "settings.pairing.recovery.prompt.terminal",
-                        defaultValue: "Your settings were saved, but the connection was refused for the reason above. Trying again would reach the same answer, so fix that first.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .font(.caption)
-                    .foregroundStyle(AppColors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                // Above the buttons, not among them: this is the same prose-link
-                // treatment every other recipe link wears, and putting it in the
-                // button stack would read as a fourth recovery action and
-                // disturb a hierarchy that is deliberate.
-                if let anchor = flow.gatewayRecipeAnchor {
-                    recipeLink(anchor)
-                }
-
-                if flow.gatewayFailureIsRetryable {
+            VStack(spacing: 8) {
+                if flow.gatewayStageFailed && flow.gatewayFailureIsRetryable {
                     Button {
+                        showsTailscaleHelp = false
                         flow.retryStages()
                     } label: {
-                        Label(
-                            LocalizedStringResource("settings.pairing.recovery.retry",
-                                                    defaultValue: "Try again", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                            systemImage: "arrow.clockwise"
-                        )
-                        .font(.subheadline.weight(.semibold))
+                        Text(LocalizedStringResource("settings.pairing.recovery.retry",
+                            defaultValue: "Try again", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color.accentColor)
+                    codeEntryButton.buttonStyle(.bordered)
+                } else {
+                    codeEntryButton.buttonStyle(.borderedProminent)
                 }
 
-                Button {
-                    flow.backToInstructions()
-                } label: {
-                    Text(LocalizedStringResource("settings.pairing.recovery.back",
-                                                 defaultValue: "Back to instructions", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.subheadline)
-                }
-                .buttonStyle(.bordered)
-
-                if onOpenManualSettings != nil {
+                if flow.gatewayStageFailed, let onOpenManualSettings {
                     Button {
                         dismiss()
-                        onOpenManualSettings?()
+                        onOpenManualSettings()
                     } label: {
                         Text(LocalizedStringResource("settings.pairing.recovery.manual",
-                                                     defaultValue: "Fix it manually", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            defaultValue: "Gateway settings", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             .font(.subheadline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .settingsRowButton(alignment: .center)
+                    .foregroundStyle(Color.accentColor)
                 }
             }
+            .controlSize(.large)
             .padding(.vertical, 4)
-            // A prompt plus up to three bordered recovery buttons: each control
-            // is its own target, so the row supplies inset and height floor and
-            // no wash.
             .settingsCardPassiveRow()
+        } footer: {
+            if flow.gatewayStageFailed {
+                Text(LocalizedStringResource("settings.pairing.recovery.prompt",
+                    defaultValue: "Cancel keeps your saved settings.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            }
         }
     }
 
-    /// Tailnet heads-up shown ABOVE the checklist: the connection test will fail
-    /// unless this device is on the same tailnet.
-    ///
-    /// The Private Relay line earns its place because that failure is
-    /// INDISTINGUISHABLE from a dead gateway at every layer the user can see:
-    /// Tailscale reports connected, its own DNS screen reports "Using Tailscale
-    /// DNS", and the tunnel genuinely carries traffic — but the relay resolves a
-    /// `.ts.net` name on the public internet, which for a tailnet-only serve
-    /// yields a Funnel ingress address that answers on no port the app uses. Both
-    /// checklist rows then fail as unreachable and send the user to inspect a
-    /// healthy gateway. Private Relay is ON by default for iCloud+, and Tailscale
-    /// is the transport this app recommends, so the intersection is common rather
-    /// than exotic.
+    private var codeEntryButton: some View {
+        Button {
+            showsTailscaleHelp = false
+            flow.backToInstructions()
+        } label: {
+            Text(LocalizedStringResource("settings.pairing.recovery.back",
+                defaultValue: "Back to code entry", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Keep the network prerequisite visible. Installation links and the
+    /// optional Private Relay check belong behind a single help control.
     private var tailscaleCalloutSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "network")
                         .foregroundStyle(AppColors.warning)
-                    Text(LocalizedStringResource(
-                        "settings.pairing.tailscale.note",
-                        defaultValue: "This gateway is on a tailnet. Install the Tailscale app on this device and sign in to the same tailnet, or the connection test will fail."
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.caption)
-                        .foregroundStyle(AppColors.textSecondary)
+                        .accessibilityHidden(true)
+                    Text(LocalizedStringResource("settings.pairing.tailscale.note",
+                        defaultValue: "Connect this device to the same Tailscale network as your gateway.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.circle")
-                        .foregroundStyle(AppColors.warning)
-                    Text(LocalizedStringResource(
-                        "settings.pairing.tailscale.privateRelay",
-                        defaultValue: "Already signed in and it still fails? Turn off iCloud Private Relay — Settings › your name › iCloud › Private Relay. It can take over name lookups even while Tailscale says it is connected, so this gateway's address is looked up on the public internet instead of inside your tailnet."
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.caption)
-                        .foregroundStyle(AppColors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Link(destination: Constants.tailscaleAppStoreURL) {
-                    Text(LocalizedStringResource(
-                        "settings.pairing.tailscale.appStore",
-                        defaultValue: "Get Tailscale"
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.subheadline.weight(.semibold))
-                }
-                .pointerLink()
-                // Its OWN label, not the shared "How to fix this": nothing has
-                // failed yet here — this callout is a heads-up before the test
-                // runs — so a fix-it link would name a problem the user does not
-                // have.
-                Link(destination: RecipeAnchor.tailscaleServe.url) {
-                    HStack(spacing: 4) {
-                        Text(LocalizedStringResource(
-                            "settings.pairing.tailscale.recipe",
-                            defaultValue: "Tailscale Serve guide"
-                        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption)
+
+                DisclosureGroup(isExpanded: $showsTailscaleHelp) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(LocalizedStringResource("settings.pairing.tailscale.privateRelay",
+                            defaultValue: "Already connected? iCloud Private Relay can interfere with address lookups. To test, pause it briefly in Settings › your name › iCloud › Private Relay, then turn it back on.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Link(destination: Constants.tailscaleAppStoreURL) {
+                            Text(LocalizedStringResource("settings.pairing.tailscale.appStore",
+                                defaultValue: "Get Tailscale", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        }
+                        .pointerLink()
+                        Link(destination: RecipeAnchor.tailscaleServe.url) {
+                            Label(LocalizedStringResource("settings.pairing.tailscale.recipe",
+                                defaultValue: "Tailscale Serve guide", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                                  systemImage: "arrow.up.right")
+                        }
+                        .pointerLink()
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.tint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+                } label: {
+                    Text(LocalizedStringResource("settings.pairing.tailscale.help",
+                        defaultValue: "Tailscale help", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .foregroundStyle(.tint)
+                        .tappableDisclosureLabel($showsTailscaleHelp)
                 }
-                .pointerLink()
+                .font(.subheadline.weight(.medium))
             }
             .padding(.vertical, 4)
             .settingsCardPassiveRow()
-            // The amber wash the `.listRowBackground` below paints on the other
-            // platforms. A `SettingsCard` row is not a `List` row, so that
-            // modifier reaches nothing on macOS; the passive row above has
-            // already claimed the card's full bleed, so a `.background` here
-            // tints exactly the same band.
             #if os(macOS)
             .background(AppColors.warning.opacity(0.10))
             #endif
@@ -1120,8 +1071,11 @@ struct PairingImportSheet: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if stage == .gateway, flow.gatewayStageFailed, let anchor = flow.gatewayRecipeAnchor {
+                    recipeLink(anchor).padding(.top, 4)
+                }
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
     }
 
@@ -1138,9 +1092,17 @@ struct PairingImportSheet: View {
     private func stageTitle(_ stage: PairingImportFlow.StageID) -> LocalizedStringResource {
         switch stage {
         case .save:
+            if case .passed = flow.stageStatus[.save] {
+                return LocalizedStringResource("settings.pairing.stage.saved",
+                    defaultValue: "Gateway saved", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            }
             return LocalizedStringResource("settings.pairing.stage.save",
                                            defaultValue: "Save configuration", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .gateway:
+            if flow.gatewayStageFailed {
+                return LocalizedStringResource("settings.pairing.stage.gatewayFailed",
+                    defaultValue: "Gateway check failed", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            }
             return LocalizedStringResource("settings.pairing.stage.gatewayTest",
                                            defaultValue: "Gateway connection", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .file:

@@ -319,7 +319,9 @@ struct UsageDashboardContent: View {
                 }
             }
 
-            if model.hasVisibleSummary, model.loadError == nil || model.hasAnyRecordedAttempts {
+            // An empty range can still have history to clear. A failed purge
+            // also needs its warning after the cutoff hides the last record.
+            if model.hasVisibleSummary, model.hasAnyRecordedAttempts || model.clearUsageHistoryError != nil {
                 coverageSection
             }
         }
@@ -347,9 +349,7 @@ struct UsageDashboardContent: View {
 
     // MARK: - Transient states
 
-    /// Nothing has EVER been recorded. Distinct from an empty range, and the
-    /// distinction matters: this user has no measurement to look at yet, rather
-    /// than none in the last 90 days.
+    /// No history remains after a clear, or no requests have been recorded yet.
     private var emptyStateSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
@@ -360,11 +360,7 @@ struct UsageDashboardContent: View {
                     .foregroundStyle(AppColors.textPrimary)
                 Text(LocalizedStringResource(
                     "settings.usage.empty.body",
-                    defaultValue: """
-                        Usage appears here after your next conversation. Conduck \
-                        measures the requests it sends to your gateway, and keeps \
-                        the measurements on your own devices.
-                        """, locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    defaultValue: "See request counts and reply times after your next message. Usage records never include message content.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     .font(.subheadline)
                     .foregroundStyle(AppColors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1539,13 +1535,6 @@ struct UsageDashboardContent: View {
                     value: measurementStart.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: AppLocalization.locale)),
                     caption: nil
                 )
-            } else {
-                Text(LocalizedStringResource(
-                    "settings.usage.coverage.notYet",
-                    defaultValue: "Measurement starts with your next conversation.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .foregroundStyle(AppColors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .settingsCardPassiveRow()
             }
 
             // A clear that failed says so. Silence here would leave records the
@@ -1579,21 +1568,17 @@ struct UsageDashboardContent: View {
             Text(LocalizedStringResource(
                 "settings.usage.coverage.header", defaultValue: "Coverage", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         } footer: {
-            // ONE honest sentence about what these totals cover. Usage records
-            // outlive the conversations they describe, so a footer promising the
-            // numbers describe "conversations you've kept" would be false for
-            // every user who has ever deleted a thread.
-            //
-            // ITS OWN KEY, not the one the earlier sentence used: a catalog value
-            // wins over `defaultValue:`, so rewording in place would keep
-            // rendering the old, now-false sentence in every shipped build.
-            Text(LocalizedStringResource(
-                "settings.usage.coverage.retention.footer",
-                defaultValue: """
-                    These totals include conversations you have since deleted — \
-                    the records are content-free and stay until you clear usage \
-                    history.
-                    """, locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            // Usage outlives conversations. Keep the disclosure beside recorded
+            // history, but a failed clear alone has no totals to explain.
+            if model.hasAnyRecordedAttempts {
+                Text(LocalizedStringResource(
+                    "settings.usage.coverage.retention.footer",
+                    defaultValue: """
+                        These totals include conversations you have since deleted — \
+                        the records are content-free and stay until you clear usage \
+                        history.
+                        """, locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            }
         }
     }
 

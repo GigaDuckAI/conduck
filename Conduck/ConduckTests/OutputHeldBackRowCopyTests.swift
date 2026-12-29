@@ -555,10 +555,10 @@ final class OutputHeldBackRowCopyTests: XCTestCase {
             defaultValue: "This kind of file can change a device"))
         let what = text(LocalizedStringResource(
             "thread.outputs.review.installer.what.v2",
-            defaultValue: "Files like this are meant to configure, install, or run something rather than to be read. A profile or certificate changes settings like Wi-Fi, VPN and trust; an installer or program puts software on a machine."))
+            defaultValue: "Profiles and certificates can change settings. Installers and programs can add or run software."))
         let when = text(LocalizedStringResource(
             "thread.outputs.review.installer.when.v2",
-            defaultValue: "Saving it changes nothing. Opening it later — here, or wherever you move it — is the step that does."))
+            defaultValue: "Saving it changes nothing. Opening it can."))
 
         // Claims that are FALSE for at least one member of the class, on the
         // platforms this sheet renders on.
@@ -635,10 +635,10 @@ final class OutputHeldBackRowCopyTests: XCTestCase {
         // macros rather than in the act of opening or in the device.
         let what = text(LocalizedStringResource(
             "thread.outputs.review.macro.what",
-            defaultValue: "These file endings mark Word, Excel and PowerPoint files that are allowed to hold macros — small programs saved inside the file itself. The ending says a macro is allowed, not that there is one."))
+            defaultValue: "The extension means this Office file can contain a macro, not that there is one."))
         let when = text(LocalizedStringResource(
             "thread.outputs.review.macro.when",
-            defaultValue: "Saving it changes nothing. Opening it in an app that runs macros — Word, Excel or PowerPoint — is the step that can run one."))
+            defaultValue: "Saving it changes nothing. Opening it in an app with macros enabled can run code."))
         XCTAssertTrue(what.lowercased().contains("not that there is one"),
                       "the ending is evidence of permission and of nothing else")
         XCTAssertTrue(when.lowercased().contains("saving it changes nothing"))

@@ -47,7 +47,22 @@ protocol PairingImportEnvironment: AnyObject {
     func discardDraft(_ target: RemoteAgentRef)
 }
 
+// A retryable server response still proves that the server was reachable.
+// Only show network setup instructions when a probe could not connect.
+private extension AppError {
+    var suggestsPairingNetworkCheck: Bool {
+        switch self {
+        case .networkError, .noInternetConnection, .requestTimeout, .remoteAgentUnreachable,
+             .remoteAgentNotEstablished, .remoteAgentTimeout, .fileTransferUnreachable:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 struct PairingFileTestResult: Equatable, Sendable {
+    let needsNetworkCheck: Bool
     let passed: Bool
     /// The lane passed FOR UPLOADS and the server stated it cannot list a folder,
     /// so nothing the agent writes can come back on its own.
@@ -80,8 +95,10 @@ struct PairingFileTestResult: Equatable, Sendable {
         passed: Bool,
         uploadsOnly: Bool = false,
         failureMessage: String?,
-        retryable: Bool
+        retryable: Bool,
+        needsNetworkCheck: Bool = false
     ) {
+        self.needsNetworkCheck = needsNetworkCheck
         self.passed = passed
         self.uploadsOnly = uploadsOnly
         self.failureMessage = failureMessage
@@ -99,7 +116,7 @@ final class PairingImportFlow {
         case input      // scanner / paste field
         case review     // destination + consequences, nothing written yet
         case running    // stages executing
-        case done       // stages finished (pass or fail) — Done dismisses
+        case done       // stages finished — Done on success, Cancel on failure
     }
 
     /// The staged checklist — rows mirror `STTTestSuiteResultView`'s glyph +
@@ -315,12 +332,28 @@ final class PairingImportFlow {
         activePayload?.fileServer != nil ? [.save, .gateway, .file] : [.save, .gateway]
     }
 
+    /// A failed save stops before a test. A verified gateway with a file
+    /// issue still advances on Done, as it did before.
+    var importFailed: Bool {
+        guard phase == .done else { return false }
+        if case .failed = stageStatus[.save] { return true }
+        return gatewayStageFailed
+    }
+
+    private var needsNetworkCheck = false
+
+    /// A refused key or an unsuccessful save cannot be fixed by changing
+    /// networks. A separate file probe can still encounter a network problem.
+    var needsTailscaleHelp: Bool {
+        phase == .done && activePayload?.transport == .tailscale && needsNetworkCheck
+    }
+
     /// True iff the gateway stage ended in a `.failed` (drives the recovery
     /// section). `.passed`/`.running`/`.pending` all read false — recovery never
     /// shadows a success or an in-flight probe.
     ///
-    /// Deliberately says nothing about WHY it failed: "Back to instructions" and
-    /// "Fix it manually" are the right offer for every failure, terminal or not.
+    /// Deliberately says nothing about WHY it failed: "Back to code entry" and
+    /// "Gateway settings" are the right offer for every failure, terminal or not.
     /// Only the retry affordance needs the distinction — see
     /// `gatewayFailureIsRetryable`.
     var gatewayStageFailed: Bool {
@@ -701,6 +734,7 @@ final class PairingImportFlow {
         activePayload = payload
         activeTarget = target
         stageStatus = [:]
+        needsNetworkCheck = false
         gatewayRecipeAnchor = nil
         // Reset per-attempt outcome so a re-import re-evaluates cleanly and the
         // dismiss hooks fire for the LATEST attempt, not a stale earlier one.
@@ -787,6 +821,7 @@ final class PairingImportFlow {
     /// Stage 2 — gateway connection test. The file stage follows either terminal
     /// gateway outcome (pass or fail — the file server is independent).
     private func runGatewayStage(_ payload: PairingPayload, target: RemoteAgentRef) async {
+        needsNetworkCheck = false
         stageStatus[.gateway] = .running
         switch await environment.runGatewayTest(payload, target: target) {
         case .passed:
@@ -797,6 +832,7 @@ final class PairingImportFlow {
             await runFileStageIfNeeded(payload, target: target)
         case .failed(let message, let error):
             gatewayConnected = false
+            needsNetworkCheck = error?.suggestsPairingNetworkCheck == true
             // The taxonomy decides the retry affordance, not the copy: `nil`
             // means no typed error stood behind the message, and unknown is not
             // terminal.
@@ -816,6 +852,7 @@ final class PairingImportFlow {
         if case .failed = stageStatus[.file] ?? .pending { return }
         stageStatus[.file] = .running
         let result = await environment.runFileTest(for: target)
+        if !result.passed && result.needsNetworkCheck { needsNetworkCheck = true }
         stageStatus[.file] = result.passed
             ? .passed(caveat: result.uploadsOnly ? Self.uploadOnlyCaveat : nil)
             : .failed(result.failureMessage, retryable: result.retryable)
@@ -847,7 +884,7 @@ final class PairingImportFlow {
         }
     }
 
-    /// Recovery "Back to instructions": return to the paste/scan input without
+    /// Recovery "Back to code entry": return to the paste/scan input without
     /// disturbing the saved config.
     func backToInstructions() {
         inlineError = nil
@@ -999,7 +1036,8 @@ final class SettingsViewModelPairingEnvironment: PairingImportEnvironment {
             passed: result?.success == true,
             uploadsOnly: result?.isUploadOnly == true,
             failureMessage: failure?.descriptionWithRecovery(for: target),
-            retryable: failure?.isRetryable ?? true
+            retryable: failure?.isRetryable ?? true,
+            needsNetworkCheck: failure?.suggestsPairingNetworkCheck == true
         )
     }
 

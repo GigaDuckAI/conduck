@@ -10,8 +10,8 @@
 // quarantined in here so the main form never has to explain pinning inline.
 //
 // A pin only ever TIGHTENS: Conduck refuses any certificate this device
-// doesn't already trust, and a fingerprint narrows that further to one exact
-// certificate. It can never make an untrusted server acceptable — so this
+// doesn't already trust, and an SPKI fingerprint also requires a matching
+// public key. It can never make an untrusted server acceptable — so this
 // sheet has no "trust it anyway", and both servers' copy is identical (the
 // gateway and the file server are the same decision).
 //
@@ -31,6 +31,10 @@ struct CertificateTrustSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    private var hasFingerprint: Bool {
+        !fingerprint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -45,20 +49,20 @@ struct CertificateTrustSheet: View {
 
                 manualSection
 
-                if !fingerprint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button {
-                        fingerprint = ""
-                    } label: {
-                        Text(LocalizedStringResource(
-                            "settings.certTrust.useAutomatic",
-                            defaultValue: "Use Automatic Trust"
-                        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                            .foregroundStyle(AppColors.textPrimary)
-                    }
-                    .buttonStyle(.bordered)
-                }
-
                 HStack {
+                    if hasFingerprint {
+                        Button {
+                            fingerprint = ""
+                        } label: {
+                            Text(LocalizedStringResource(
+                                "settings.certTrust.useAutomatic",
+                                defaultValue: "Clear fingerprint"
+                            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
                     Spacer()
                     Button {
                         dismiss()
@@ -68,11 +72,14 @@ struct CertificateTrustSheet: View {
                             defaultValue: "Done"
                         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             .fontWeight(.semibold)
-                            .foregroundStyle(AppColors.textPrimary)
                     }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                    .layoutPriority(1)
                 }
+                #if os(iOS)
+                .controlSize(.large)
+                #endif
             }
             .padding(20)
         }
@@ -90,11 +97,10 @@ struct CertificateTrustSheet: View {
 
     @ViewBuilder
     private var statusText: some View {
-        let pinned = !fingerprint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if pinned {
+        if hasFingerprint {
             Text(LocalizedStringResource(
                 "settings.certTrust.status.pinned",
-                defaultValue: "Pinned on this device — Conduck only accepts the server holding this exact certificate, so an impostor at the same address is turned away."
+                defaultValue: "After you save, this device will also require a matching public key."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 .font(.subheadline)
                 .foregroundStyle(AppColors.textPrimary)
@@ -102,7 +108,7 @@ struct CertificateTrustSheet: View {
         } else {
             Text(LocalizedStringResource(
                 "settings.certTrust.status.automatic",
-                defaultValue: "Automatic — this server proves who it is with a certificate this device already trusts. Most servers work this way, and there's nothing to set up."
+                defaultValue: "Leave this blank to use your device’s standard certificate checks."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 .font(.subheadline)
                 .foregroundStyle(AppColors.textPrimary)
@@ -116,7 +122,7 @@ struct CertificateTrustSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(LocalizedStringResource(
                 "settings.certTrust.manual.label",
-                defaultValue: "Certificate fingerprint (SPKI SHA-256)"
+                defaultValue: "Public key fingerprint (SPKI SHA-256)"
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(AppColors.textSecondary)
@@ -131,13 +137,9 @@ struct CertificateTrustSheet: View {
                 #endif
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
-            // `.v2` key: the old helper promised Test Connection / a setup code
-            // would fill this in, which the removal of trust-on-first-use made
-            // false — and the catalog value WINS over `defaultValue:`, so the
-            // reword needs a fresh key.
             Text(LocalizedStringResource(
                 "settings.certTrust.manual.helper.v2",
-                defaultValue: "Optional, and only ever a tightening: Conduck already refuses a certificate this device doesn't trust, and a fingerprint narrows that to one exact certificate. Paste it from the server you run."
+                defaultValue: "Optional. Paste the fingerprint from your server. Your device must still trust the certificate."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 .font(.caption)
                 .foregroundStyle(AppColors.textTertiary)

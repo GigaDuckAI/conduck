@@ -333,13 +333,19 @@ struct WatchSettingsView: View {
             Button {
                 resend()
             } label: {
-                Text(LocalizedStringResource(
-                    "settings.watch.sync.button",
-                    defaultValue: "Send Settings to Apple Watch"
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                .foregroundStyle(AppColors.textPrimary)
+                Label {
+                    Text(LocalizedStringResource(
+                        "settings.watch.sync.button",
+                        defaultValue: "Send Settings to Apple Watch"
+                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                } icon: {
+                    if isResending {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "paperplane")
+                    }
+                }
             }
-            .buttonStyle(.plain)
             .disabled(isResending)
 
             if let resendResult {
@@ -356,7 +362,7 @@ struct WatchSettingsView: View {
         } footer: {
             Text(LocalizedStringResource(
                 "settings.watch.sync.footer",
-                defaultValue: "Queues your current provider, key, and gateway settings for delivery. Delivery happens in the background, even when the Watch is out of reach — it completes the next time your Apple Watch is available."
+                defaultValue: "Queues your provider and gateway settings, including keys, until your watch is available."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
     }

@@ -35,6 +35,7 @@ struct CustomGatewayHelpSheet: View {
     /// Transient "Copied" confirmation on the copy button (same pattern as
     /// `GatewayAdapterBriefView` / `ConduckConnectCommandBlock`).
     @State private var didCopy: Bool = false
+    @State private var showsTroubleshooting = false
 
     var body: some View {
         NavigationStack {
@@ -83,8 +84,8 @@ struct CustomGatewayHelpSheet: View {
     /// Path 1: an OpenAI-compatible API already exists (a framework OR a
     /// finished adapter — same answer either way). Only Conduck-owned facts:
     /// reachable-from-this-device, base address, where a password CAN live.
-    /// The local-port trap is part of the URL story, told where the URL is
-    /// explained — not a stray warning at the sheet's end.
+    /// Keep port and proxy troubleshooting inside this card, behind a disclosure
+    /// so the two field answers and the alternative path are easy to find.
     private var apiServerCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             cardHeader(
@@ -108,32 +109,9 @@ struct CustomGatewayHelpSheet: View {
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             bodyText(LocalizedStringResource(
                 "settings.remoteAgent.customHelp.api.url.body",
-                defaultValue: "The https:// address your server is reachable at from this device — a Tailscale name, a domain, or a LAN address. Paste just the base address; Conduck adds /v1/… itself."
+                defaultValue: "Paste the base URL this device can reach. Conduck adds /v1/… for you."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             codeLine("https://my-server.tail1234.ts.net:8000")
-            // The second sentence is the difference between a working setup and
-            // a 403 nobody can read: a server that checks the `Host` header
-            // refuses every request a tunnel forwards unchanged, and the failure
-            // surfaces as an auth-shaped error with no credential in sight.
-            // Ollama is the example, not the subject, per this sheet's
-            // framework-names-are-examples-only rule.
-            //
-            // "May need", not "must" — the check is CONDITIONAL, and a flat
-            // imperative would send an operator hunting for a knob their front
-            // does not have. Ollama runs it only while bound to a loopback
-            // address (publishing on a non-loopback bind skips it outright) and
-            // accepts a `Host` that is a local IP or ends in `.local` /
-            // `.internal`; meanwhile Tailscale Serve — the very transport this
-            // card's example URL shows — forwards the inbound `Host` unchanged
-            // and offers no rewrite. Name the constraint, not a cure: which cure
-            // applies is a per-framework fact, and those drift.
-            //
-            // `.v2` because the catalog value wins over `defaultValue:`, so
-            // extending the existing key would ship the shorter string.
-            bodyText(LocalizedStringResource(
-                "settings.remoteAgent.customHelp.api.url.portNote.v2",
-                defaultValue: "A framework's own port (Ollama's 11434, for example) is usually a private, http-only door on the machine itself — Conduck needs the https address that door is published at. Some servers, Ollama among them, also check the Host header — the name a request says it is addressed to — and refuse anything still carrying the public name, so whatever publishes it may need to rewrite that to the local one."
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
 
             subLabel(LocalizedStringResource(
                 "settings.remoteAgent.customHelp.api.token.label",
@@ -141,21 +119,50 @@ struct CustomGatewayHelpSheet: View {
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             bodyText(LocalizedStringResource(
                 "settings.remoteAgent.customHelp.api.token.body",
-                defaultValue: "Whatever password that address checks before answering — set in your framework's config, or by a proxy in front of it. If your server deliberately has no password on a private network, turn off “Requires a bearer token” instead."
+                defaultValue: "Use the token from your server or proxy. Turn off “Requires a bearer token” only if your server runs without one on a private network."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
 
-            Text(LocalizedStringResource(
-                "settings.remoteAgent.customHelp.api.test.v2",
-                defaultValue: "The connection test checks that Conduck can reach this address, authenticate, and read its model list. To exercise the chat wire too, download the script on that machine with \(Constants.conduckConnectDownloadCommand) and run bash conduck-connect.sh --check-server. After a PASS, the interactive script can continue into setup."
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-            .font(.footnote)
-            .foregroundStyle(AppColors.textTertiary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 2)
+            troubleshooting
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .glassCardBackground()
+    }
+
+    /// A Host rejection can look like an authentication failure. Only some
+    /// proxies can rewrite the header, and only some servers require it.
+    private var troubleshooting: some View {
+        DisclosureGroup(isExpanded: $showsTroubleshooting) {
+            VStack(alignment: .leading, spacing: 10) {
+                bodyText(LocalizedStringResource(
+                    "settings.remoteAgent.customHelp.api.url.portNote.v2",
+                    defaultValue: "A local HTTP port like Ollama’s 11434 may only work on the server itself. If you use a proxy, enter its HTTPS address."
+                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                bodyText(LocalizedStringResource(
+                    "settings.remoteAgent.customHelp.api.host",
+                    defaultValue: "Some servers reject a public name in the Host header. Your proxy may need to replace it with the local name."
+                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                bodyText(LocalizedStringResource(
+                    "settings.remoteAgent.customHelp.api.checkChat",
+                    defaultValue: "Conduck tests the connection, authentication and model list. To test chat too, run these commands on your server."
+                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                codeLine(Constants.conduckConnectDownloadCommand)
+                codeLine("bash conduck-connect.sh --check-server")
+                bodyText(LocalizedStringResource(
+                    "settings.remoteAgent.customHelp.api.checkPassed",
+                    defaultValue: "If you see PASS, you can continue setup in the script."
+                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            }
+            .padding(.top, 6)
+        } label: {
+            Text(LocalizedStringResource(
+                "settings.remoteAgent.customHelp.api.troubleshoot",
+                defaultValue: "Troubleshoot the connection"
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.tint)
+                .tappableDisclosureLabel($showsTroubleshooting)
+        }
     }
 
     /// Path 2: the user's AI is not an HTTP server yet → the adapter story.
@@ -173,7 +180,7 @@ struct CustomGatewayHelpSheet: View {
             )
             bodyText(LocalizedStringResource(
                 "settings.remoteAgent.customHelp.adapter.body",
-                defaultValue: "If you built your own AI and it can't answer web requests yet, it needs a small front door — an adapter — that Conduck can knock on. The AI coding tool you built it with can write that adapter for you: copy the instructions and paste them into that tool."
+                defaultValue: "An adapter lets your AI receive requests from Conduck. Paste these instructions into your coding tool to build one."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
 
             Button(action: copyBrief) {
@@ -256,21 +263,19 @@ struct CustomGatewayHelpSheet: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Verbatim, monospaced example — the same treatment
-    /// `GatewayCredentialHelpSheet.codeLine` gives literal values.
+    /// Wrap long commands visually while preserving each line for copying.
     private func codeLine(_ text: String) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Text(verbatim: text)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(AppColors.textPrimary)
-                .textSelection(.enabled)
-                .padding(10)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(AppColors.cardBackgroundElevated)
-        )
+        Text(verbatim: text)
+            .font(.system(.caption, design: .monospaced))
+            .foregroundStyle(AppColors.textPrimary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(AppColors.cardBackgroundElevated)
+            )
     }
 
     // MARK: - Clipboard

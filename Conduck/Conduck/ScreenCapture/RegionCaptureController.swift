@@ -310,7 +310,7 @@ final class RegionCaptureController {
         case .ask:
             return String(localized: LocalizedStringResource(
                 "regionCapture.permission.mic.body",
-                defaultValue: "Region Capture lets you select part of your screen and ask about it by voice. To record your question, Conduck needs microphone access.\n\nYour screenshot and your words are sent only to the AI gateway you configured — nowhere else."
+                defaultValue: "Allow Conduck to record your question. If you use cloud transcription, your provider receives the audio. Your AI receives the text and screenshot."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case .work:
             return String(localized: LocalizedStringResource(
@@ -344,7 +344,7 @@ final class RegionCaptureController {
         case .ask:
             return String(localized: LocalizedStringResource(
                 "regionCapture.permission.screen.body",
-                defaultValue: "Region Capture lets you select part of your screen and ask about it. To take that screenshot, Conduck needs Screen Recording access.\n\nIf System Settings already shows Conduck as on, turn it off and on again, then quit and reopen Conduck.\n\nYour screenshot and your words are sent only to the AI gateway you configured — nowhere else."
+                defaultValue: "Conduck sends your AI a screenshot of the area you select, along with your question.\n\nAlready allowed? Turn access off and on in System Settings, then quit and reopen Conduck."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case .work:
             return String(localized: LocalizedStringResource(
@@ -363,8 +363,8 @@ final class RegionCaptureController {
     private func showGrantNeedsRelaunchAlert(purpose: RegionCapturePurpose) -> PermissionAlertChoice {
         let choice = runPermissionAlert(
             title: String(localized: LocalizedStringResource(
-                "regionCapture.permission.screen.title",
-                defaultValue: "Conduck needs Screen Recording access"
+                "regionCapture.permission.screen.relaunchTitle",
+                defaultValue: "Reopen Conduck to finish setup"
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)),
             body: relaunchBody(for: purpose),
             primaryButton: String(localized: "Quit Conduck", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
@@ -381,7 +381,7 @@ final class RegionCaptureController {
         case .ask:
             return String(localized: LocalizedStringResource(
                 "regionCapture.permission.screen.relaunchBody",
-                defaultValue: "Thanks — Screen Recording is now allowed. macOS only applies this after a restart, so please quit and reopen Conduck, then try Region Capture again.\n\nYour screenshot and your words are sent only to the AI gateway you configured — nowhere else."
+                defaultValue: "Screen Recording is allowed. Quit and reopen Conduck, then try Screenshot & Ask again."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case .work:
             return String(localized: LocalizedStringResource(

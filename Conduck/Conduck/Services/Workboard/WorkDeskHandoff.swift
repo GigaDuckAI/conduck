@@ -59,7 +59,7 @@ enum WorkDeskHandoffError: Error, LocalizedError, Equatable {
         case .submissionRefused:
             return String(localized: "workdesk.handoff.submissionRefused", defaultValue: "The chat could not accept this handoff. Your brief and materials are still in Work.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .remoteResult:
-            return String(localized: "workdesk.handoff.remoteResult", defaultValue: "This file is still on its gateway. Open its source conversation, download it, then add the file to this project before including it.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            return String(localized: "workdesk.handoff.remoteResult", defaultValue: "This file is still on the gateway. Uncheck it, or download it from the original chat and add it to this project.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         }
     }
 }

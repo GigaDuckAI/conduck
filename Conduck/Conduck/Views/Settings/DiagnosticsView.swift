@@ -101,6 +101,9 @@ struct DiagnosticsContent: View {
     /// stacked below at accessibility sizes (where a trailing button would crush
     /// the status copy in the narrow slot).
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     /// Two ownership modes:
     ///   • `runner: nil` (default) — SELF-OWNS a fresh runner seeded from the focus
@@ -313,11 +316,11 @@ struct DiagnosticsContent: View {
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
         } footer: {
-            // "each set-up file server" self-scopes to whatever is configured (zero
-            // servers → the clause simply covers nothing), so one footer fits both.
+            // A full check refreshes the configuration before running. Keep the
+            // upload and charge warnings visible even if a service is still syncing.
             Text(LocalizedStringResource(
                 "diagnostics.footer.testEverything",
-                defaultValue: "Checks saved connections and file servers, plus transcription when set up. File tests upload and remove a small sample. Cloud tests may incur charges. Voice playback is tested separately."
+                defaultValue: "Checks connections and transcription if set up. Cloud providers may charge. File tests upload and remove a sample. Test voice playback separately."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
     }
@@ -566,6 +569,15 @@ struct DiagnosticsContent: View {
 
     // MARK: Default for new chats (the default-vs-reality row + its Fix action)
 
+    /// Two gateway names and an action compete for the same line on a phone.
+    /// Give the explanation the full row before offering a different default.
+    private var stackDefaultGatewayAction: Bool {
+        #if os(iOS)
+        if horizontalSizeClass == .compact { return true }
+        #endif
+        return dynamicTypeSize.isAccessibilitySize
+    }
+
     /// The row itself. The check supplies glyph, colour and the copy-safe generic
     /// detail; `detailOverride` supplies the same sentence with the REAL gateway
     /// names, which `check.detail` is forbidden to hold. Only `.broken` and
@@ -574,10 +586,12 @@ struct DiagnosticsContent: View {
     @ViewBuilder
     private func defaultGatewayRow(standing: DefaultGatewayStandingState, check: DiagnosticCheck) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if dynamicTypeSize.isAccessibilitySize {
+            if stackDefaultGatewayAction {
                 DiagnosticCheckRow(check: check, detailOverride: defaultGatewayDetail(standing))
                 if standing.offersFix {
-                    chooseGatewayButton.padding(.leading, 30)
+                    chooseGatewayButton
+                        .controlSize(.large)
+                        .padding(.top, 4)
                 }
             } else {
                 HStack(alignment: .top, spacing: 10) {
@@ -604,6 +618,8 @@ struct DiagnosticsContent: View {
             )
             .font(.subheadline.weight(.semibold))
             .labelStyle(AccentGlyphActionLabelStyle())
+            .frame(maxWidth: stackDefaultGatewayAction ? .infinity : nil)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .buttonStyle(.bordered)
         .accessibilityLabel(Text(LocalizedStringResource(
@@ -636,33 +652,29 @@ struct DiagnosticsContent: View {
                 localized: "diagnostics.connection.defaultGateway.adopted.named",
                 defaultValue: "New chats and the GigaAction Shortcut start on \(name) — Conduck switched to it because \(replaced) isn't available here."
             , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-        // Both arms end on the picker callout's own sentence, verbatim
-        // (`settings.personalAI.default.picker.unavailable.body`), so the user meets
-        // the identical claim on both screens rather than two paraphrases to
-        // reconcile. Keep them aligned: switching is one-way (it clears the
-        // last-used memory), so wording that reads as an instruction argues the user
-        // out of the arrival window that would have fixed this on its own.
+        // As in the picker, offer waiting alongside switching. A key may
+        // still arrive via iCloud and switching clears the last-used gateway.
         case .broken:
             if count == 1 {
                 return String(
                     localized: "diagnostics.connection.defaultGateway.unavailable.named.one",
-                    defaultValue: "\(name) is your default for new chats, but it isn't available on this device — so new chats and the GigaAction Shortcut won't go anywhere. It'll work again on its own if it's just waiting on iCloud, or you can switch to \(only)."
+                    defaultValue: "\(name) is unavailable here. New chats and the GigaAction Shortcut can’t send. You can wait for iCloud to sync or switch to \(only)."
                 , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
             }
             return String(
                 localized: "diagnostics.connection.defaultGateway.unavailable.named",
-                defaultValue: "\(name) is your default for new chats, but it isn't available on this device — so new chats and the GigaAction Shortcut won't go anywhere. It'll work again on its own if it's just waiting on iCloud, or you can switch to one of your \(count) working gateways."
+                defaultValue: "\(name) is unavailable here. New chats and the GigaAction Shortcut can’t send. You can wait for iCloud to sync or choose from \(count) other gateways."
             , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .notChosen:
             if count == 1 {
                 return String(
                     localized: "diagnostics.connection.defaultGateway.notChosen.named.one",
-                    defaultValue: "Conduck doesn't know which AI new chats should use, so new chats and the GigaAction Shortcut won't go anywhere. Pick \(only)."
+                    defaultValue: "Choose \(only) for new chats and the GigaAction Shortcut."
                 , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
             }
             return String(
                 localized: "diagnostics.connection.defaultGateway.notChosen.named",
-                defaultValue: "Conduck doesn't know which AI new chats should use, so new chats and the GigaAction Shortcut won't go anywhere. Pick one of your \(count) gateways."
+                defaultValue: "Choose one of your \(count) gateways for new chats and the GigaAction Shortcut."
             , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         }
     }

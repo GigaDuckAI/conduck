@@ -280,12 +280,12 @@ struct CustomSTTConfigBody: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(LocalizedStringResource(
                     "settings.stt.custom.stt.footer",
-                    defaultValue: "Test connection sends a one-second clip through your server."
+                    defaultValue: "The test sends a prerecorded clip to your server."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 // The transcription disclosure — see the file header.
                 Text(LocalizedStringResource(
                     "settings.stt.custom.stt.instructionNotice",
-                    defaultValue: "What this endpoint transcribes becomes the instruction your AI acts on with its tools — and on CarPlay, Apple Watch, or a Shortcut it's sent without you reading it first."
+                    defaultValue: "Your AI can run tools based on this server's transcripts. CarPlay, Apple Watch and Shortcuts send them without review."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             }
         }
@@ -473,11 +473,11 @@ struct CustomSTTConfigBody: View {
             Text(isKeyless
                 ? LocalizedStringResource(
                     "settings.stt.custom.auth.keyless.helper",
-                    defaultValue: "Keyless local server — Conduck sends no Authorization header and the API key below is ignored."
+                    defaultValue: "Conduck sends no API key or Authorization header."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
                 : LocalizedStringResource(
                     "settings.stt.custom.auth.requiresKey.helper",
-                    defaultValue: "Turn off for a keyless local server — Conduck sends no Authorization header."
+                    defaultValue: "Turn off only if your local server works without a key."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 .font(.caption2)
                 .foregroundStyle(AppColors.textTertiary)
@@ -763,7 +763,7 @@ struct CustomSTTConfigBody: View {
         return false
     }
 
-    /// "Test connection" — the Speech-to-Text section's single action (runs the
+    /// "Test transcription" — the Speech-to-Text section's single action (runs the
     /// full staged suite for the custom endpoint). Quiet `.bordered`, matching
     /// every other provider's Test affordance. NOT `.borderedProminent`: a
     /// prominent button gets the Form's full-width treatment and renders as a
@@ -778,7 +778,7 @@ struct CustomSTTConfigBody: View {
             runTest()
         } label: {
             Label(
-                LocalizedStringResource("settings.voice.testConnection.button", defaultValue: "Test voice", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                LocalizedStringResource("settings.stt.custom.testTranscription", defaultValue: "Test transcription", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
                 systemImage: "checkmark.shield"
             )
             .font(.subheadline.weight(.semibold))

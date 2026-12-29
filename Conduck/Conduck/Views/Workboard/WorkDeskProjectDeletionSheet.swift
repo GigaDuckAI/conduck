@@ -30,7 +30,7 @@ struct WorkDeskProjectDeletionSheet: View {
                     }
                     if !review.sharedMaterialIDs.isEmpty {
                         Text(LocalizedStringResource("workdesk.project.delete.shared",
-                            defaultValue: "Some materials also appear in other projects. Keeping materials preserves those appearances; deleting materials removes them everywhere in Work.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            defaultValue: "Some materials also appear on Home or in other projects.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             .font(.subheadline).foregroundStyle(AppColors.textSecondary)
                     }
                     if let error {
@@ -42,25 +42,31 @@ struct WorkDeskProjectDeletionSheet: View {
                         Text(WorkDeskCopy.materialCount(review.materialCount))
                             .font(.headline)
                         VStack(alignment: .leading, spacing: 8) {
-                            Button(LocalizedStringResource("workdesk.project.delete.keep", defaultValue: "Keep materials", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
+                            Button {
                                 delete(keepingMaterials: true)
+                            } label: {
+                                actionLabel(LocalizedStringResource("workdesk.project.delete.keep",
+                                    defaultValue: "Delete project only", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             }
                             .buttonStyle(.borderedProminent)
                             .keyboardShortcut(.defaultAction)
                             .accessibilityIdentifier("workdesk-delete-project-keep")
                             Text(LocalizedStringResource("workdesk.project.delete.keep.homeExplanation",
-                                defaultValue: "Materials that are only in this project return together to Home. Materials used elsewhere stay in those locations. Attached notes are kept too.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                                defaultValue: "Materials only in this project return to Home. Others stay where they are. Notes stay attached.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                                 .font(.subheadline).foregroundStyle(AppColors.textSecondary)
                         }
                         Divider()
                         VStack(alignment: .leading, spacing: 8) {
-                            Button(LocalizedStringResource("workdesk.project.delete.materialsEverywhere",
-                                defaultValue: "Delete project and materials everywhere", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), role: .destructive) {
+                            Button(role: .destructive) {
                                 delete(keepingMaterials: false)
-                            }.buttonStyle(.bordered)
-                                .accessibilityIdentifier("workdesk-delete-project-materials")
+                            } label: {
+                                actionLabel(LocalizedStringResource("workdesk.project.delete.materialsEverywhere",
+                                    defaultValue: "Delete project and materials everywhere", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("workdesk-delete-project-materials")
                             Text(LocalizedStringResource("workdesk.project.delete.remove.explanation",
-                                defaultValue: "Removes these materials and their attached notes from Work on your synced devices. Existing conversations and files already sent to gateways remain.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                                defaultValue: "Deletes these materials and notes from Work on all synced devices. Chats and files sent to gateways remain.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                                 .font(.subheadline).foregroundStyle(AppColors.textSecondary)
                         }
                     } else {
@@ -85,6 +91,18 @@ struct WorkDeskProjectDeletionSheet: View {
         .workboardDesktopSheetFrame(minWidth: 320, minHeight: 400, idealWidth: 480)
         .presentationDetents([.large])
         .interactiveDismissDisabled(isDeleting)
+    }
+
+    // Both actions delete the project. Let the full scope wrap, especially
+    // the final word of the destructive action on narrow screens.
+    private func actionLabel(_ title: LocalizedStringResource) -> some View {
+        Text(title)
+            .lineLimit(nil)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+            .frame(maxWidth: .infinity, minHeight: WorkboardMetrics.touchTarget)
+            #endif
     }
 
     private func delete(keepingMaterials: Bool) {

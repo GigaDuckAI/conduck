@@ -700,8 +700,10 @@ struct WorkDeskBriefView: View {
                             .foregroundStyle(AppColors.textSecondary)
                         }
                     }
-                    if material.isRemoteProjectResult || draft.remoteResultIDs.contains(material.id) {
-                        Text(verbatim: WorkDeskHandoffError.remoteResult.localizedDescription)
+                    // Selected references already have a warning below the
+                    // list, where it stays visible even when collapsed.
+                    if !selected, material.isRemoteProjectResult || draft.remoteResultIDs.contains(material.id) {
+                        Text(LocalizedStringResource("workdesk.conversation.remoteFile", defaultValue: "Download this file from the original chat, then add it to this project.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             .font(.caption).foregroundStyle(AppColors.textSecondary)
                     }
                 }

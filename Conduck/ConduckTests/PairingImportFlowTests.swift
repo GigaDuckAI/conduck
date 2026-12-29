@@ -147,11 +147,13 @@ final class PairingImportFlowTests: XCTestCase {
     private func code(kind: String = "openclaw",
                       name: String? = nil,
                       url: String = "https://gw.example.test:18789",
-                      fileServer: [String: Any]? = nil) throws -> String {
+                      fileServer: [String: Any]? = nil,
+                      transport: String? = nil) throws -> String {
         var gateway: [String: Any] = ["kind": kind, "url": url, "auth": "none"]
         if let name { gateway["name"] = name }
         var dict: [String: Any] = ["v": 1, "gateway": gateway]
         if let fileServer { dict["fileServer"] = fileServer }
+        if let transport { dict["transport"] = transport }
         return "conduck-setup:v1:" + (try JSONSerialization.data(withJSONObject: dict)).base64EncodedString()
     }
 
@@ -438,12 +440,45 @@ final class PairingImportFlowTests: XCTestCase {
         flow.connect()
         await settle(until: { flow.phase == .done }, "the run should have finished")
 
+        XCTAssertTrue(flow.importFailed)
         XCTAssertTrue(env.didPersist, "An unreachable server is a retry, not a bad code.")
         XCTAssertEqual(flow.stageStatus[.gateway] ?? .pending,
                        .failed("couldn't reach it", retryable: true))
         XCTAssertTrue(flow.gatewayStageFailed, "the recovery actions must be offered")
         XCTAssertTrue(flow.gatewayFailureIsRetryable,
                       "A server that is merely down is the one failure 'Try again' can actually clear.")
+    }
+
+    func testTailscaleHelpFollowsTheLatestProbeAndCancelKeepsTheImport() async throws {
+        env.gatewayTestResult = .failed(message: "offline", error: .remoteAgentNotEstablished)
+        env.planResult = .ready(target: customTarget)
+        var connected = false
+        let flow = makeFlow(onConnected: { _ in connected = true })
+        flow.handleCode(try code(kind: "custom", name: "Home", transport: "tailscale"))
+        await settle(until: { flow.phase == .review }, "expected review")
+        flow.connect()
+        await settle(until: { flow.phase == .done }, "expected failure")
+        XCTAssertTrue(flow.needsTailscaleHelp)
+
+        env.gatewayTestResult = .failed(message: "server error", error: .remoteAgentServerError)
+        flow.retryStages()
+        await settle(until: { flow.phase == .done }, "expected an HTTP error")
+        XCTAssertTrue(flow.gatewayFailureIsRetryable)
+        XCTAssertFalse(flow.needsTailscaleHelp, "A server response proves the network worked.")
+
+        env.gatewayTestResult = .failed(message: "refused", error: .remoteAgentAuthFailed)
+        flow.retryStages()
+        XCTAssertFalse(flow.importFailed, "No exit may interrupt the running probe.")
+        await settle(until: { flow.phase == .done }, "expected refusal")
+        XCTAssertTrue(flow.importFailed)
+        XCTAssertFalse(flow.needsTailscaleHelp)
+        XCTAssertFalse(flow.gatewayFailureIsRetryable)
+
+        flow.invalidatePendingImport()
+        flow.handleDisappear()
+        XCTAssertEqual(env.calls.filter { $0 == .execute }.count, 1)
+        XCTAssertTrue(env.discardedDrafts.isEmpty)
+        XCTAssertFalse(connected)
     }
 
     // MARK: - What actually gets written
@@ -459,6 +494,8 @@ final class PairingImportFlowTests: XCTestCase {
         flow.connect()
         await settle(until: { flow.phase == .done }, "the run should have finished")
 
+        XCTAssertTrue(flow.importFailed)
+        XCTAssertFalse(flow.needsTailscaleHelp)
         XCTAssertEqual(env.discardedDrafts, [customTarget])
         XCTAssertEqual(flow.stageStatus[.gateway] ?? .pending, .pending,
                        "a failed save must not go on to probe a config that isn't there")
@@ -654,6 +691,8 @@ final class PairingImportFlowTests: XCTestCase {
         await settle(until: { flow.phase == .done && !flow.gatewayStageFailed },
                      "the retry should have passed")
 
+        XCTAssertFalse(flow.importFailed)
+        XCTAssertFalse(flow.needsTailscaleHelp)
         XCTAssertNil(flow.gatewayRecipeAnchor,
                      "A gateway that now answers has nothing left to fix.")
     }

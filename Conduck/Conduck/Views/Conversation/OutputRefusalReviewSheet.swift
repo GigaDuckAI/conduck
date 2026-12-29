@@ -255,7 +255,7 @@ struct OutputRefusalReviewSheet: View {
 
     /// True when ANY entry is a configuration/installer type. Computed over the
     /// whole set rather than per row so the sentence is stated ONCE, at the top,
-    /// where it is read before any button — repeating it under every row would
+    /// where it is read before any save button — repeating it under every row would
     /// make the sheet read as an alarm.
     private var hasConfigurationClass: Bool {
         entries.contains(where: \.isConfigurationOrInstaller)
@@ -271,52 +271,57 @@ struct OutputRefusalReviewSheet: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        VStack(spacing: 0) {
+            // A second warning or a long file list can push the last row well
+            // past the sheet's edge. Keep dismissal in reach at either detent.
+            HStack {
                 Text(title)
                     .font(.headline)
                     .foregroundStyle(AppColors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
-                // THE POLICY, then the honesty line, in that order. The first
-                // says what Conduck does; the second says what it read to decide
-                // — and the second is what keeps the third block below from
-                // reading as a verdict about these particular bytes.
-                Text(LocalizedStringResource(
-                    "thread.outputs.review.why",
-                    defaultValue: "Conduck puts a one-tap download in the chat for the file types an agent usually produces — documents, images, audio, data, code. Anything else stays in the folder until you've had a look.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(LocalizedStringResource(
-                    "thread.outputs.review.why.byName",
-                    defaultValue: "Conduck goes by the file's name, not by what's inside it. So this is about what your agent called the file, not a judgment about the file itself.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if hasConfigurationClass { configurationWarning }
-                if hasMacroDocumentClass { macroDocumentWarning }
-
-                VStack(spacing: 10) {
-                    ForEach(entries) { entry in
-                        entryRow(entry)
-                    }
+                Spacer(minLength: 8)
+                Button { dismiss() } label: {
+                    Text(LocalizedStringResource(
+                        "attachment.fullscreen.done", defaultValue: "Done", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(AppColors.textPrimary)
                 }
-
-                HStack {
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Text(LocalizedStringResource(
-                            "attachment.fullscreen.done", defaultValue: "Done", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                            .fontWeight(.semibold)
-                            .foregroundStyle(AppColors.textPrimary)
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.bordered)
-                }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.bordered)
+                .fixedSize()
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Name the limit of the check before either warning, so it
+                    // cannot read as a verdict about the contents.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(LocalizedStringResource(
+                            "thread.outputs.review.why",
+                            defaultValue: "Some files stay on the server for review. You can save a copy here.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        Text(LocalizedStringResource(
+                            "thread.outputs.review.why.byName",
+                            defaultValue: "Conduck checks filenames only. It doesn't inspect the contents.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    if hasConfigurationClass { configurationWarning }
+                    if hasMacroDocumentClass { macroDocumentWarning }
+
+                    VStack(spacing: 10) {
+                        ForEach(entries) { entry in
+                            entryRow(entry)
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
+            }
         }
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 400)
@@ -485,10 +490,10 @@ struct OutputRefusalReviewSheet: View {
             defaultValue: "This kind of file can change a device", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
             warningBullet(LocalizedStringResource(
                 "thread.outputs.review.installer.what.v2",
-                defaultValue: "Files like this are meant to configure, install, or run something rather than to be read. A profile or certificate changes settings like Wi-Fi, VPN and trust; an installer or program puts software on a machine.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                defaultValue: "Profiles and certificates can change settings. Installers and programs can add or run software.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             warningBullet(LocalizedStringResource(
                 "thread.outputs.review.installer.when.v2",
-                defaultValue: "Saving it changes nothing. Opening it later — here, or wherever you move it — is the step that does.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                defaultValue: "Saving it changes nothing. Opening it can.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             warningBullet(LocalizedStringResource(
                 "thread.outputs.review.installer.trust",
                 defaultValue: "Open it only if you asked for it and you know what it sets up.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
@@ -516,10 +521,10 @@ struct OutputRefusalReviewSheet: View {
             defaultValue: "This kind of file can run code when it's opened", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
             warningBullet(LocalizedStringResource(
                 "thread.outputs.review.macro.what",
-                defaultValue: "These file endings mark Word, Excel and PowerPoint files that are allowed to hold macros — small programs saved inside the file itself. The ending says a macro is allowed, not that there is one.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                defaultValue: "The extension means this Office file can contain a macro, not that there is one.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             warningBullet(LocalizedStringResource(
                 "thread.outputs.review.macro.when",
-                defaultValue: "Saving it changes nothing. Opening it in an app that runs macros — Word, Excel or PowerPoint — is the step that can run one.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                defaultValue: "Saving it changes nothing. Opening it in an app with macros enabled can run code.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             warningBullet(LocalizedStringResource(
                 "thread.outputs.review.macro.trust",
                 defaultValue: "Open it only if you asked for it and a macro is something you'd expect in it.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
@@ -724,7 +729,7 @@ struct OutputRefusalReviewSheet: View {
         case .noReadableExtension:
             return String(localized: LocalizedStringResource(
                 "thread.outputs.review.reason.noType",
-                defaultValue: "This file's name doesn't say what kind of file it is, so Conduck can't tell what it would be opening.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                defaultValue: "Conduck can't tell the file type from its name.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
     }
 

@@ -463,7 +463,7 @@ extension SettingsViewModel {
         // so the copy says that — same treatment `.committedGatewayOnly` gets.
         let storageIncomplete = PairingGatewayTestOutcome.failed(
             message: String(localized: "settings.pairing.error.saveNotReadable",
-                            defaultValue: "This gateway didn't save completely. Re-run the import to set it up again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
+                            defaultValue: "Couldn’t read the saved gateway settings. Import the code again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
             error: .remoteAgentNotConfigured
         )
         // A concurrent edit must not split the address, credential and pin

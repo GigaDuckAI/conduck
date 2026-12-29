@@ -173,7 +173,13 @@ struct DefaultGatewayPicker: View {
     }
 
     private var footer: LocalizedStringResource {
-        LocalizedStringResource(
+        if onFollowPhone != nil {
+            return LocalizedStringResource(
+                "settings.watch.default.footer",
+                defaultValue: "Your Apple Watch follows the iPhone's default gateway unless you pick a specific one here.",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        }
+        return LocalizedStringResource(
             "settings.personalAI.default.picker.footer",
             defaultValue: "New chats start here until you use a different gateway, then they follow that one. Existing chats keep the one they started on."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
@@ -241,11 +247,11 @@ struct DefaultGatewayPicker: View {
                         message: onFollowPhone == nil
                             ? LocalizedStringResource(
                                 "settings.personalAI.default.picker.unavailable.body",
-                                defaultValue: "It's still your default, and it'll work again on its own if it's just waiting on iCloud. To use a different gateway for new chats on this device, pick one below."
+                                defaultValue: "It’s still your default here. You can wait for iCloud to sync or choose another gateway for new chats."
                             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
                             : LocalizedStringResource(
                                 "settings.personalAI.default.picker.unavailable.watch.body",
-                                defaultValue: "It's still the gateway your Apple Watch is pinned to, and it'll work again on its own if it's just waiting on iCloud. To pin a different one, pick it below."
+                                defaultValue: "It’s still selected for your Apple Watch. You can wait for iCloud to sync or choose another gateway."
                             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
                     )
                     .settingsCardPassiveRow()

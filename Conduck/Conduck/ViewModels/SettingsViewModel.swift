@@ -3745,7 +3745,7 @@ final class SettingsViewModel {
             // that isn't local, and a tunnel forwards the original one). Neither
             // is asserted, because 26 cannot tell them apart.
             return String(localized: "remoteAgent.editor.authFailed.selfHosted.v2",
-                          defaultValue: "The request to \(name) was refused. Check the key if your server needs one, and check anything in front of it — a proxy or tunnel can forward the request in a form it refuses.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+                          defaultValue: "The request to \(name) was refused. Check the key if required, plus any proxy or tunnel settings.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .remoteAgentUnreachable, .noInternetConnection, .networkError:
             // One condition, one sentence: 3 and 1 have their own generic
             // transport copy, so the whole group renders the test's own
@@ -3832,12 +3832,11 @@ final class SettingsViewModel {
             // inside the OpenRouter editor, a screen with no URL field at all.
             return remedy(error)
         case .remoteAgentNotEstablished:
-            // Split out of the delegated group above ONLY so the Local-Network
-            // hint can reach it — the copy is otherwise the identical delegated
-            // remedy, and with no hint to add this arm is byte-for-byte what the
-            // group produced. 73 belongs in the set: "nothing was established" is
-            // exactly the shape a denied Local Network grant wears.
-            return withLocalNetworkHint(remedy(error))
+            // The test only reads the model list. Unlike a chat request,
+            // there is no uncertainty about work to resolve before retrying.
+            if hosted { return remedy(error) }
+            return withLocalNetworkHint(String(localized: "remoteAgent.editor.notEstablished",
+                defaultValue: "Check the gateway address and make sure the server is running.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
         default:
             // Context-resolved, like every arm above: the cause half dispatches
             // on the same capabilities the remedy half does, so an uncurated
