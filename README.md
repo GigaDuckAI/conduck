@@ -29,9 +29,13 @@
 
 Your device connects directly to the server or provider you choose. You bring the model and any required keys. There's no Conduck account, relay server or tracking. The client is [open source](LICENSE).
 
-## What's new in 2.0
+## What's new in 2.0.1
 
 This section describes the source in this repository. Check the [App Store listing](https://apps.apple.com/app/id6773045286) for the version available on your device.
+
+Fixed a bug that made some streamed replies disappear as they finished. If a live reply is interrupted, choose **Send without streaming** to retry just that message.
+
+### Highlights from 2.0
 
 - **Read or listen sooner.** With a compatible server, follow an answer as it arrives in Chats and Work. Tap the speaker to listen. **Settings → Personal AI → Stream replies** is on by default in the Mac main window. It starts off on iPhone and iPad for more reliable background delivery.
 - **Start listening on your wrist or in the car.** Turn on early speech separately for Apple Watch and CarPlay from your iPhone. Watch can also show live text.

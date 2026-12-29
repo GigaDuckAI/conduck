@@ -8,7 +8,7 @@ for the version available on your device.
 Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
-## Unreleased
+## [2.0.1-25] — more reliable streaming replies
 
 ### Fixed
 

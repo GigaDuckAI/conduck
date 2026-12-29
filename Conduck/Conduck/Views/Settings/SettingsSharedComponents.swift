@@ -151,31 +151,12 @@ struct AppIdentityHeader: View {
             identity
             DisclosureGroup(isExpanded: $showsChanges) {
                 VStack(alignment: .leading, spacing: 10) {
-                    #if os(macOS)
-                    Text(LocalizedStringResource("settings.whatsNew.stream.mac",
-                        defaultValue: "In the main window, Chats and Work now stream replies by default with compatible servers. Click the speaker to listen. Choose which servers stream in Settings → Personal AI.",
+                    Text(LocalizedStringResource("settings.whatsNew.stream.completion",
+                        defaultValue: "Fixed a bug that made some streamed replies disappear just as they finished.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    #else
-                    Text(LocalizedStringResource("settings.whatsNew.stream.ios",
-                        defaultValue: "With a compatible server, turn on “Stream replies” in Settings → Personal AI to read answers as they arrive in Chats and Work. Tap the speaker to listen. Keep Conduck open until the reply finishes.",
+                    Text(LocalizedStringResource("settings.whatsNew.stream.retry",
+                        defaultValue: "If a reply is interrupted, choose “Send without streaming” to retry just that message. Your settings stay the same. Retrying may repeat an action or charge.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    #endif
-                    Text(LocalizedStringResource("settings.whatsNew.math",
-                        defaultValue: "Read fractions, powers and other LaTeX formulas directly in AI replies, including in earlier chats.",
-                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    #if os(iOS)
-                    Text(LocalizedStringResource("settings.whatsNew.photos",
-                        defaultValue: "Track photo uploads, stop and retry a stalled send, or double-tap a photo to zoom in and out.",
-                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    #endif
-                    Text(LocalizedStringResource("settings.whatsNew.reading",
-                        defaultValue: "Copy a single code block, scroll wide tables sideways and scan answers with more compact headings.",
-                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    #if os(iOS)
-                    Text(LocalizedStringResource("settings.whatsNew.voice",
-                        defaultValue: "On iPhone, open Settings → Apple Watch. Turn on “Speak replies aloud”, then “Start speaking early” for voice questions. CarPlay has its own switch under Personal AI.",
-                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    #endif
                 }
                 .font(.subheadline)
                 .foregroundStyle(AppColors.textSecondary)

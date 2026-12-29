@@ -34087,176 +34087,60 @@
         }
       }
     },
-    "settings.whatsNew.stream.mac" : {
+    "settings.whatsNew.stream.completion" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In the main window, Chats and Work now stream replies by default with compatible servers. Click the speaker to listen. Choose which servers stream in Settings → Personal AI."
+            "value" : "Fixed a bug that made some streamed replies disappear just as they finished."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si el servidor es compatible, las respuestas de Chats y Trabajo aparecen a medida que llegan en la ventana principal. Haz clic en el altavoz para escucharlas. En Ajustes → IA personal puedes configurar cada servidor."
+            "value" : "Corregimos un error que hacía que algunas respuestas en tiempo real desaparecieran justo al terminar."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "対応するサーバーでは、メインウインドウのチャットとワークスペースに返信が届いた分から表示されます。スピーカーをクリックすると、途中からでも読み上げを始められます。「設定」→「パーソナルAI」でサーバーごとに表示方法を選べます。"
+            "value" : "ストリーミング表示中の返信が、最後まで届いた直後に消えることがある問題を修正しました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用支持流式回复的服务器时，主窗口中的聊天和工作台会默认逐步显示回复。点按扬声器即可收听。在“设置”→“个人 AI”中可以为每台服务器单独设置。"
+            "value" : "修复了部分流式回复在接收完毕时突然消失的问题。"
           }
         }
       }
     },
-    "settings.whatsNew.stream.ios" : {
+    "settings.whatsNew.stream.retry" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "With a compatible server, turn on “Stream replies” in Settings → Personal AI to read answers as they arrive in Chats and Work. Tap the speaker to listen. Keep Conduck open until the reply finishes."
+            "value" : "If a reply is interrupted, choose “Send without streaming” to retry just that message. Your settings stay the same. Retrying may repeat an action or charge."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si el servidor es compatible, activa «Mostrar respuestas en tiempo real» en Ajustes → IA personal para leer las respuestas de Chats y Trabajo a medida que llegan. Toca el altavoz para escucharlas. Mantén Conduck abierta hasta recibir la respuesta completa."
+            "value" : "Si se interrumpe una respuesta, elige «Enviar sin respuesta en tiempo real» para reenviar solo ese mensaje sin cambiar tus ajustes. Al reenviarlo, podría repetirse una acción o un cobro."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "対応するサーバーでは、「設定」→「パーソナルAI」で「返信をストリーミング表示」をオンにすると、チャットとワークスペースで返信を届いた分から読めます。スピーカーをタップすると読み上げが始まります。返信が完了するまで Conduck を開いたままにしてください。"
+            "value" : "返信が途中で途切れた場合は、「ストリーミングなしで送信」を選ぶと、設定を変えずにそのメッセージだけを再送できます。再送すると、同じ操作や請求が繰り返されることがあります。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果服务器支持流式回复，在“设置”→“个人 AI”中开启“流式显示回复”，即可在聊天和工作台中边生成边阅读。轻点扬声器即可收听。请保持 Conduck 开启，直到回复完成。"
-          }
-        }
-      }
-    },
-    "settings.whatsNew.math" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Read fractions, powers and other LaTeX formulas directly in AI replies, including in earlier chats."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lee fracciones, potencias y otras fórmulas de LaTeX en las respuestas de la IA, incluso en chats anteriores."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以前のチャットでも、AI の回答に含まれる分数や累乗などの LaTeX 数式を読みやすく表示します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI 回复中的分数、幂和其他 LaTeX 公式现在可以直接显示，之前的对话也适用。"
-          }
-        }
-      }
-    },
-    "settings.whatsNew.photos" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Track photo uploads, stop and retry a stalled send, or double-tap a photo to zoom in and out."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Consulta el progreso de las fotos que envías. Si el envío se atasca, puedes detenerlo y volver a intentarlo. Toca dos veces una foto para ampliarla o reducirla."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真のアップロード状況を確認し、送信が進まない場合は中止して再試行できます。写真をダブルタップすると拡大・縮小できます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看照片上传进度，发送卡住时可停止并重试。轻点两下照片即可放大或缩小。"
-          }
-        }
-      }
-    },
-    "settings.whatsNew.reading" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy a single code block, scroll wide tables sideways and scan answers with more compact headings."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copia un bloque de código, desplázate por las tablas anchas en horizontal y lee las respuestas con títulos más compactos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コードブロックごとのコピーや、横長の表の横スクロールに対応しました。見出しもコンパクトになりました。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可以单独复制代码块，左右滚动查看宽表格。更紧凑的标题让回复更易浏览。"
-          }
-        }
-      }
-    },
-    "settings.whatsNew.voice" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On iPhone, open Settings → Apple Watch. Turn on “Speak replies aloud”, then “Start speaking early” for voice questions. CarPlay has its own switch under Personal AI."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En el iPhone, abre Ajustes → Apple Watch. Activa «Leer respuestas en voz alta» y luego «Empezar a leer antes» para las preguntas de voz. CarPlay tiene su propio ajuste en IA personal."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iPhone の「設定」→「Apple Watch」で「返信を音声で読み上げ」をオンにし、「返信の完了前に読み上げる」を有効にすると、音声で質問したときに返信を早く聞けます。CarPlay は「パーソナルAI」で個別に設定できます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 iPhone 的“设置”→“Apple Watch”中，先开启“朗读回复”，再开启“提前开始朗读”，即可在语音提问后更早听到回复。CarPlay 可在“个人 AI”中单独设置。"
+            "value" : "如果回复中断，可选择“不使用流式传输发送”，仅重发这条消息，原有设置不变。重发可能会导致重复执行操作或重复扣费。"
           }
         }
       }
