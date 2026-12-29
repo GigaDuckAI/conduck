@@ -1499,7 +1499,8 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
             if terminal?.eventStream != nil {
                 streamInterrupted = terminal?.eventStream?.interrupted(by: error) == true
                 do {
-                    buffered = try terminal?.eventStream?.finish() ?? Data()
+                    let cleanEOF = error == nil && terminal?.cancelRequested == false
+                    buffered = try terminal?.eventStream?.finish(cleanEOF: cleanEOF) ?? Data()
                 } catch AppError.remoteAgentStreamInterrupted {
                     if error == nil { streamInterrupted = true }
                     buffered = Data()

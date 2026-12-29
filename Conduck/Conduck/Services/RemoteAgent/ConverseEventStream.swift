@@ -20,6 +20,7 @@ nonisolated struct ConverseEventStream: Sendable {
     private var afterCR = false
     private var event = ""
     private var payload = Data()
+    private var pendingFields = false
     private var done = false
     // A framed terminal marker ends the protocol, even on a connection
     // kept open for heartbeats. finish() still validates the answer.
@@ -35,6 +36,7 @@ nonisolated struct ConverseEventStream: Sendable {
     private var closed = false
     private var answer = ""
     private var finishReason: String?
+    private var canFinishWithoutDone = true
     private var receivedUsageFooter = false
     private var model: String?
     private var responseID: String?
@@ -76,16 +78,21 @@ nonisolated struct ConverseEventStream: Sendable {
         return delta.isEmpty ? nil : delta
     }
 
-    mutating func finish() throws -> Data {
+    /// Only [DONE] permits an early close. Some gateways end the HTTP body
+    /// after a terminal choice instead. Wait for successful transport completion
+    /// so late usage, errors and broken transfers still have their say.
+    mutating func finish(cleanEOF: Bool = true) throws -> Data {
         guard !closed else { throw AppError.remoteAgentInvalidResponse }
         closed = true
-        // Some endpoints close directly after the complete [DONE] marker.
-        // A mere socket EOF, even after a finish reason, is never that marker.
+        // Check before draining: EOF can terminate a literal [DONE] line,
+        // but must never supply a missing delimiter for a JSON event.
+        let finishedChoice = cleanEOF && canFinishWithoutDone && finishReason != nil
+            && line.isEmpty && !pendingFields
         var tail = ""
         if !line.isEmpty { try consumeLine(into: &tail) }
         try consumeEvent(into: &tail)
         guard hasReplyText else { throw AppError.remoteAgentInvalidResponse }
-        guard done else { throw AppError.remoteAgentStreamInterrupted }
+        guard done || finishedChoice else { throw AppError.remoteAgentStreamInterrupted }
         guard tail.isEmpty else {
             throw AppError.remoteAgentInvalidResponse
         }
@@ -122,6 +129,7 @@ nonisolated struct ConverseEventStream: Sendable {
         guard !done, let colon = bytes.firstIndex(of: 58) else {
             throw AppError.remoteAgentInvalidResponse
         }
+        pendingFields = true
         var value = bytes[(colon + 1)...]
         if value.first == 32 { value = value.dropFirst() }
         guard let field = Field(rawValue: String(decoding: bytes[..<colon], as: UTF8.self)) else {
@@ -143,6 +151,7 @@ nonisolated struct ConverseEventStream: Sendable {
         defer {
             event = ""
             payload.removeAll(keepingCapacity: true)
+            pendingFields = false
         }
         switch event {
         case "hermes.tool.progress", "hermes.status", "ping", "heartbeat": return
@@ -184,20 +193,35 @@ nonisolated struct ConverseEventStream: Sendable {
                 throw AppError.remoteAgentInvalidResponse
             }
             seenZero = true
-            // OpenRouter can repeat the terminal choice on its final usage
-            // frame. Admit one matching, output-free footer before [DONE].
-            // Check identity before the accounting frame can replace it.
+            // A legacy text completion, replacement message or tool request
+            // can carry output outside delta.content. Don't promote a prefix
+            // on the strength of such a choice, or a different response's stop.
+            if !matchesReply(object) || Self.value(choice["message"]) != nil
+                || Self.value(choice["text"]) != nil || Self.value(choice["tool_calls"]) != nil
+                || Self.value(choice["function_call"]) != nil {
+                canFinishWithoutDone = false
+            }
+            // Some proxies forward the model's stop and emit it again when
+            // closing. Allow only an empty repeat for the same response.
+            // OpenRouter can also repeat the choice on one usage footer.
             if let finishReason {
-                guard choices.count == 1, let counts = object["usage"] as? [String: Any], !counts.isEmpty,
+                guard choices.count == 1, matchesReply(object),
                       choice["finish_reason"] as? String == finishReason,
                       Self.value(choice["message"]) == nil,
-                      let part = choice["delta"] as? [String: Any],
+                      let part = choice["delta"] as? [String: Any] else {
+                    throw AppError.remoteAgentInvalidResponse
+                }
+                if canFinishWithoutDone, object["usage"] == nil, part.isEmpty, finishReason == "stop",
+                   let responseID, object["id"] as? String == responseID,
+                   let model, object["model"] as? String == model {
+                    continue
+                }
+                guard let counts = object["usage"] as? [String: Any], !counts.isEmpty,
                       part.keys.allSatisfy({ $0 == "content" || $0 == "role" }),
                       Self.value(part["role"]) == nil || part["role"] as? String == "assistant",
                       Self.value(part["content"]) == nil || part["content"] as? String == "" else {
                     throw AppError.remoteAgentInvalidResponse
                 }
-                guard matchesReply(object) else { throw AppError.remoteAgentInvalidResponse }
                 receivedUsageFooter = true
                 continue
             }
@@ -214,6 +238,9 @@ nonisolated struct ConverseEventStream: Sendable {
                   Self.value(part["error"]) == nil,
                   Self.value(part["role"]) == nil || part["role"] as? String == "assistant" else {
                 throw AppError.remoteAgentInvalidResponse
+            }
+            if Self.value(part["tool_calls"]) != nil || Self.value(part["function_call"]) != nil {
+                canFinishWithoutDone = false
             }
             // Neither reasoning fields nor tool arguments are reply text.
             guard let content = Self.value(part["content"]) else { continue }

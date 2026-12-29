@@ -444,10 +444,12 @@ struct MessageRecord: Identifiable, Hashable, Sendable {
     /// successful retry (cleared with the `sent` flip). NEVER a raw server
     /// value — always Conduck's own taxonomy code.
     let failureCode: Int?
-    /// The retry label and the next request must agree even if the gateway's
-    /// preference has changed since this refusal, or it synced from a peer.
+    /// An explicit retry should not repeat a failed streaming exchange.
+    /// The button and the transport use the same per-turn decision, even
+    /// for a failure synced from a peer. New messages keep the preference.
     var retryWithoutStreaming: Bool {
         failureCode == AppError.remoteAgentStreamingUnsupported.errorCode
+            || failureCode == AppError.remoteAgentStreamInterrupted.errorCode
     }
 
     /// The adapter-contract wire `code` (`error.code`, revision 1.3 vocabulary)

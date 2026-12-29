@@ -687,6 +687,35 @@ final class WatchStreamingTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ConverseResponse.self, from: data).firstReplyContent, "静かな朝です。")
     }
 
+    func testFramedStopWithoutDoneOnlyLandsOnCleanClose() {
+        let metadata = RemoteAgentBackgroundMetadata(
+            bodyPath: "/tmp/converse-body.json", conversationID: cid.uuidString, backendRawValue: "openclaw")
+        let text = #"data: {"choices":[{"index":0,"delta":{"content":"Привет! 👋"}}]}"# + "\r\n\r\n"
+        let stop = #"data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"# + "\r\n\r\n"
+        for error: Error? in [nil, URLError(.networkConnectionLost), URLError(.timedOut)] {
+            let live = stream()
+            for byte in (text + stop).utf8 { XCTAssertFalse(live.receive(Data([byte]))) }
+            let result = live.resolve(body: nil, error: error)
+            let verdict = WatchConverseCompletionVerdict.make(
+                metadata: metadata, httpStatus: 200, body: result.body, transportError: result.error,
+                registryEntryPresent: true, streaming: true
+            )
+            if error == nil {
+                guard case .reply(let reply, let id, _) = verdict else {
+                    return XCTFail("Clean stop was discarded")
+                }
+                XCTAssertEqual(reply, "Привет! 👋")
+                XCTAssertEqual(id, cid)
+            } else {
+                XCTAssertNil(result.body)
+                guard case .failure(.classifiedBody(let failure), _) = verdict,
+                      case .remoteAgentStreamInterrupted = failure.appError else {
+                    return XCTFail("Connection failure after stop must still interrupt the reply")
+                }
+            }
+        }
+    }
+
     func testAnUnclosedLinkCannotLeakItsDestinationDuringThePreview() async throws {
         let stream = stream()
         XCTAssertFalse(stream.receive(Data("data: {\"choices\":[{\"delta\":{\"content\":\"A [report](/secret/path\"}}]}\n\n".utf8)))

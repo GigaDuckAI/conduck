@@ -169,12 +169,77 @@ final class ConverseEventStreamTests: XCTestCase {
                        GatewayResponseMetadata(finishReason: "length", reportedTotalTokens: 0))
     }
 
-    func testEOFNeverCommitsAnUnterminatedAnswer() throws {
-        for wire in [hello, hello + stop, hello + stop + "data: [DO", stop + done, done] {
+    func testTerminalChoiceCanEndAtCleanEOFWithFinalTextAndUsage() throws {
+        let last = #"data: {"choices":[{"index":0,"delta":{"content":" мир! 👋"},"finish_reason":"stop"}]}"#
+        let usage = #"data: {"choices":[],"usage":{"total_tokens":11}}"#
+        for reason in ["stop", "length"] {
+            let wire = hello + last.replacingOccurrences(of: "stop", with: reason)
+                + "\r\n\r\n" + usage + "\r\n\r\n: keep-alive\r\n"
+            var stream = ConverseEventStream()
+            var preview = ""
+            for byte in wire.utf8 {
+                preview += try stream.append(Data([byte])) ?? ""
+            }
+            XCTAssertEqual(preview, "Hello мир! 👋")
+            XCTAssertFalse(stream.receivedDone)
+            XCTAssertFalse(stream.endedBeforeClose(URLError(.cancelled)))
+            let body = try stream.finish()
+            XCTAssertEqual(try JSONDecoder().decode(ConverseResponse.self, from: body).firstReplyContent, preview)
+            XCTAssertEqual(GatewayResponseMetadata.parse(body),
+                           GatewayResponseMetadata(finishReason: reason, reportedTotalTokens: 11))
+        }
+    }
+
+    func testEOFNeverCommitsAnUnterminatedOrAmbiguousAnswer() throws {
+        let text = #"data: {"id":"r","model":"m","choices":[{"delta":{"content":"Hi"}}]}"# + "\n\n"
+        let other = #"data: {"id":"other","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#
+        let replacement = #"data: {"choices":[{"message":{"content":"Other"},"finish_reason":"stop"}]}"#
+        let legacy = #"data: {"choices":[{"text":"remaining","finish_reason":"stop"}]}"#
+        let tool = #"data: {"choices":[{"delta":{"tool_calls":[{"id":"call"}]}}]}"#
+        let invalid: [String] = [
+            hello, hello + String(stop.dropLast()), hello + String(stop.dropLast(2)), hello + stop + "data: [DO",
+            hello + stop + "data:\n", hello + stop + "event: ping\n",
+            hello + stop.replacingOccurrences(of: "0", with: "1"),
+            text + other + "\n\n", text + replacement + "\n\n", text + legacy + "\n\n",
+            text + tool + "\n\n" + stop,
+            stop, stop + done, done
+        ]
+        for wire in invalid {
             var stream = ConverseEventStream()
             _ = try stream.append(Data(wire.utf8))
             XCTAssertThrowsError(try stream.finish())
         }
+    }
+
+    func testFramedStopCannotExcuseTransportFailureOrHideALateError() throws {
+        var cut = ConverseEventStream()
+        _ = try cut.append(Data((hello + stop).utf8))
+        XCTAssertTrue(cut.interrupted(by: URLError(.networkConnectionLost)))
+        XCTAssertThrowsError(try cut.finish(cleanEOF: false))
+
+        var lateError = ConverseEventStream()
+        _ = try lateError.append(Data((hello + stop).utf8))
+        XCTAssertThrowsError(try lateError.append(Data("event: error\ndata: {}\n\n".utf8)))
+        XCTAssertThrowsError(try lateError.finish())
+    }
+
+    func testProxyCanRepeatAnEmptyStopForTheSameReplyOnly() throws {
+        let frame = #"data: {"id":"r","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"# + "\n\n"
+        var stream = ConverseEventStream()
+        XCTAssertEqual(try stream.append(Data((hello + frame + frame + frame + done).utf8)), "Hello")
+        XCTAssertEqual(try JSONDecoder().decode(ConverseResponse.self, from: stream.finish()).firstReplyContent, "Hello")
+        for invalid in [
+            stop, frame.replacingOccurrences(of: #""r""#, with: #""other""#),
+            frame.replacingOccurrences(of: "stop", with: "length"),
+            frame.replacingOccurrences(of: "{}", with: #"{"content":"more"}"#)
+        ] {
+            var bad = ConverseEventStream()
+            XCTAssertThrowsError(try bad.append(Data((hello + frame + invalid + done).utf8)))
+        }
+        let text = #"data: {"id":"r","model":"m","choices":[{"delta":{"content":"Hi"}}]}"# + "\n\n"
+        let foreign = frame.replacingOccurrences(of: #""r""#, with: #""other""#)
+        var mixed = ConverseEventStream()
+        XCTAssertThrowsError(try mixed.append(Data((text + foreign + frame + done).utf8)))
     }
 
     func testOnlyPostDoneConnectionTeardownCanBeIgnored() throws {

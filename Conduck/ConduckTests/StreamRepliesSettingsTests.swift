@@ -151,7 +151,7 @@ final class StreamRepliesSettingsTests: XCTestCase {
         XCTAssertEqual(settings.streamRepliesOverride(for: .builtin(.hermes)), .useDeviceDefault)
     }
 
-    func testManualRecoveryOverridesOnlyTheRejectedTurn() {
+    func testManualRecoveryOverridesOnlyTheRefusedOrInterruptedStream() {
         func failed(_ error: AppError) -> MessageRecord {
             MessageRecord(id: UUID(), role: "user", text: "Question", createdAt: .now,
                           sourceDevice: "phone", status: "failed", failureCode: error.errorCode)
@@ -164,7 +164,8 @@ final class StreamRepliesSettingsTests: XCTestCase {
                 fromPopover: false, active: true, retrying: message)
         }
         XCTAssertFalse(shouldStream(failed(.remoteAgentStreamingUnsupported)))
-        XCTAssertTrue(shouldStream(failed(.remoteAgentStreamInterrupted)))
+        XCTAssertFalse(shouldStream(failed(.remoteAgentStreamInterrupted)))
+        XCTAssertTrue(shouldStream(failed(.remoteAgentTimeout)))
         XCTAssertTrue(shouldStream(nil))
         XCTAssertEqual(settings.streamRepliesOverride(for: ref), .alwaysStream)
     }

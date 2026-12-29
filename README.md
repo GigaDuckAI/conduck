@@ -53,7 +53,7 @@ This section describes the source in this repository. Check the [App Store listi
 
 **Choose per connection.** Under **Personal AI → By gateway**, choose **Default**, **Always stream** or **Complete replies only**. The first two choices apply to Chats and Work. Choosing complete replies on iPhone also turns off live text and early speech for that gateway on the paired Watch and in CarPlay.
 
-**Stop or retry.** Tap the speaker again to silence it. The composer's **Stop** button cancels the request locally. A server may already have acted, so check the conversation before retrying. If a server refuses streaming, **Send without streaming** makes a new attempt without changing your preference. Conduck never resends automatically.
+**Stop or retry.** Tap the speaker again to silence it. The composer's **Stop** button cancels the request locally. A server may already have acted, so check the conversation before retrying. If a server refuses streaming or a live reply is interrupted, **Send without streaming** makes a new attempt without changing your preference. Conduck never resends automatically.
 
 </details>
 

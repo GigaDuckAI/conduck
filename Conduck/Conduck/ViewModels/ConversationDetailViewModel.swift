@@ -5423,7 +5423,7 @@ final class ConversationDetailViewModel {
 
         // A retry reuses the message ID but minted a new delivery identity.
         // Never attach a crash marker to the original failed attempt.
-        // The user explicitly requested one complete reply after a refusal.
+        // The user can request one complete reply after a refusal or interruption.
         // Do not change their preference for subsequent turns.
         let streaming = wantsStream(for: snapshot.ref, fromPopover: fromPopover, retrying: message)
         var streamAttempt: UUID?

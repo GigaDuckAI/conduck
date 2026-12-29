@@ -8,6 +8,18 @@ for the version available on your device.
 Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
+## Unreleased
+
+### Fixed
+
+- Fixed a bug that made some streamed replies disappear just as they
+  finished. Conduck now recognizes servers that mark a reply complete
+  and close the stream cleanly without a separate `[DONE]` marker, or
+  repeat the same stop signal. Incomplete replies stay out of history.
+- If a live reply is interrupted, choose **Send without streaming** to
+  retry that message without changing your settings. Conduck never
+  resends automatically. Retrying can repeat an action or charge.
+
 ## [2.0-24] — live replies, readable equations and more reliable photo uploads
 
 With a compatible server, you can start reading a long answer or listening

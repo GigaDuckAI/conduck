@@ -1069,8 +1069,8 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
         let responseOverCap = overCapTaskIDs.contains(id)
         stateLock.unlock()
 
-        // A protocol close is local, not the driver's End. The parser
-        // validates [DONE] before its body may enter the single JSON landing.
+        // A protocol close is local, not the driver's End. Only [DONE]
+        // allows a local close. A terminal choice alone needs a clean EOF.
         // On interruption the provisional prefix never becomes a message.
         let streaming = entry?.lease != nil
         var error = error
@@ -1083,7 +1083,7 @@ extension CarPlayConverseUploader: URLSessionDataDelegate {
             }
             if events.interrupted(by: error) { streamError = .remoteAgentStreamInterrupted }
             do {
-                buffered = try events.finish()
+                buffered = try events.finish(cleanEOF: error == nil && !stopRequested)
             } catch let reason as AppError {
                 buffered = Data()
                 if streamError == nil { streamError = reason }

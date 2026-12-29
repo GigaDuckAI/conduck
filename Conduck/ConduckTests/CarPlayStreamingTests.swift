@@ -190,6 +190,39 @@ final class CarPlayStreamingTests: XCTestCase {
         XCTAssertEqual(turn.speaker.stops, 1)
     }
 
+    func testStopFrameWithoutDoneNeedsCleanCloseToSaveAndSpeakTail() async throws {
+        for cleanClose in [true, false] {
+            let turn = Turn()
+            defer { turn.close() }
+            let gateway = try await turn.start()
+            gateway.headers()
+            gateway.write(#"data: {"choices":[{"index":0,"delta":{"content":"Небо голубое. Трава зелёная."},"finish_reason":"stop"}]}"# + "\n\n")
+            try await turn.wait { !turn.speaker.played.isEmpty }
+            turn.speaker.firstAudio?()
+            XCTAssertEqual(turn.speaker.played, ["Небо голубое."])
+            let pending = try await turn.store.fetchMessages(for: turn.id)
+            XCTAssertEqual(pending.map(\.role), ["user"])
+            XCTAssertEqual(pending.first?.status, "sending")
+
+            if cleanClose { gateway.eof() } else { gateway.disconnect() }
+            let saved = try await turn.settle()
+            if cleanClose {
+                XCTAssertEqual(saved.map(\.role), ["user", "agent"])
+                XCTAssertEqual(saved.last?.text, "Небо голубое. Трава зелёная.")
+                turn.speaker.handle?.playbackEnded(.finished)
+                try await turn.wait { turn.speaker.played.count == 2 }
+                XCTAssertEqual(turn.speaker.played, ["Небо голубое.", "Трава зелёная."])
+                turn.speaker.handle?.playbackEnded(.finished)
+            } else {
+                XCTAssertEqual(saved.map(\.role), ["user"])
+                XCTAssertEqual(saved.first?.failureCode, AppError.remoteAgentStreamInterrupted.errorCode)
+                try await turn.wait { !turn.service.sessionActive }
+                XCTAssertEqual(turn.speaker.played, ["Небо голубое."])
+            }
+            XCTAssertEqual(turn.speaker.stops, 1)
+        }
+    }
+
     func testMapsSilencesTheVoiceButSavesTheOriginalRequest() async throws {
         let turn = Turn()
         defer { turn.close() }
