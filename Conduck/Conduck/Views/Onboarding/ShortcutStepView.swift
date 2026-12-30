@@ -20,13 +20,13 @@ struct ShortcutStepView: View {
     @State private var showError = false
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             // Character
             Image("conduck-laptop")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot(hero: true)
-
+        } details: {
             // Title and description
             VStack(spacing: 12) {
                 Text("Add Shortcut") // xcstrings: setup-guide
@@ -38,10 +38,8 @@ struct ShortcutStepView: View {
                     .onboardingScaledFont(.body)
                     .foregroundStyle(AppColors.textSecondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
             }
-        }
-        .onboardingStepLayout {
+        } footer: {
             // Action buttons
             VStack(spacing: 12) {
                 Button(action: addShortcut) {
@@ -78,7 +76,6 @@ struct ShortcutStepView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 4)
             }
-            .padding(.horizontal, Constants.Layout.horizontalPadding)
         }
         .alert("Error", isPresented: $showError) { // xcstrings
             Button("OK", role: .cancel) {} // xcstrings

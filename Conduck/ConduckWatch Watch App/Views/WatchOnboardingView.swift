@@ -7,9 +7,9 @@ import WatchKit
 /// Conduck watch app (gated by `WatchSettingsReader.hasSeenOnboarding()` in
 /// `ConduckWatchApp`). Purely INFORMATIONAL — an honest expectation-set so a
 /// slow first turn doesn't read as broken: the first one or two interactions
-/// warm up before the wrist path settles. Deliberately bare (no hero art, no
-/// title) so
-/// the message + CTA fit a 40 mm screen WITHOUT scrolling.
+/// warm up before the wrist path settles. Use the largest fitting text
+/// style. If a translation or accessibility size needs more room, scroll
+/// only the message, keeping the acknowledgment below it.
 ///
 /// Restrained to the watch idiom: near-black background, a single one-shot
 /// opacity fade-in (no looping animation — see `WatchConversationThreadView`),
@@ -24,22 +24,25 @@ struct WatchOnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
+    private var message: some View {
+        Text("Your first one or two interactions may need a moment to warm up. It settles after that.")
+            .foregroundStyle(AppColors.textSecondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            Text("Your first one or two interactions may need a moment to warm up. It settles after that.")
-                .font(.caption)
-                .foregroundStyle(AppColors.textSecondary)
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.7) // shrink-to-fit at large Dynamic Type so it never needs to scroll
-                .opacity(appeared ? 1 : 0)
-                .animation(entrance(delay: 0), value: appeared)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 6)
-        .background(AppColors.background.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) {
+        VStack(spacing: 4) {
+            ViewThatFits(in: .vertical) {
+                message.font(.body)
+                message.font(.caption)
+                ScrollView { message.font(.caption) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 6)
+            .opacity(appeared ? 1 : 0)
+            .animation(entrance(delay: 0), value: appeared)
+
             Button {
                 WKInterfaceDevice.current().play(.click)
                 onDone()
@@ -54,6 +57,7 @@ struct WatchOnboardingView: View {
             .opacity(appeared ? 1 : 0)
             .animation(entrance(delay: 0.06), value: appeared)
         }
+        .background(AppColors.background.ignoresSafeArea())
         .onAppear {
             WatchLog.note(.nav, "onboarding.shown")
             // Spend the dwell time productively: nudge the iPhone→Watch identity/

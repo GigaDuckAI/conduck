@@ -36,20 +36,15 @@ struct GatewayCredentialHelpSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    intro
-                    tokenCard
-                    addressCard
-                    ForEach(Array(source.caveats.enumerated()), id: \.offset) { _, caveat in
-                        caveatCallout(caveat)
-                    }
-                    troubleshootingLink
+            TutorialReference {
+                intro
+                tokenCard
+                addressCard
+                ForEach(Array(source.caveats.enumerated()), id: \.offset) { _, caveat in
+                    caveatCallout(caveat)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+                troubleshootingLink
             }
-            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(Text(LocalizedStringResource(
                 "settings.remoteAgent.credentialHelp.title",
                 defaultValue: "Where do I find these?"
@@ -77,7 +72,7 @@ struct GatewayCredentialHelpSheet: View {
             "settings.remoteAgent.credentialHelp.intro",
             defaultValue: "Both values belong to the server you run. You're looking for them on that machine, not on this device."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-        .font(.subheadline)
+        .font(.body)
         .foregroundStyle(AppColors.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -95,7 +90,7 @@ struct GatewayCredentialHelpSheet: View {
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
             )
             Text(source.tokenBody)
-            .font(.subheadline)
+            .font(.body)
             .foregroundStyle(AppColors.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
 
@@ -130,14 +125,14 @@ struct GatewayCredentialHelpSheet: View {
                 "settings.remoteAgent.credentialHelp.address.body",
                 defaultValue: "It's the https address of that same server. Unless you changed it, the port is:"
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-            .font(.subheadline)
+            .font(.body)
             .foregroundStyle(AppColors.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
 
             codeLine(String(source.defaultPort))
 
             Text(source.healthBody)
-            .font(.subheadline)
+            .font(.body)
             .foregroundStyle(AppColors.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
 
@@ -153,11 +148,11 @@ struct GatewayCredentialHelpSheet: View {
     private func caveatCallout(_ caveat: LocalizedStringResource) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
-                .font(.subheadline)
+                .font(.body)
                 .foregroundStyle(AppColors.brandAmber)
                 .accessibilityHidden(true)
             Text(caveat)
-                .font(.subheadline)
+                .font(.body)
                 .foregroundStyle(AppColors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

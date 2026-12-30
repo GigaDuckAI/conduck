@@ -39,25 +39,23 @@ struct EnableNotificationsStepView: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             Image("conduck-cowboy")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot(hero: true)
-
+        } details: {
             VStack(spacing: 12) {
                 Text("Hear back from your AI") // xcstrings: enable-notifications
                     .onboardingScaledFont(.title, weight: .bold)
                     .foregroundStyle(AppColors.textEmphasis)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 32)
 
                 Text("A notification is how Conduck reaches you the moment your reply is ready.") // xcstrings: enable-notifications
                     .onboardingScaledFont(.body)
                     .foregroundStyle(AppColors.textSecondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
             }
 
             // Operating notes for the headless trigger just bound — the quick
@@ -66,8 +64,7 @@ struct EnableNotificationsStepView: View {
             // throttles under Low Power Mode. Surfaced here per the entry-1 ceilings
             // accepted in `docs/ai-context/spec.md` (never a user surprise).
             goodToKnow
-        }
-        .onboardingStepLayout {
+        } footer: {
             VStack(spacing: 12) {
                 // Primary CTA — fire the idempotent system prompt, then advance
                 // regardless of outcome.
@@ -94,11 +91,10 @@ struct EnableNotificationsStepView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .settingsRowButton(alignment: .center)
                 .frame(maxWidth: .infinity)
                 .disabled(isRequesting)
             }
-            .padding(.horizontal, Constants.Layout.horizontalPadding)
         }
     }
 
@@ -112,7 +108,7 @@ struct EnableNotificationsStepView: View {
     private var goodToKnow: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Good to know") // xcstrings: enable-notifications
-                .onboardingScaledFont(.caption, weight: .semibold)
+                .onboardingScaledFont(.subheadline, weight: .semibold)
                 .foregroundStyle(AppColors.textTertiary)
 
             limitRow(icon: "lock.fill",
@@ -123,7 +119,6 @@ struct EnableNotificationsStepView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onboardingCardPadding()
         .glassCardBackground()
-        .padding(.horizontal, 32)
     }
 
     /// One icon + caption row for the Good-to-know panel. Generalizes the
@@ -132,9 +127,9 @@ struct EnableNotificationsStepView: View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .foregroundStyle(AppColors.warning)
-                .onboardingScaledFont(.caption)
+                .onboardingScaledFont(.subheadline)
             Text(text)
-                .onboardingScaledFont(.caption)
+                .onboardingScaledFont(.subheadline)
                 .foregroundStyle(AppColors.textSecondary)
         }
     }

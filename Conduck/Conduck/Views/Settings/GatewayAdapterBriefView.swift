@@ -21,7 +21,7 @@
 //
 // Like every guided sub-step, the container (`GuidedGatewaySetupView`) paints the
 // gradient + Back/Close chrome and owns routing; this view renders only the
-// mascot / title / content and pins its footer via `.onboardingStepLayout`.
+// mascot / title / content and pins its footer with `TutorialPage`.
 // Back returns to readiness. Continue advances toward running the helper.
 
 import SwiftUI
@@ -35,13 +35,13 @@ struct GatewayAdapterBriefView: View {
     @State private var didCopy: Bool = false
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             // Character — the coder: your AI-coding tool writes the adapter.
             Image("conduck-laptop")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot()
-
+        } details: {
             // Title — same register + styling as the fork step's title.
             Text(LocalizedStringResource(
                 "gatewaySetup.adapter.title",
@@ -51,7 +51,6 @@ struct GatewayAdapterBriefView: View {
             .foregroundStyle(AppColors.textEmphasis)
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 32)
 
             bodyCard
 
@@ -66,9 +65,7 @@ struct GatewayAdapterBriefView: View {
                 .tint(.blue)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 32)
-        }
-        .onboardingStepLayout {
+        } footer: {
             footer
         }
     }
@@ -103,7 +100,6 @@ struct GatewayAdapterBriefView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onboardingCardPadding()
         .glassCardBackground()
-        .padding(.horizontal, 32)
     }
 
     /// The one instruction the user must carry: an adapter that runs a full agent
@@ -161,11 +157,6 @@ struct GatewayAdapterBriefView: View {
         // left in the wider content rail instead of centered under the cards.
         .frame(maxWidth: Constants.Layout.buttonMaxWidth)
         .frame(maxWidth: .infinity)
-        // 32 — the CONTENT rail, matching the cards above. The footer's
-        // `Layout.horizontalPadding` (16 on iOS) is the FOOTER's rail; using it
-        // here made this button jut 16pt past the card on each side, the most
-        // visible ragged edge in the flow.
-        .padding(.horizontal, 32)
         .accessibilityIdentifier("guidedSetup.adapter.copy")
     }
 
@@ -188,7 +179,6 @@ struct GatewayAdapterBriefView: View {
         }
         .primaryCTAButton()
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Constants.Layout.horizontalPadding)
         .accessibilityIdentifier("guidedSetup.adapter.continue")
     }
 

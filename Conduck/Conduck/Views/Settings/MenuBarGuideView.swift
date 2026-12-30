@@ -7,7 +7,7 @@
 //  macOS Settings → General → Menu Bar "How to Use" guide. The keyboard-shortcut
 //  explainer that used to be an onboarding step (`MenuBarStepView`), relocated to
 //  Settings so it's reference material the user reaches on demand — not a first-run
-//  gate. Presented as a fixed-size sheet from `MacGeneralCategory`; the footer's
+//  gate. Presented as a resizable sheet from `MacGeneralCategory`; the footer's
 //  "Done" button dismisses the sheet.
 //
 
@@ -19,24 +19,14 @@ struct MenuBarGuideView: View {
 
     var body: some View {
         ZStack {
-            // Same gradient backdrop the onboarding container + Guided Setup sheet
-            // use — without it the sheet falls back to the default macOS material.
-            LinearGradient(
-                colors: [AppColors.gradientStart, AppColors.gradientEnd],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            SetupAtmosphereBackground()
 
-            VStack(spacing: 16) {
-                // Character — keeps the menu-bar step's bespoke 110pt mascot.
+            TutorialPage {
                 Image("conduck-laptop")
                     .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(height: 110)
-                    .shadow(color: AppColors.brandAmber.opacity(0.3), radius: 20, y: 10)
-
-                // Title
+                    .scaledToFit()
+                    .onboardingMascot(hero: true)
+            } details: {
                 Text("Menu Bar App") // xcstrings: onboarding-redesign
                     .onboardingScaledFont(.title, weight: .bold)
                     .foregroundStyle(AppColors.textEmphasis)
@@ -44,8 +34,7 @@ struct MenuBarGuideView: View {
 
                 // Keyboard shortcuts card
                 shortcutsCard
-            }
-            .onboardingStepLayout {
+            } footer: {
                 // Done — dismisses the sheet (the guide gates nothing).
                 Button(action: { dismiss() }) {
                     Text("Done") // xcstrings
@@ -58,7 +47,6 @@ struct MenuBarGuideView: View {
                 }
                 .primaryCTAButton()
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, Constants.Layout.horizontalPadding)
             }
         }
     }
@@ -66,7 +54,7 @@ struct MenuBarGuideView: View {
     // MARK: - Keyboard Shortcuts Card
 
     private var shortcutsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 18) {
             HStack {
                 Image(systemName: "command")
                     .foregroundStyle(.tint)
@@ -82,16 +70,15 @@ struct MenuBarGuideView: View {
             HStack(spacing: 8) {
                 Image(systemName: "lightbulb.fill")
                     .foregroundStyle(AppColors.warning)
-                    .onboardingScaledFont(.caption)
+                    .onboardingScaledFont(.subheadline)
                 Text("Tip: You can customize these shortcuts in Settings.") // xcstrings: menubar-upgrade
-                    .onboardingScaledFont(.caption)
-                    .foregroundStyle(AppColors.textTertiary)
+                    .onboardingScaledFont(.subheadline)
+                    .foregroundStyle(AppColors.textSecondary)
             }
             .padding(.top, 8)
         }
         .onboardingCardPadding()
         .glassCardBackground()
-        .padding(.horizontal, 32)
     }
 }
 

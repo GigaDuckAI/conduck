@@ -12,21 +12,18 @@ struct WelcomeStepView: View {
     let onContinue: () -> Void
 
     var body: some View {
-        VStack(spacing: 32) {
-            // Character and title
-            VStack(spacing: 16) {
-                Image("conduck-sipping-coffee")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .onboardingMascot(hero: true)
-
-                BrandedText.conduck()
-                    .onboardingScaledFont(.largeTitle, weight: .bold)
-                    .accessibilityAddTraits(.isHeader)
-            }
+        TutorialPage {
+            Image("conduck-sipping-coffee")
+                .resizable()
+                .scaledToFit()
+                .onboardingMascot(hero: true)
+        } details: {
+            BrandedText.conduck()
+                .onboardingScaledFont(.largeTitle, weight: .bold)
+                .accessibilityAddTraits(.isHeader)
 
             // Feature highlights
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 24) {
                 FeatureRow(
                     icon: "lock.shield",
                     title: "Your gateway, your rules", // xcstrings: onboarding-redesign
@@ -45,13 +42,7 @@ struct WelcomeStepView: View {
                     description: "Conduck connects straight to your AI — we never see your data." // xcstrings: onboarding-redesign
                 )
             }
-            .padding(.horizontal, Constants.Layout.horizontalPadding)
-        }
-        .onboardingStepLayout {
-            // Pinned footer — a sibling below the ScrollView, so it's ALWAYS
-            // fully on-screen (never scrolls) at any Dynamic Type size, on every
-            // device that shows this screen (iPhone / iPad / Mac). Holds the
-            // primary CTA plus the quiet legal-link line.
+        } footer: {
             VStack(spacing: 14) {
                 // Primary CTA — always enabled (no consent gate). Per-egress
                 // disclosures live where data actually leaves the device: cloud-STT
@@ -69,7 +60,6 @@ struct WelcomeStepView: View {
                 }
                 .primaryCTAButton()
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, Constants.Layout.horizontalPadding)
 
                 // Passive legal access — NOT a consent gate (the CTA above is
                 // always enabled). Just makes the published Privacy Policy +
@@ -100,7 +90,6 @@ private struct LegalFooterLinks: View {
         .onboardingScaledFont(.footnote)
         .tint(AppColors.textSecondary)
         .foregroundStyle(AppColors.textSecondary)
-        .padding(.horizontal, Constants.Layout.horizontalPadding)
     }
 }
 
@@ -120,13 +109,13 @@ private struct FeatureRow: View {
                 .foregroundStyle(.tint)
                 .frame(width: 32)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(title)
-                    .onboardingScaledFont(.subheadline, weight: .semibold)
+                    .onboardingScaledFont(.headline)
                     .foregroundStyle(AppColors.textPrimary)
 
                 Text(description)
-                    .onboardingScaledFont(.caption)
+                    .onboardingScaledFont(.subheadline)
                     .foregroundStyle(AppColors.textSecondary)
             }
         }

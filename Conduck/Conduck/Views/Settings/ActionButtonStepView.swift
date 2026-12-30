@@ -46,17 +46,18 @@ struct ActionButtonStepView: View {
     @State private var isFinishing = false
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             Image("conduck-gaming")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot(hero: true)
-
+        } details: {
             // Title
             VStack(spacing: 12) {
                 Text("Bind \(method.displayName)") // xcstrings: setup-guide
                     .onboardingScaledFont(.title, weight: .bold)
                     .foregroundStyle(AppColors.textEmphasis)
+                    .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
             }
 
@@ -76,10 +77,8 @@ struct ActionButtonStepView: View {
                         .onboardingScaledFont(.caption)
                         .foregroundStyle(AppColors.textSecondary)
                 }
-                .padding(.horizontal, 32)
             }
-        }
-        .onboardingStepLayout {
+        } footer: {
             // Done button — runs the readiness preflight (Speech Recognition for
             // an active Apple provider; notification authorization) BEFORE
             // declaring the trigger ready via `onDone`.
@@ -95,7 +94,6 @@ struct ActionButtonStepView: View {
             .primaryCTAButton()
             .frame(maxWidth: .infinity)
             .disabled(isFinishing)
-            .padding(.horizontal, Constants.Layout.horizontalPadding)
         }
     }
 
@@ -182,11 +180,10 @@ struct ActionButtonStepView: View {
         }
         .onboardingCardPadding()
         .glassCardBackground()
-        .padding(.horizontal, 32)
     }
 
     private var actionButtonInstructions: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             NumberedStepRow(number: 1, text: "Open Settings") // xcstrings: setup-guide
             NumberedStepRow(number: 2, text: "Tap Action Button") // xcstrings: setup-guide
             NumberedStepRow(number: 3, text: "Select Shortcut") // xcstrings: setup-guide
@@ -195,7 +192,7 @@ struct ActionButtonStepView: View {
     }
 
     private var backTapInstructions: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             NumberedStepRow(number: 1, text: "Open Settings") // xcstrings: setup-guide
             NumberedStepRow(number: 2, text: "Go to Accessibility") // xcstrings: setup-guide
             NumberedStepRow(number: 3, text: "Tap Touch") // xcstrings: setup-guide
@@ -208,7 +205,7 @@ struct ActionButtonStepView: View {
     }
 
     private var controlCenterInstructions: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             NumberedStepRow(number: 1, text: "Swipe down from the top-right corner of your screen") // xcstrings: setup-guide
             NumberedStepRow(number: 2, text: "Tap +, then \"Add a Control\"") // xcstrings: setup-guide
             NumberedStepRow(number: 3, text: "Find \"Shortcuts\" and tap \"Shortcut\"") // xcstrings: setup-guide
@@ -219,7 +216,7 @@ struct ActionButtonStepView: View {
     }
 
     private var keyboardShortcutInstructions: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             NumberedStepRow(number: 1, text: "Open Shortcuts app") // xcstrings: setup-guide
             NumberedStepRow(number: 2, text: "Find \"GigaAction\" shortcut") // xcstrings: setup-guide
             NumberedStepRow(number: 3, text: "Right-click → Get Info") // xcstrings: setup-guide

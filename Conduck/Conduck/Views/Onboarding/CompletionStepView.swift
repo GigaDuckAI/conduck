@@ -24,7 +24,7 @@ struct CompletionStepView: View {
     #endif
 
     var body: some View {
-        VStack(spacing: 32) {
+        TutorialPage {
             // Character animation
             Image("conduck-disco")
                 .resizable()
@@ -33,11 +33,12 @@ struct CompletionStepView: View {
                 .scaleEffect(showCharacter ? 1 : 0.3)
                 .opacity(showCharacter ? 1 : 0)
                 .animation(.spring(response: 0.5, dampingFraction: 0.6), value: showCharacter)
-
+        } details: {
             // Title
             Text("You're almost ready.") // xcstrings: onboarding-cleanup
                 .onboardingScaledFont(.title, weight: .bold)
                 .foregroundStyle(AppColors.textEmphasis)
+                .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
 
             // Handoff to the deferred gateway step: onboarding no longer sets up
@@ -48,10 +49,9 @@ struct CompletionStepView: View {
                 "onboarding.completion.subtitle",
                 defaultValue: "Just connect your AI and you can start talking."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                .onboardingScaledFont(.callout)
+                .onboardingScaledFont(.body)
                 .foregroundStyle(AppColors.textSecondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
 
             // Nudge toward the device's recommended trigger setup. Tailored
             // per surface (Action Button / Back Tap / Control Center) and
@@ -59,13 +59,11 @@ struct CompletionStepView: View {
             // during onboarding. Strings live in `DeviceCapabilities`.
             if let tip = DeviceCapabilities.recommendedTriggerMethod.completionTip {
                 Text(tip)
-                    .onboardingScaledFont(.caption)
+                    .onboardingScaledFont(.subheadline)
                     .foregroundStyle(AppColors.textTertiary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
             }
-        }
-        .onboardingStepLayout {
+        } footer: {
             VStack(spacing: 12) {
                 // Launch at Login toggle (macOS only)
                 #if os(macOS)
@@ -75,7 +73,6 @@ struct CompletionStepView: View {
                         .foregroundStyle(AppColors.textPrimary)
                 }
                 .toggleStyle(.checkbox)
-                .padding(.horizontal, Constants.Layout.horizontalPadding)
                 #endif
 
                 // Finish button
@@ -90,7 +87,6 @@ struct CompletionStepView: View {
                 }
                 .primaryCTAButton()
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, Constants.Layout.horizontalPadding)
             }
         }
         .onAppear {

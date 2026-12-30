@@ -80,6 +80,7 @@ struct OnboardingContainerView: View {
 
             VStack(spacing: 0) {
                 stepContent
+                    .environment(\.onboardingChromeInset, currentStep == .welcome ? 0 : 60)
                     .id(currentStep)
                     .transition(.asymmetric(
                         insertion: .move(edge: navigationDirection == .forward ? .trailing : .leading)

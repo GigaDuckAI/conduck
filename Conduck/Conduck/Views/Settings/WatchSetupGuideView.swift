@@ -32,7 +32,7 @@
 //  Smart Stack / complications are out of scope (they'd need separate WidgetKit
 //  widgets).
 //
-//  Uses the shared `onboardingStepLayout` scaffold (scroll body + PINNED footer)
+//  Uses the shared `TutorialPage` (scroll body + PINNED footer)
 //  so the Done button stays reachable even when the Ultra disclosure expands at
 //  large Dynamic Type. Mirrors SetupGuideView's chrome (gradient + progress
 //  capsules + slide transition + back/close affordances). Chatbot-reframed copy
@@ -60,17 +60,12 @@ struct WatchSetupGuideView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [AppColors.gradientStart, AppColors.gradientEnd],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            SetupAtmosphereBackground()
 
             VStack(spacing: 0) {
                 progressIndicator
-                    .padding(.top, 16)
-                    .padding(.horizontal)
+                    .padding(.horizontal, 76)
+                    .frame(height: 60)
 
                 stepContent
                     .id(step)
@@ -82,7 +77,7 @@ struct WatchSetupGuideView: View {
                     ))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            // Back affordance — only on step 2 (step 1 has Close instead).
+            // Back affordance — after step 1 (step 1 has Close instead).
             .overlay(alignment: .topLeading) {
                 if step > 1 {
                     Button(action: previousStep) {
@@ -140,12 +135,12 @@ struct WatchSetupGuideView: View {
     // MARK: - Step 1: Welcome / value
 
     private var welcomeStep: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             Image("conduck-smartwatch-hologram")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .onboardingMascot(hero: true, scale: 1.15)
-
+                .onboardingMascot(hero: true)
+        } details: {
             Text("Conduck on Apple Watch") // xcstrings: watch-setup
                 .onboardingScaledFont(.title, weight: .bold)
                 .foregroundStyle(AppColors.textEmphasis)
@@ -167,11 +162,9 @@ struct WatchSetupGuideView: View {
                     detail: "Open the Watch app on your iPhone and add Conduck from Available Apps."
                 )
             }
-            .padding(16)
+            .onboardingCardPadding()
             .glassCardBackground()
-            .padding(.horizontal, 32)
-        }
-        .onboardingStepLayout {
+        } footer: {
             footerButton(title: "Next", action: nextStep) // xcstrings: watch-setup
         }
     }
@@ -179,12 +172,12 @@ struct WatchSetupGuideView: View {
     // MARK: - Step 2: Add GigaAction to your Watch (Control Center + Ultra alt)
 
     private var gigaActionStep: some View {
-        VStack(spacing: 20) {
+        TutorialPage {
             Image("conduck-bench-press")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot()
-
+        } details: {
             Text("Add \(Self.gigaAction) to your Watch") // xcstrings: watch-setup
                 .onboardingScaledFont(.title, weight: .bold)
                 .foregroundStyle(AppColors.textEmphasis)
@@ -192,8 +185,7 @@ struct WatchSetupGuideView: View {
 
             controlCenterCard
             actionButtonAlternativeCard
-        }
-        .onboardingStepLayout {
+        } footer: {
             footerButton(title: "Done", action: { dismiss() }) // xcstrings: watch-setup
         }
     }
@@ -212,9 +204,9 @@ struct WatchSetupGuideView: View {
     /// Default, universal path — works on every Apple Watch.
     private var controlCenterCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text("Add to Control Center") // xcstrings: watch-setup
-                    .onboardingScaledFont(.subheadline, weight: .semibold)
+                    .onboardingScaledFont(.headline)
                     .foregroundStyle(AppColors.textPrimary)
                 Text("Works on every Apple Watch") // xcstrings: watch-setup
                     .onboardingScaledFont(.caption2)
@@ -229,7 +221,6 @@ struct WatchSetupGuideView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onboardingCardPadding()
         .glassCardBackground()
-        .padding(.horizontal, 32)
     }
 
     /// Apple Watch Ultra-only alternative — collapsed by default; binds the SAME
@@ -242,12 +233,12 @@ struct WatchSetupGuideView: View {
                 }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text("Apple Watch Ultra?") // xcstrings: watch-setup
-                            .onboardingScaledFont(.subheadline, weight: .semibold)
+                            .onboardingScaledFont(.headline)
                             .foregroundStyle(AppColors.textPrimary)
                         Text("Alternatively, bind the Action Button") // xcstrings: watch-setup
-                            .onboardingScaledFont(.caption)
+                            .onboardingScaledFont(.subheadline)
                             .foregroundStyle(AppColors.textSecondary)
                     }
                     Spacer(minLength: 0)
@@ -265,7 +256,7 @@ struct WatchSetupGuideView: View {
             if showActionButtonAlternative {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Runs the same \(Self.gigaAction) — you only need one of these.") // xcstrings: watch-setup
-                        .onboardingScaledFont(.caption)
+                        .onboardingScaledFont(.subheadline)
                         .foregroundStyle(AppColors.textTertiary)
 
                     NumberedStepRow(number: 1, text: "Open Settings on your Watch") // xcstrings: watch-setup
@@ -281,12 +272,11 @@ struct WatchSetupGuideView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onboardingCardPadding()
         .glassCardBackground()
-        .padding(.horizontal, 32)
     }
 
     // MARK: - Shared building blocks
 
-    /// Footer CTA for the `onboardingStepLayout` scaffold (the scaffold owns the
+    /// Footer CTA for the `TutorialPage` (the scaffold owns the
     /// bottom padding + width caps, so this only styles the button itself).
     private func footerButton(title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -300,7 +290,6 @@ struct WatchSetupGuideView: View {
         }
         .primaryCTAButton()
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Constants.Layout.horizontalPadding)
     }
 
     // MARK: - Navigation
@@ -338,13 +327,13 @@ private struct WatchValueRow: View {
                 .frame(width: 24)
                 .padding(.top, 2)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .onboardingScaledFont(.subheadline, weight: .semibold)
+                    .onboardingScaledFont(.headline)
                     .foregroundStyle(AppColors.textPrimary)
 
                 Text(detail)
-                    .onboardingScaledFont(.caption)
+                    .onboardingScaledFont(.subheadline)
                     .foregroundStyle(AppColors.textTertiary)
             }
 

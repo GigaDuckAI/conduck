@@ -225,18 +225,17 @@ struct HostedModelGatewayStepView: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             Image("conduck-scientist")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot()
-
+        } details: {
             Text(titleText)
                 .onboardingScaledFont(.title, weight: .bold)
                 .foregroundStyle(AppColors.textEmphasis)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 32)
 
             switch entryMode {
             case .none:
@@ -248,8 +247,7 @@ struct HostedModelGatewayStepView: View {
             case .manage:
                 manageBody
             }
-        }
-        .onboardingStepLayout {
+        } footer: {
             footer
         }
         .onChange(of: keyFieldFocused) { _, focused in
@@ -320,14 +318,7 @@ struct HostedModelGatewayStepView: View {
 
     @ViewBuilder
     private var setupBody: some View {
-        // ONE form column. Everything below the title — the partial-sync banner,
-        // the intro prose, the sign-in pill, the docs link, the reuse callout, the
-        // credential stack and the model picker — shares the footer CTA's width
-        // and centre line through `guidedFormRail()`, the rail the edit step is
-        // built on. Sizing the pieces separately (`buttonMaxWidth` caps with mixed
-        // centre/leading alignment inside a wider 32pt content rail) rendered
-        // THREE columns on macOS: the pill and key field centred at 400, the model
-        // field pinned leading at 400, the footer buttons at 344.
+        // The form and footer share one column owned by TutorialPage.
         VStack(alignment: .leading, spacing: 20) {
             if isPartiallySynced {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -459,7 +450,6 @@ struct HostedModelGatewayStepView: View {
                 )
             }
         }
-        .guidedFormRail()
     }
 
     // MARK: - Manage body (.manage — second-time, already configured)
@@ -497,7 +487,6 @@ struct HostedModelGatewayStepView: View {
             .settingsRowButton()
             .accessibilityIdentifier("settings.remoteAgent.hosted.change")
         }
-        .guidedFormRail()
     }
 
     /// The connected confirmation: honesty-aware tick, current model + masked key,
@@ -926,7 +915,6 @@ struct HostedModelGatewayStepView: View {
             }
             .primaryCTAButton()
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, Constants.Layout.horizontalPadding)
         case .setup:
             // TWO decoupled controls, breaking the old chicken-and-egg (the model
             // catalog only loads after a probe, but the single CTA was gated on a
@@ -941,7 +929,6 @@ struct HostedModelGatewayStepView: View {
                     action: connect
                 )
             }
-            .padding(.horizontal, Constants.Layout.horizontalPadding)
         }
     }
 

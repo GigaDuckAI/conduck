@@ -17,13 +17,13 @@ struct GatewayCommandsView: View {
     let onScanOrPaste: () -> Void
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             // Character
             Image("conduck-pointing")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot()
-
+        } details: {
             // Title names the step's real job — running the command on the server.
             // The in-app mechanics (copy here, or grab it from the site on a
             // computer) are the content below, not the title.
@@ -35,7 +35,6 @@ struct GatewayCommandsView: View {
             .foregroundStyle(AppColors.textEmphasis)
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 32)
 
             VStack(alignment: .leading, spacing: 16) {
                 // Lead = the only NEW info vs the prior steps: WHERE it goes (a
@@ -59,9 +58,7 @@ struct GatewayCommandsView: View {
                 handoffCallout
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 32)
-        }
-        .onboardingStepLayout {
+        } footer: {
             footer
         }
     }
@@ -88,7 +85,6 @@ struct GatewayCommandsView: View {
         }
         .primaryCTAButton()
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Constants.Layout.horizontalPadding)
     }
 
     /// Shared primary-CTA chrome — only the label text differs per platform.

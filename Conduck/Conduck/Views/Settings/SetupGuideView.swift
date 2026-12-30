@@ -21,9 +21,9 @@
 
 import SwiftUI
 
-/// Two-step paged Setup Guide. Step 1 installs the shortcut, Step 2 binds it
-/// to a trigger. A back affordance moves between the steps; the top-trailing
-/// Close button dismisses the sheet at any point.
+/// Three-step paged Setup Guide. Step 1 installs the shortcut, Step 2 binds it
+/// to a trigger and Step 3 covers notifications. Back moves between steps.
+/// Close dismisses the sheet at any point.
 struct SetupGuideView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -36,17 +36,12 @@ struct SetupGuideView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [AppColors.gradientStart, AppColors.gradientEnd],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            SetupAtmosphereBackground()
 
             VStack(spacing: 0) {
                 progressIndicator
-                    .padding(.top, 16)
-                    .padding(.horizontal)
+                    .padding(.horizontal, 76)
+                    .frame(height: 60)
 
                 stepContent
                     .id(step)
@@ -58,7 +53,7 @@ struct SetupGuideView: View {
                     ))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            // Back affordance — only on step 2 (step 1 has Close instead).
+            // Back affordance — after step 1 (step 1 has Close instead).
             .overlay(alignment: .topLeading) {
                 if step > 1 {
                     Button(action: previousStep) {

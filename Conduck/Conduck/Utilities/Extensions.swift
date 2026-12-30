@@ -93,7 +93,7 @@ struct NumberedStepRow: View {
             }
 
             Text(text)
-                .font(.subheadline)
+                .onboardingScaledFont(.body)
                 .foregroundStyle(AppColors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 

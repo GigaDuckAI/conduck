@@ -13,13 +13,13 @@ struct GatewayHeadsUpView: View {
     let proceed: () -> Void
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             // Character — waving: the literal "heads up!" gesture.
             Image("conduck-waving")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot()
-
+        } details: {
             // Title
             Text(LocalizedStringResource(
                 "gatewaySetup.headsUp.title",
@@ -29,11 +29,9 @@ struct GatewayHeadsUpView: View {
             .foregroundStyle(AppColors.textEmphasis)
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 32)
 
             bodyCard
-        }
-        .onboardingStepLayout {
+        } footer: {
             footer
         }
     }
@@ -66,7 +64,6 @@ struct GatewayHeadsUpView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onboardingCardPadding()
         .glassCardBackground()
-        .padding(.horizontal, 32)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("guidedSetup.headsUp.card")
     }
@@ -88,7 +85,6 @@ struct GatewayHeadsUpView: View {
         }
         .primaryCTAButton()
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Constants.Layout.horizontalPadding)
         .accessibilityIdentifier("guidedSetup.headsUp.continue")
     }
 }

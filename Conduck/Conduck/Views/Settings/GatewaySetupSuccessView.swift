@@ -46,11 +46,8 @@ struct GatewaySetupSuccessView: View {
     #endif
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// Success-check size that TRACKS the mascot's per-surface height (macOS 120 /
-    /// portrait 160 / landscape 80). It was a fixed 44pt — the one hero element that
-    /// ignored the scaffold's per-surface scaling, so it read oversized next to the
-    /// smaller macOS / landscape-iPhone mascot. Shrinks at accessibility sizes just
-    /// like the mascot (×0.6) so the proportion holds across every surface.
+    /// Keep the check subordinate to the illustration and leave extra room
+    /// for the summary in compact height and at accessibility text sizes.
     private var checkSize: CGFloat {
         #if os(macOS)
         let base: CGFloat = 34
@@ -104,16 +101,16 @@ struct GatewaySetupSuccessView: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             // Character
             Image("conduck-space-cowboy")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot()
-
+        } details: {
             // Success beat — the green check + "Connected" read as ONE unit (tight
             // inner spacing) so the check doesn't add a third competing focal point
-            // under the mascot. The check size tracks the mascot per surface.
+            // under the mascot.
             VStack(spacing: 12) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: checkSize))
@@ -125,17 +122,14 @@ struct GatewaySetupSuccessView: View {
                     .foregroundStyle(AppColors.textEmphasis)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 32)
             }
 
-            // The card + its footnote read as one unit, so they sit tighter
-            // together than the 24pt rhythm of the beats above.
+            // Group the card and its footnote more tightly than the heading.
             VStack(spacing: 12) {
                 summaryCard
                 crossDeviceNote
             }
-        }
-        .onboardingStepLayout {
+        } footer: {
             footer
         }
         .task {
@@ -168,7 +162,6 @@ struct GatewaySetupSuccessView: View {
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 32)
     }
 
     // MARK: - Summary card
@@ -241,7 +234,6 @@ struct GatewaySetupSuccessView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onboardingCardPadding()
         .glassCardBackground()
-        .padding(.horizontal, 32)
     }
 
     // MARK: - File-transfer row (three-valued, like every other file surface)
@@ -323,7 +315,6 @@ struct GatewaySetupSuccessView: View {
         }
         .primaryCTAButton()
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Constants.Layout.horizontalPadding)
         .accessibilityIdentifier("guidedSetup.success.done")
     }
 }

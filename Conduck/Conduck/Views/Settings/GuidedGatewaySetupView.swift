@@ -128,15 +128,7 @@ struct GuidedGatewaySetupView: View {
             SetupAtmosphereBackground()
 
             stepContent
-                // Longer instructions start at the top. The two short choice
-                // pages center their options within the same chrome insets.
-                // Reserve the band the Back / ✕ circles below are overlaid
-                // into, so tall steps can't render level with them. On the big
-                // canvases (macOS / iPad-regular) `.top` also opts the scaffold
-                // into its height-capped PANEL: the whole step (content + pinned
-                // footer) is bounded and centered below the chrome band, so a
-                // tall window never strands the CTA at its bottom edge.
-                .environment(\.onboardingStepPlacement, .top)
+                // Keep both the choice pages and scrolling lessons clear of Back and Close.
                 .environment(\.onboardingChromeInset, Self.chromeInset)
                 .id(step)
                 .transition(.asymmetric(

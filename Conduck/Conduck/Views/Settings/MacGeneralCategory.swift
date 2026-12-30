@@ -75,10 +75,9 @@ struct MacGeneralCategory: View {
             .macSettingsRail()
         }
         .sheet(isPresented: $showingMenuBarGuide) {
-            // Fixed frame so the guide never resizes the window — matches the
-            // Guided Setup sheet's sizing (MacPersonalAICategory).
             MenuBarGuideView()
-                .frame(width: 600, height: 650)
+                .frame(minWidth: 780, idealWidth: 840, maxWidth: 980,
+                       minHeight: 440, idealHeight: 510, maxHeight: 800)
         }
         .onAppear {
             refreshLaunchAtLogin()

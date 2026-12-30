@@ -179,11 +179,6 @@ struct FileTransferSetupContent: View {
                 composerEscapeSection
             }
             statusSection
-            // Guidance is for SETTING UP — once the lane is Ready the configured view
-            // stays calm (just the status, URL, Test Connection and Forget).
-            if state != .ready {
-                explanationSection
-            }
             // At .ready the password is saved and PROVEN by the passing test;
             // showing generation/rotation there invites a casual rotation that
             // instantly overwrites the working Keychain credential before the
@@ -318,23 +313,24 @@ struct FileTransferSetupContent: View {
         return (title, glyph, status.tint, status.meaning)
     }
 
-    @ViewBuilder
+    // Keep the instructions next to the saved status in one card, so the
+    // controls stay close even when the composer also has an escape hint.
     private var statusSection: some View {
-        if let display = statusDisplay {
-            Section {
+        Section {
+            if let display = statusDisplay {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: display.glyph)
                         .font(.title3)
                         .foregroundStyle(display.tint)
                         .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text(display.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.headline)
                             .foregroundStyle(AppColors.textPrimary)
                         if let meaning = display.meaning {
                             Text(meaning)
-                                .font(.caption)
+                                .font(.footnote)
                                 .foregroundStyle(AppColors.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -348,6 +344,9 @@ struct FileTransferSetupContent: View {
                 // for a wash to promise. No-op off macOS, where the grouped
                 // `Form` supplies the same inset itself.
                 .settingsCardPassiveRow()
+            }
+            if state != .ready {
+                explanationRow
             }
         }
     }
@@ -418,21 +417,19 @@ struct FileTransferSetupContent: View {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     }
 
-    private var explanationSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(explanationText)
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(mechanismText)
-                    .font(.caption)
-                    .foregroundStyle(AppColors.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 2)
-            .settingsCardPassiveRow()
+    private var explanationRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(explanationText)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(mechanismText)
+                .font(.footnote)
+                .foregroundStyle(AppColors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.vertical, 2)
+        .settingsCardPassiveRow()
     }
 
     // MARK: - Agent requirements the server test cannot verify
@@ -448,36 +445,14 @@ struct FileTransferSetupContent: View {
                     "fileTransfer.requirements.caption",
                     defaultValue: "Conduck can't verify these from this device."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .font(.caption)
-                    .foregroundStyle(AppColors.textTertiary)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.textSecondary)
 
-                requirementRow(
-                    title: LocalizedStringResource(
-                        "fileTransfer.requirements.workspace.title",
-                        defaultValue: "Workspace"
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                    detail: workingFolderRequirement
-                )
-                requirementRow(
-                    title: LocalizedStringResource(
-                        "fileTransfer.requirements.reachability.title",
-                        defaultValue: "Reachability"
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                    detail: LocalizedStringResource(
-                        "fileTransfer.requirements.reachability.detail",
-                        defaultValue: "Reachable anywhere you use this gateway."
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                )
-                requirementRow(
-                    title: LocalizedStringResource(
-                        "fileTransfer.requirements.tools.title",
-                        defaultValue: "Agent tools"
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                    detail: LocalizedStringResource(
-                        "fileTransfer.requirements.tools.detail",
-                        defaultValue: "Can read and write files."
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                )
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 16) { requirements }
+                        .frame(idealWidth: requirementsWidth, maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: 14) { requirements }
+                }
 
                 Link(destination: Constants.conduckConnectRepoURL) {
                     HStack(spacing: 4) {
@@ -506,6 +481,41 @@ struct FileTransferSetupContent: View {
         }
     }
 
+    // Allow three columns only when each has room for a useful line of text.
+    // The width scales with type, so narrow sheets and large text get a list.
+    @ScaledMetric(relativeTo: .subheadline) private var requirementsWidth: CGFloat = 560
+
+    @ViewBuilder
+    private var requirements: some View {
+        requirementRow(
+            title: LocalizedStringResource(
+                "fileTransfer.requirements.workspace.title",
+                defaultValue: "Workspace"
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+            detail: workingFolderRequirement
+        )
+        requirementRow(
+            title: LocalizedStringResource(
+                "fileTransfer.requirements.reachability.title",
+                defaultValue: "Reachability"
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+            detail: LocalizedStringResource(
+                "fileTransfer.requirements.reachability.detail",
+                defaultValue: "Reachable anywhere you use this gateway."
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        )
+        requirementRow(
+            title: LocalizedStringResource(
+                "fileTransfer.requirements.tools.title",
+                defaultValue: "Agent tools"
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+            detail: LocalizedStringResource(
+                "fileTransfer.requirements.tools.detail",
+                defaultValue: "Can read and write files."
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        )
+    }
+
     private func requirementRow(
         title: LocalizedStringResource,
         detail: LocalizedStringResource
@@ -516,16 +526,17 @@ struct FileTransferSetupContent: View {
                 .foregroundStyle(AppColors.brandAmber)
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppColors.textPrimary)
                 Text(detail)
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(AppColors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 

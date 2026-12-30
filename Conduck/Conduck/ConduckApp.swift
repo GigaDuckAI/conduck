@@ -406,7 +406,7 @@ struct ConduckApp: App {
                 NotificationCenter.default.post(name: .openConversationsWindow, object: nil)
                 dismissWindow(id: "onboarding")
             }) }
-                .frame(minWidth: 600, minHeight: 650)
+                .frame(minWidth: 520, minHeight: 480)
                 .preferredColorScheme(.dark)
                 .onReceive(NotificationCenter.default.publisher(for: .appLanguageDidChange)) { _ in
                     // An existing install only needs the new language choice.
@@ -425,7 +425,7 @@ struct ConduckApp: App {
                     openWindow(id: "main")
                 }
         }
-        .defaultSize(width: 600, height: 650)
+        .defaultSize(width: 840, height: 620)
         .defaultPosition(.center)
         .windowToolbarStyle(.unifiedCompact(showsTitle: true))
         // `.automatic` (NOT `.suppressed`) — mirrors the `main` window: the launch

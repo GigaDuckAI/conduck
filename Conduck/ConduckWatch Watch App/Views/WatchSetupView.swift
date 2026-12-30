@@ -14,32 +14,39 @@ struct WatchSetupView: View {
     private let coordinator = WatchRecordingCoordinator.shared
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image("conduck-avatar")
-                .resizable()
-                .scaledToFit()
-                .frame(height: 50)
-                .clipShape(Circle())
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 8) {
+                    Image("conduck-avatar")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: min(76, proxy.size.height * 0.37))
+                        .clipShape(Circle())
+                        .accessibilityHidden(true)
 
-            if coordinator.pendingStart {
-                Text("Waiting for iPhone to set up Conduck…")
-                    .font(.caption)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.orange)
-            } else {
-                Text("Open Conduck on iPhone to get started")
-                    .font(.caption)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-            }
+                    if coordinator.pendingStart {
+                        Text("Waiting for iPhone to set up Conduck…")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("Open Conduck on iPhone to get started")
+                            .foregroundStyle(AppColors.textSecondary)
+                    }
 
-            if isChecking || coordinator.pendingStart {
-                ProgressView()
-                    .tint(.orange)
-                    .scaleEffect(0.8)
+                    // Reserve the indicator's place between periodic identity
+                    // checks so the instructions stay still.
+                    ProgressView()
+                        .tint(.orange)
+                        .scaleEffect(0.8)
+                        .opacity(isChecking || coordinator.pendingStart ? 1 : 0)
+                }
+                .font(.body)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
             }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding()
         .task {
             // Periodically check for identity arrival
             while !Task.isCancelled {

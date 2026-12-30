@@ -2312,33 +2312,12 @@ enum Constants {
         #if os(macOS)
         static let horizontalPadding: CGFloat = 28
         static let buttonMaxWidth: CGFloat = 400
-        /// Onboarding-scaffold width caps (see `OnboardingStepScaffold`). The
-        /// scaffold applies these on macOS and on iPad-regular only; iPhone
-        /// stays full-width via `.infinity` (gated in the scaffold, not here).
-        static let onboardingContentMaxWidth: CGFloat = 520
-        static let onboardingFooterMaxWidth: CGFloat = 400
-        /// Height cap for the guided-wizard step panel (content + footer) on the
-        /// big canvases; the scaffold centers the capped panel below the chrome
-        /// band so a tall window never strands the CTA at its bottom edge.
-        static let onboardingPanelMaxHeight: CGFloat = 760
         #elseif os(watchOS)
         static let horizontalPadding: CGFloat = 8
         static let buttonMaxWidth: CGFloat = .infinity
-        // Onboarding scaffold is not used on watchOS; defined for symmetry.
-        static let onboardingContentMaxWidth: CGFloat = .infinity
-        static let onboardingFooterMaxWidth: CGFloat = .infinity
-        static let onboardingPanelMaxHeight: CGFloat = .infinity
         #else
         static let horizontalPadding: CGFloat = 16
         static let buttonMaxWidth: CGFloat = .infinity
-        /// Onboarding-scaffold width caps (see `OnboardingStepScaffold`).
-        /// Applied on iPad-regular only — iPhone (compact, and large iPhones
-        /// in landscape) stays full-width via the scaffold's idiom/size gate.
-        static let onboardingContentMaxWidth: CGFloat = 540
-        static let onboardingFooterMaxWidth: CGFloat = 420
-        /// Height cap for the guided-wizard step panel (see the macOS twin) —
-        /// consumed on iPad-regular only, via the scaffold's surface gate.
-        static let onboardingPanelMaxHeight: CGFloat = 760
         #endif
     }
 }

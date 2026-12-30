@@ -15,12 +15,12 @@ struct GatewayReadinessView: View {
     var onChoosePreset: ((RemoteAgentBackend) -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 20) {
+        TutorialPage {
             Image("conduck-detective")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot()
-
+        } details: {
             Text(LocalizedStringResource(
                 "gatewaySetup.readiness.serverRunning",
                 defaultValue: "Is your AI server running?",
@@ -123,9 +123,7 @@ struct GatewayReadinessView: View {
                 .pointerLink()
             }
             .onboardingScaledFont(.footnote)
-        }
-        .padding(.horizontal, 32)
-        .onboardingStepLayout { EmptyView() }
+        } footer: { EmptyView() }
     }
 }
 

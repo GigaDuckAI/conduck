@@ -7,7 +7,8 @@
 // presentation owner handles the device-local flag and interruptions.
 // Each page has one paragraph and one passive visual; only Back, Next, Skip
 // and Go to Work are interactive. Nothing captures, sends, creates material
-// or focuses the composer. The setup scaffold keeps the footer reachable.
+// or focuses the composer. The example occupies the tutorial's illustration
+// slot so it can move alongside the lesson in a short, wide sheet.
 
 import SwiftUI
 
@@ -23,14 +24,14 @@ struct WorkboardTutorialView: View {
             SetupAtmosphereBackground()
             VStack(spacing: 0) {
                 chrome
-                VStack(spacing: 28) {
-                    introduction
+                TutorialPage {
                     lesson
+                } details: {
+                    introduction
+                } footer: {
+                    footer
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .onboardingStepLayout { footer }
-                .environment(\.onboardingStepPlacement, .top)
+                .accessibilityElement(children: .contain)
                 .id(session.currentStep)
                 .transition(.opacity)
             }
@@ -80,6 +81,7 @@ struct WorkboardTutorialView: View {
                     .font(.subheadline)
                     .foregroundStyle(AppColors.textSecondary)
                     .padding(.vertical, 10)
+                    .frame(minHeight: 44)
             }
             .inlineLinkButton()
             .keyboardShortcut(.cancelAction)
@@ -92,7 +94,7 @@ struct WorkboardTutorialView: View {
     }
 
     private var introduction: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 16) {
             Text(title)
                 .onboardingScaledFont(.title, weight: .bold)
                 .foregroundStyle(AppColors.textEmphasis)
@@ -101,11 +103,20 @@ struct WorkboardTutorialView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($headingFocused)
             Text(subtitle)
-                .onboardingScaledFont(.subheadline)
+                #if os(macOS)
+                .font(.title3)
+                #else
+                .font(.body)
+                #endif
+                .lineSpacing(3)
                 .foregroundStyle(AppColors.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        // Keep the focused heading and instructions before the example in
+        // VoiceOver's reading order even when the example is visually first.
+        .accessibilityElement(children: .contain)
+        .accessibilitySortPriority(1)
     }
 
     @ViewBuilder private var lesson: some View {
@@ -144,7 +155,6 @@ struct WorkboardTutorialView: View {
         }
         .primaryCTAButton()
         .keyboardShortcut(.defaultAction)
-        .padding(.horizontal, Constants.Layout.horizontalPadding)
         .accessibilityIdentifier("workboard-tour-next")
     }
 

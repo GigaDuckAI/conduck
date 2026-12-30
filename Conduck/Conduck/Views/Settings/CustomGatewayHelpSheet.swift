@@ -39,16 +39,11 @@ struct CustomGatewayHelpSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    intro
-                    apiServerCard
-                    adapterCard
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+            TutorialReference {
+                intro
+                apiServerCard
+                adapterCard
             }
-            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(Text(LocalizedStringResource(
                 "settings.remoteAgent.customHelp.title",
                 defaultValue: "What do I enter?"
@@ -76,7 +71,7 @@ struct CustomGatewayHelpSheet: View {
             "settings.remoteAgent.customHelp.intro",
             defaultValue: "Both values describe your own server. Pick the situation that matches yours."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-        .font(.subheadline)
+        .font(.body)
         .foregroundStyle(AppColors.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -258,7 +253,7 @@ struct CustomGatewayHelpSheet: View {
 
     private func bodyText(_ text: LocalizedStringResource) -> some View {
         Text(text)
-            .font(.subheadline)
+            .font(.body)
             .foregroundStyle(AppColors.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }

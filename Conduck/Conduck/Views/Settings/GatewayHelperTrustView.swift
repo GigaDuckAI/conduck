@@ -23,13 +23,13 @@ struct GatewayHelperTrustView: View {
     let proceed: () -> Void
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             // Character
             Image("conduck-suit")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot()
-
+        } details: {
             // Title
             Text(LocalizedStringResource(
                 "gatewaySetup.helperTrust.title",
@@ -39,7 +39,6 @@ struct GatewayHelperTrustView: View {
                 .foregroundStyle(AppColors.textEmphasis)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 32)
 
             // What it does — a one-line lead that NAMES + links the helper, then
             // three scannable capability rows. The link on "conduck-connect" is the
@@ -72,7 +71,6 @@ struct GatewayHelperTrustView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .onboardingCardPadding()
             .glassCardBackground()
-            .padding(.horizontal, 32)
 
             // Connection options — demoted to a single fine-print line: the user
             // can't act on this choice yet (the script offers the menu interactively
@@ -86,7 +84,6 @@ struct GatewayHelperTrustView: View {
                 .foregroundStyle(AppColors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 32)
 
             // Safety — surfaced as a confident statement, NOT a collapsed "Is it
             // safe?" question (the question primes doubt). The green seal carries the
@@ -110,9 +107,7 @@ struct GatewayHelperTrustView: View {
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 32)
-        }
-        .onboardingStepLayout {
+        } footer: {
             // Pinned footer — single primary CTA into the commands step, in the
             // shared onboarding primary-button style (plain button, accent fill).
             Button(action: proceed) {
@@ -129,7 +124,6 @@ struct GatewayHelperTrustView: View {
             }
             .primaryCTAButton()
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, Constants.Layout.horizontalPadding)
         }
     }
 

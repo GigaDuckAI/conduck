@@ -17,8 +17,7 @@
 // advances; a "Not now" affordance advances without prompting. Mirrors the
 // scaffold/closure structure of the other onboarding steps.
 //
-// Placed after the gateway branch (and after the macOS menu-bar step), just
-// before completion — see `OnboardingContainerView` / `OnboardingFlow`.
+// Presented between Welcome and Completion.
 
 import SwiftUI
 
@@ -43,25 +42,23 @@ struct EnableVoiceStepView: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
             Image("conduck-headphones")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .onboardingMascot(hero: true)
-
+        } details: {
             VStack(spacing: 12) {
                 Text("Talk to your AI") // xcstrings: enable-voice
                     .onboardingScaledFont(.title, weight: .bold)
                     .foregroundStyle(AppColors.textEmphasis)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 32)
 
                 Text("Conduck needs your Microphone and Speech Recognition to turn speech into text.") // xcstrings: enable-voice
                     .onboardingScaledFont(.body)
                     .foregroundStyle(AppColors.textSecondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
             }
 
             if micDenied {
@@ -70,10 +67,8 @@ struct EnableVoiceStepView: View {
                     .onboardingScaledFont(.caption)
                     .foregroundStyle(AppColors.textTertiary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
             }
-        }
-        .onboardingStepLayout {
+        } footer: {
             VStack(spacing: 12) {
                 // Primary CTA — request mic, then (Apple-active) Speech
                 // Recognition, then advance regardless of outcome.
@@ -112,7 +107,6 @@ struct EnableVoiceStepView: View {
                 .frame(maxWidth: .infinity)
                 .disabled(isRequesting)
             }
-            .padding(.horizontal, Constants.Layout.horizontalPadding)
         }
     }
 

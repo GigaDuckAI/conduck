@@ -139,13 +139,14 @@ struct HostedModelEditStepView: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
+        TutorialPage {
+            EmptyView()
+        } details: {
             Text("Change your OpenRouter setup") // xcstrings: hosted-model
                 .onboardingScaledFont(.title, weight: .bold)
                 .foregroundStyle(AppColors.textEmphasis)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 32)
 
             // One centered form rail (card + key + model) sharing the same width
             // and center line as the Save CTA. On macOS/iPad the Layout tokens
@@ -206,9 +207,7 @@ struct HostedModelEditStepView: View {
                     suggestions: viewModel.remoteAgentModelSuggestions[ref] ?? []
                 )
             }
-            .guidedFormRail()
-        }
-        .onboardingStepLayout {
+        } footer: {
             footer
         }
         .onChange(of: pendingKey) { _, _ in
@@ -556,7 +555,6 @@ struct HostedModelEditStepView: View {
             enabled: saveEnabled,
             action: save
         )
-        .padding(.horizontal, Constants.Layout.horizontalPadding)
     }
 
     /// Secondary, validate-only: loads the model catalog. Validates the typed

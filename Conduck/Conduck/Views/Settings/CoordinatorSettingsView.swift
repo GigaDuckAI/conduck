@@ -735,37 +735,34 @@ struct CoordinatorShortcutGuide: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label {
-                            Text(LocalizedStringResource("coordinator.voice.action", defaultValue: "Ask Coordinator", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                                .font(.title2.bold())
-                        } icon: {
-                            Image(systemName: "arrow.triangle.branch")
-                                .font(.title3.bold()).foregroundStyle(AppColors.brandAmber)
-                        }
-                        Text(LocalizedStringResource("coordinator.settings.guide.home", defaultValue: "The shortcut always uses Main chat. Ask a new question or follow up on a recent task.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                            .font(.callout).foregroundStyle(AppColors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+            TutorialReference {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label {
+                        Text(LocalizedStringResource("coordinator.voice.action", defaultValue: "Ask Coordinator", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            .font(.title2.bold())
+                    } icon: {
+                        Image(systemName: "arrow.triangle.branch")
+                            .font(.title3.bold()).foregroundStyle(AppColors.brandAmber)
                     }
-                    step("1", title: LocalizedStringResource("coordinator.settings.guide.create", defaultValue: "Create a shortcut", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                         body: LocalizedStringResource("coordinator.settings.guide.createBody", defaultValue: "In Shortcuts, add Dictate Text, then Ask Coordinator. Use the dictated text as the request. This uses Apple dictation.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    step("2", title: LocalizedStringResource("coordinator.settings.guide.assign", defaultValue: "Assign the button", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                         body: LocalizedStringResource("coordinator.settings.guide.assignBody", defaultValue: "Choose Shortcut in Action Button settings and select your shortcut. For Apple Watch Ultra, enable Show on Apple Watch and keep the paired iPhone reachable.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    step("3", title: LocalizedStringResource("coordinator.settings.guide.again", defaultValue: "Confirm when asked", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                         body: LocalizedStringResource("coordinator.settings.guide.againBody", defaultValue: "Press again on the same device within two minutes. You can also describe the gateway. A clue may be sent to your routing model.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label(LocalizedStringResource("coordinator.settings.guide.sample", defaultValue: "“Send to Office”", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "waveform")
-                            .font(.headline).foregroundStyle(AppColors.brandAmber)
-                        Text(LocalizedStringResource("coordinator.settings.guide.send", defaultValue: "Use your gateway’s spoken name to send the original request. Say “Cancel” to discard it.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                            .font(.callout).foregroundStyle(AppColors.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(AppColors.cardBackground, in: RoundedRectangle(cornerRadius: 16))
+                    Text(LocalizedStringResource("coordinator.settings.guide.home", defaultValue: "The shortcut always uses Main chat. Ask a new question or follow up on a recent task.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .font(.body).foregroundStyle(AppColors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(22)
+                step("1", title: LocalizedStringResource("coordinator.settings.guide.create", defaultValue: "Create a shortcut", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                     body: LocalizedStringResource("coordinator.settings.guide.createBody", defaultValue: "In Shortcuts, add Dictate Text, then Ask Coordinator. Use the dictated text as the request. This uses Apple dictation.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                step("2", title: LocalizedStringResource("coordinator.settings.guide.assign", defaultValue: "Assign the button", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                     body: LocalizedStringResource("coordinator.settings.guide.assignBody", defaultValue: "Choose Shortcut in Action Button settings and select your shortcut. For Apple Watch Ultra, enable Show on Apple Watch and keep the paired iPhone reachable.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                step("3", title: LocalizedStringResource("coordinator.settings.guide.again", defaultValue: "Confirm when asked", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                     body: LocalizedStringResource("coordinator.settings.guide.againBody", defaultValue: "Press again on the same device within two minutes. You can also describe the gateway. A clue may be sent to your routing model.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(LocalizedStringResource("coordinator.settings.guide.sample", defaultValue: "“Send to Office”", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "waveform")
+                        .font(.headline).foregroundStyle(AppColors.brandAmber)
+                    Text(LocalizedStringResource("coordinator.settings.guide.send", defaultValue: "Use your gateway’s spoken name to send the original request. Say “Cancel” to discard it.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .font(.body).foregroundStyle(AppColors.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(AppColors.cardBackground, in: RoundedRectangle(cornerRadius: 16))
             }
             .background(AppColors.gradientStart)
             .foregroundStyle(AppColors.textPrimary)
@@ -786,11 +783,11 @@ struct CoordinatorShortcutGuide: View {
             Text(verbatim: number)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(AppColors.brandAmber)
-                .frame(width: 28, height: 28)
+                .frame(minWidth: 30, minHeight: 30)
                 .background(AppColors.brandAmber.opacity(0.13), in: Circle())
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.headline)
-                Text(body).font(.callout).foregroundStyle(AppColors.textSecondary)
+                Text(body).font(.body).foregroundStyle(AppColors.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
