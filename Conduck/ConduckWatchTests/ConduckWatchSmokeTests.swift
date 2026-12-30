@@ -427,11 +427,11 @@ final class WatchWorkCaptureUITests: XCTestCase {
         XCTAssertEqual(WatchWorkCaptureCopy.terminalLine(for: .saved), "Saved to Work.")
         XCTAssertEqual(
             WatchWorkCaptureCopy.terminalLine(for: .deferredToPhone),
-            "Saved on your watch. It reaches Work when your iPhone is nearby."
+            "Saved on your watch. Waiting for your iPhone."
         )
         XCTAssertEqual(
             WatchWorkCaptureCopy.terminalLine(for: .savedWordsOnly),
-            "Saved the words to Work. Update Conduck on your iPhone to keep recordings."
+            "Only the transcript was saved to Work."
         )
 
         let lines = [
@@ -593,7 +593,7 @@ final class WatchWorkCaptureUITests: XCTestCase {
         let line = WatchWorkCaptureCopy.terminalLine(for: .savedWithoutWords)
         XCTAssertEqual(
             line,
-            "Kept on your iPhone. Nothing reaches Work until the words land."
+            "Audio saved on iPhone. Retry there to add the note to Work."
         )
         XCTAssertFalse(
             line.contains("Saved to Work"),

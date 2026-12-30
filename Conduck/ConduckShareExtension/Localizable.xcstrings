@@ -863,6 +863,66 @@
         }
       }
     },
+    "share.target.defaultGateway" : {
+      "comment" : "Fallback destination when no list of gateways or recent chats is available",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Default gateway"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认网关"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasarela predeterminada"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルトのゲートウェイ"
+          }
+        }
+      }
+    },
+    "share.target.defaultGateway.detail" : {
+      "comment" : "The default gateway may append this share to an existing chat",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "May continue an existing chat."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能会继续已有的对话。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puede continuar un chat existente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "既存のチャットを続ける場合があります。"
+          }
+        }
+      }
+    },
     "share.target.newConversation" : {
       "comment" : "Picker row that starts a brand-new conversation",
       "extractionState" : "extracted_with_value",

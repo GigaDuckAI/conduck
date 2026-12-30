@@ -215,13 +215,13 @@ struct MacPersonalAICategory: View {
         if let name = viewModel.defaultSelectorUnavailableName {
             return String(localized: LocalizedStringResource(
                 "settings.personalAI.default.unavailable.footer.mac",
-                defaultValue: "\(name) isn't available on this Mac, so anything that starts a chat from outside the app has nowhere to go. It'll work again on its own if it's waiting on iCloud — or pick a gateway that works here."
+                defaultValue: "\(name) isn’t available. For menu bar chats, choose another default or wait if iCloud is still syncing."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
         if viewModel.defaultSelectorNeedsChoice {
             return String(localized: LocalizedStringResource(
                 "settings.personalAI.default.noChoice.footer.mac",
-                defaultValue: "Nothing that starts a chat from outside this Mac knows which gateway to use. Pick one and new chats will start on it."
+                defaultValue: "Choose a default gateway to start chats from the menu bar or Shortcuts."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
         return nil

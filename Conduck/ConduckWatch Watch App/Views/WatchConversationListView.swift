@@ -231,10 +231,6 @@ struct WatchConversationListView: View {
             Text("No matches")  // xcstrings
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("Nothing matches that search.")  // xcstrings
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .listRowBackground(Color.clear)

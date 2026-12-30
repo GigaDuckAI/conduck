@@ -300,6 +300,17 @@ final class OutputHeldBackRowCopyTests: XCTestCase {
     /// "Check again" is gated on what the MESSAGE can still hold, not on what the
     /// last census recorded — the chips are the live fact and they keep arriving
     /// from the user's other devices.
+    func testSyncedRemainderDoesNotSuggestCheckingAFullReplyAgain() {
+        let cap = FileTransferOutputDetector.maxOutputChipsPerMessage
+        for line in [OutputHeldBackCopy.RemainderLine.batching(count: 2), .unattributed(count: 2)] {
+            let withRoom = remainderText(line, chips: cap - 1).lowercased()
+            XCTAssertTrue(withRoom.contains("checking again"))
+            let full = remainderText(line, chips: cap).lowercased()
+            XCTAssertFalse(full.contains("checking again"))
+            XCTAssertTrue(full.contains("file server"))
+        }
+    }
+
     func testTheRecheckGateIsTheLiveChipCensus() {
         XCTAssertTrue(OutputHeldBackCopy.admitsMoreChips(turn(chips: 0)))
         XCTAssertTrue(OutputHeldBackCopy.admitsMoreChips(
@@ -533,7 +544,7 @@ final class OutputHeldBackRowCopyTests: XCTestCase {
         // dead end: it says where the files are.
         let unnamed = text(LocalizedStringResource(
             "thread.outputs.heldBack.type.unnamed",
-            defaultValue: "There's nothing here to review — Conduck doesn't have the names for what it left in the folder. It's all still on your file server."))
+            defaultValue: "Conduck has no filenames to review. Check your file server."))
         XCTAssertTrue(unnamed.lowercased().contains("file server"),
                       "a row with no verb still owes the user the place their file is")
     }

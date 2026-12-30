@@ -187,7 +187,7 @@ struct MacGeneralCategory: View {
         } footer: {
             Text(LocalizedStringResource(
                 "settings.mac.general.showInDock.footer",
-                defaultValue: "Conduck always lives in the menu bar. Turn this on to also show a Dock icon; turn it off to run as a menu-bar-only utility."
+                defaultValue: "Conduck stays in the menu bar even when you hide its Dock icon."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
     }
@@ -248,7 +248,7 @@ struct MacGeneralCategory: View {
         } footer: {
             Text(LocalizedStringResource(
                 "settings.mac.general.shortcut.footerModes",
-                defaultValue: "To change a shortcut, click it and press the keys together — one or more modifiers (⌘ ⌥ ⌃ ⇧) plus one regular key. Esc always cancels the request."
+                defaultValue: "Click a shortcut, then press a key with one or more modifiers (⌘ ⌥ ⌃ ⇧). Esc cancels a menu bar capture."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
     }
@@ -347,7 +347,7 @@ struct MacGeneralCategory: View {
         } footer: {
             Text(LocalizedStringResource(
                 "settings.quickCapture.footer.mac",
-                defaultValue: "Last conversation: Pick a chat in the popover to override it. Spoken replies are read aloud with your Text-to-Speech voice."
+                defaultValue: "Choose New chat above a reply to start over. Change how replies sound in Voice."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
     }

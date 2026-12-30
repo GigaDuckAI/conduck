@@ -735,11 +735,12 @@ final class MenuBarEscCancellationContractTests: XCTestCase {
         XCTAssertEqual(
             claim,
             Self.squeezed("""
+            quickSendCarriesComposition = carriesComposition
             turnStarting = true
             return quickSendGeneration
             """),
-            "The synchronous claim is no longer exactly the gap-bridge flag and the identity taken "
-            + "together — anything that suspends between them re-opens the window: \(claim)"
+            "The press must capture image ownership, the in-progress flag and its cancellation "
+            + "identity together, without a suspension: \(claim)"
         )
         // Every door into the send takes it THERE, before its `Task` exists —
         // and `turnStarting` is claimed nowhere else, so there is no second
@@ -751,6 +752,7 @@ final class MenuBarEscCancellationContractTests: XCTestCase {
         )
         for wiring in [
             "guard let generation = self?.beginQuickSend() else { return } Task { [weak self] in",
+            "guard let generation = self?.beginQuickSend(carriesComposition: false) else { return } Task { [weak self] in",
             "let generation = beginQuickSend() quickDraft = \"\" armQuickCapture() Task { [weak self] in",
         ] {
             XCTAssertTrue(

@@ -62,9 +62,9 @@ struct ConversationListView: View {
     /// sheet/sidebar); when nil the inset is empty (layout-neutral) so macOS —
     /// which owns its own external `identityFooter` — gets no duplicate row.
     var onOpenSettings: (() -> Void)? = nil
-    /// iPhone opts in: render the Settings affordance as a leading toolbar item
-    /// (top-left) instead of the bottom footer row, freeing the bottom edge for the
-    /// native iOS 26 search capsule. iPad/macOS sidebars keep the footer (default false).
+    /// Only the iPhone / compact iPad browsing sheet opts in. It needs a Close
+    /// button beside Settings, leaving the bottom edge for native search.
+    /// The persistent sidebars keep the footer and their own column toggle.
     var settingsInToolbar: Bool = false
     /// Additive: render the New `square.and.pencil` toolbar item. iPhone keeps
     /// the default `true`; the iPad sidebar passes `false` because
@@ -145,6 +145,9 @@ struct ConversationListView: View {
 
     @State private var viewModel = ConversationListViewModel()
     @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
+    #if os(iOS)
+    @Environment(\.dismiss) private var dismiss
+    #endif
     /// Drives the quiet "iCloud unavailable" banner (the only sync chrome). Reads
     /// the shared `@Observable` monitor; the banner shows only when iCloud is in a
     /// user-actionable bad state AND not dismissed this episode.
@@ -251,6 +254,20 @@ struct ConversationListView: View {
             if workbenchDestinationIsActive {
             #if os(iOS)
             if let onOpenSettings, settingsInToolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label(LocalizedStringResource(
+                            "common.close", defaultValue: "Close",
+                            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
+                        ), systemImage: "xmark")
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("toolbar.closeConversations")
+                }
+                // Separate the sheet's Close control from the Settings pill.
+                ToolbarSpacer(.fixed, placement: .topBarLeading)
                 ToolbarItem(placement: .topBarLeading) {
                     Button { onOpenSettings() } label: {
                         HStack(spacing: 8) {
@@ -807,14 +824,19 @@ struct ConversationListView: View {
                 .font(.title3)
                 .fontWeight(.semibold)
                 .foregroundStyle(AppColors.textPrimary)
-            Text(LocalizedStringResource(
-                "conversations.empty.micHint",
-                defaultValue: "Tap the mic on the home screen to start a conversation with your AI."
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                .font(.subheadline)
-                .foregroundStyle(AppColors.textSecondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+            // With no gateway, Chats shows Connect Your AI instead of a composer.
+            if GatewayGate.canSendAnywhere(configured: configuredRefs) {
+                Text(LocalizedStringResource(
+                    "conversations.empty.micHint",
+                    defaultValue: "Type a message or use the mic to start.",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
+                ))
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -956,6 +978,10 @@ struct SidebarSearchField: View {
                 // Circular wash: the glyph is a filled circle nearly as wide as
                 // that square, so a rounded one would halo its corners.
                 .pointerIconButton(size: 22, shape: .circle)
+                .accessibilityLabel(Text(LocalizedStringResource(
+                    "workdesk.search.clear", defaultValue: "Clear search",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
+                )))
             }
         }
         .padding(.horizontal, 12)

@@ -11,9 +11,8 @@
 // rendering. Pure presentation: it takes a `FileTransferTestResult?` and draws
 // one row per `FileTransferTestStage`; a nil result → all rows pending.
 //
-// The "single line at rest + Show details on failure" gating is the HOST's
-// concern (each caller owns a `showDetails` @State), so this view stays dumb and
-// reusable — it always renders the full stage list when shown.
+// The editor shows this checklist for failures and partial passes.
+// Diagnostics places the same list behind its Test details disclosure.
 //
 // THE LISTING ROW HAS FOUR STATES, not two. A server that PUTs and GETs but
 // cannot PROPFIND (plain nginx with `dav_methods PUT DELETE`) passes every other
@@ -56,6 +55,7 @@ struct FileTransferStageChecklist: View {
                         .font(.caption)
                         .foregroundStyle(detailTint(stage))
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer()
@@ -97,10 +97,8 @@ struct FileTransferStageChecklist: View {
         }
     }
 
-    /// Cause AND remedy — this checklist is the whole story for a failed stage.
-    /// It has no Troubleshoot chip and no second slot, so rendering
-    /// `errorDescription` alone would leave a terminal refusal (a certificate
-    /// this device won't accept) on screen with no way to act on it.
+    /// State the cause AND remedy at the affected stage. A terminal refusal
+    /// (such as an untrusted certificate) always needs a specific next step.
     ///
     /// The unsupported listing stage has no `AppError` to render — nothing
     /// failed — so it carries its own sentence. The UNCHECKED one does have a
@@ -114,15 +112,36 @@ struct FileTransferStageChecklist: View {
         if result.isUploadOnly {
             return String(localized: LocalizedStringResource(
                 "fileTransfer.test.stage.listing.unsupported",
-                defaultValue: "This server can't list folders. Sending files to the agent works; files the agent creates can't come back on their own.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                defaultValue: "Uploads work. This server can't list folders, so retrieve the agent’s files directly from the server.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
         if let unverified = result.listingUnverified {
+            if case .fileTransferAuthFailed = unverified {
+                return String(localized: LocalizedStringResource(
+                    "fileTransfer.test.stage.listing.denied",
+                    defaultValue: "Uploads work. Check that the “conduck” account has permission to list folders, then test again.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            }
             let lead = String(localized: LocalizedStringResource(
                 "fileTransfer.test.stage.listing.unchecked",
-                defaultValue: "Sending files works. Conduck couldn't check whether files can come back — try this test again.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                defaultValue: "Uploads work. Test again to check if you can receive files.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             return lead + " " + unverified.descriptionWithRecovery()
         }
-        guard !result.success, let failure = result.failure else { return nil }
+        guard !result.success else { return nil }
+        guard let failure = result.failure else {
+            return String(localized: "fileTransfer.inline.failed", defaultValue: "Test failed", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        }
+        // A 401/403 can also occur while reading a successful write back.
+        // Check the account's permissions before replacing the password.
+        if case .fileTransferAuthFailed = failure {
+            return String(localized: LocalizedStringResource(
+                "fileTransfer.test.stage.auth.denied",
+                defaultValue: "Access denied. Check the password and read/write permissions for the “conduck” account on your server.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+        }
+        if case .fileTransferUploadFailed = failure {
+            return String(localized: LocalizedStringResource(
+                "fileTransfer.test.stage.upload.failed",
+                defaultValue: "The test file didn’t upload. Check that the server is running, then test again.",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+        }
         return failure.descriptionWithRecovery()
     }
 

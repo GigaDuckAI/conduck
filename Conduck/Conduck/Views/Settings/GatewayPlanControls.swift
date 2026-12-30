@@ -28,13 +28,17 @@ struct GatewayPlanControls: View {
         // gateway's editor also offers this link to revise a completed choice.
         if viewModel.showsGatewaySelection
             && (!onlyWhenSelectionRequired || viewModel.gatewayActivation.requiresSelection) {
-            Button(LocalizedStringResource("gateway.plan.choose.action", defaultValue: "Choose active gateways", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
+            Button {
                 flow.showingSelection = true
+            } label: {
+                Label(LocalizedStringResource("gateway.plan.choose.action", defaultValue: "Choose active gateways", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                      systemImage: "checklist")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.tint)
             }
-            .font(.callout)
-            .foregroundStyle(AppColors.textSecondary)
-            .inlineLinkButton()
-            .settingsCardPassiveRow()
+            #if os(macOS)
+            .settingsCardRowButton()
+            #endif
         }
     }
 }
@@ -94,9 +98,9 @@ struct GatewayActivationPicker: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(LocalizedStringResource("gateway.plan.choose.message", defaultValue: "Choose up to three active gateways for your free plan. Your other configurations and conversations stay saved.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    Text(LocalizedStringResource("gateway.plan.choose.message", defaultValue: "Choose up to three gateways on the free plan. You can’t send through inactive gateways. All settings and chats stay saved.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         .foregroundStyle(AppColors.textSecondary)
-                    Text(LocalizedStringResource("gateway.plan.choose.openrouter", defaultValue: "OpenRouter is always available and does not count toward this selection.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    Text(LocalizedStringResource("gateway.plan.choose.openrouter", defaultValue: "OpenRouter doesn’t count toward the limit.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         .font(.caption).foregroundStyle(AppColors.textSecondary)
                 }
                 Section {
@@ -114,7 +118,7 @@ struct GatewayActivationPicker: View {
                 if let error { Text(verbatim: error).foregroundStyle(.red) }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(Text(LocalizedStringResource("gateway.plan.choose.action", defaultValue: "Choose active gateways", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
+            .navigationTitle(Text(LocalizedStringResource("gateway.plan.choose.title", defaultValue: "Active gateways", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(LocalizedStringResource("common.cancel", defaultValue: "Cancel", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) { dismiss() }

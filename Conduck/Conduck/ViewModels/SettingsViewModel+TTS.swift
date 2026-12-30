@@ -384,7 +384,7 @@ extension SettingsViewModel {
             let message = snapshot.keyState == .missing
                 ? String(
                     localized: "settings.voice.tts.preview.error.keyMissing",
-                    defaultValue: "No API key for this provider is available on this device yet — paste it in the key field, or wait for iCloud Keychain to finish syncing."
+                    defaultValue: "Enter your API key. If you added it on another device, wait for iCloud Keychain to sync."
                 , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
                 : String(
                     localized: "settings.voice.tts.preview.error.keyUnreadable",
@@ -587,7 +587,7 @@ extension SettingsViewModel {
                 , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
                 : String(
                     localized: "settings.voice.tts.preview.error.keyMissing",
-                    defaultValue: "No API key for this provider is available on this device yet — paste it in the key field, or wait for iCloud Keychain to finish syncing."
+                    defaultValue: "Enter your API key. If you added it on another device, wait for iCloud Keychain to sync."
                 , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
             ttsPreviewStates[providerID] = .invalid(message: message)
             return

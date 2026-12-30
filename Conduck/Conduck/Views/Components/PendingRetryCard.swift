@@ -74,23 +74,46 @@ struct PendingRetryCard: View {
     /// here, in the menu bar, or in a Shortcut — nothing at all.
     let onDiscardCancelled: () -> Void
 
+    private var retryStatus: LocalizedStringResource {
+        if !errorIsRetryable {
+            return LocalizedStringResource(
+                "pendingRetry.headline.terminal",
+                defaultValue: "Retry is unavailable for this recording.",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        }
+        if pendingCount > 1 {
+            return LocalizedStringResource(
+                "pendingRetry.card.order",
+                defaultValue: "One at a time, newest first.",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        }
+        return LocalizedStringResource(
+            "pendingRetry.headline",
+            defaultValue: "Your last recording couldn't be sent.",
+            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.arrow.circlepath")
                     .foregroundStyle(AppColors.sunsetOrange)
+                    .accessibilityHidden(true)
 
-                // The headline says whether retrying is even on the table, so a
-                // card with no button never reads as one whose button is missing.
-                Text(errorIsRetryable
-                     ? LocalizedStringResource("pendingRetry.headline",
-                                               defaultValue: "Your last recording couldn't be sent.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                     : LocalizedStringResource("pendingRetry.headline.terminal",
-                                               defaultValue: "Your last recording couldn't be sent, and trying again would reach the same answer.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .font(.caption)
-                    .foregroundStyle(AppColors.textSecondary)
-
-                Spacer()
+                VStack(alignment: .leading, spacing: 3) {
+                    if pendingCount > 1 {
+                        Text(String(
+                            localized: "pendingRetry.card.count",
+                            defaultValue: "\(pendingCount) recordings waiting",
+                            bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppColors.textPrimary)
+                    }
+                    Text(retryStatus)
+                        .font(.caption)
+                        .foregroundStyle(AppColors.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 if errorIsRetryable {
                     Button {
@@ -101,57 +124,29 @@ struct PendingRetryCard: View {
                                 .controlSize(.small)
                         } else {
                             Text("Retry") // xcstrings
-                                .font(.caption)
+                                .font(.subheadline)
                                 .fontWeight(.semibold)
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel(Text("Retry"))
                     .disabled(isRetrying)
                 }
             }
 
-            // What Retry does NOT say: that there is more than one of these.
-            // The button takes the newest, so a card that stays up afterwards
-            // has to have said why in advance.
-            if pendingCount > 1 {
-                Text(String(
-                    localized: "pendingRetry.card.count",
-                    defaultValue: "\(pendingCount) recordings waiting"
-                , bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-                .font(.caption2)
-                .foregroundStyle(AppColors.textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
             if let retryErrorMessage {
                 Text(retryErrorMessage)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(AppColors.sunsetOrange)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            HStack(spacing: 16) {
-                // "Get help" affordance beneath Retry — the home-screen sibling
-                // of the conversation banner's Troubleshoot button, shown only
-                // when the failure has a code Diagnostics can help with.
-                if let troubleshootFocus {
-                    TroubleshootButton(focus: troubleshootFocus)
-                }
-
-                Button(role: .destructive) {
-                    onDiscard()
-                } label: {
-                    Text(String(
-                        localized: "pendingRetry.card.discard",
-                        defaultValue: "Discard recording"
-                    , bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-                    .font(.caption)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(AppColors.textSecondary)
-                .disabled(isRetrying)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { secondaryActions }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) { secondaryActions }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -183,6 +178,26 @@ struct PendingRetryCard: View {
         } message: {
             Text(discardMessage)
         }
+    }
+
+    @ViewBuilder
+    private var secondaryActions: some View {
+        if let troubleshootFocus {
+            TroubleshootButton(focus: troubleshootFocus)
+        }
+        Button(role: .destructive) {
+            onDiscard()
+        } label: {
+            Label(LocalizedStringResource(
+                "pendingRetry.card.discard",
+                defaultValue: "Discard recording",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                systemImage: "trash")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AppColors.textSecondary)
+        }
+        .inlineLinkButton()
+        .disabled(isRetrying)
     }
 
     /// What the discard actually costs, which is not the same sentence for

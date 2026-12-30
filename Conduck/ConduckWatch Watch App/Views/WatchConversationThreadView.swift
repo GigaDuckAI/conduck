@@ -621,10 +621,8 @@ struct WatchConversationThreadView: View {
                 .animation(.easeInOut(duration: 0.18), value: composerShown)
             }
         }
-        // The dominant capture-first overlay: large stop target + monospaced
-        // timer (the relocated `WatchNoteView.recordingView` visuals), with its
-        // OWN Always-On-Display indicator so recording state survives wrist-down
-        // (the composer — and any indicator living in it — is hidden in AOD).
+        // The composer disappears on Always On Display. Keep the recording
+        // indicator in the overlay so the state survives wrist-down.
         .overlay {
             if isCapturingHere {
                 WatchThreadCaptureOverlay(
@@ -1063,22 +1061,24 @@ struct WatchConversationThreadView: View {
     /// fire every second) catches up on the next update rather than drifting.
     @ViewBuilder
     private func thinkingRow(phase: ThinkingPhase, startedAt: Date?) -> some View {
-        HStack {
+        HStack(spacing: 4) {
             HStack(spacing: 6) {
                 ProgressView()
                     .controlSize(.mini)
                     .frame(width: 14, height: 14)
                     .tint(AppColors.brandAmber)
                 // The gateway is already named in the navigation title.
-                Text(ThinkingIndicator.label(phase: phase, backendName: ""))
+                let label = Text(ThinkingIndicator.label(phase: phase, backendName: ""))
                     .font(.caption2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .foregroundStyle(AppColors.textSecondary)
                     // In-place crossfade between phases — the transaction comes from the LazyVStack's
                     // `.animation(…, value: inFlightPhase)`; the row keeps its
                     // constant `thinkingAnchorID` identity (no churn).
                     .contentTransition(.opacity)
                 if let startedAt {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let clock = TimelineView(.periodic(from: .now, by: 1)) { context in
                         let elapsed = context.date.timeIntervalSince(startedAt)
                         // Always laid out (reserves its width from the first
                         // tick) so the bubble never SNAPS wider at the 3 s mark —
@@ -1094,12 +1094,26 @@ struct WatchConversationThreadView: View {
                             .animation(.easeInOut(duration: 0.25), value: elapsed > 3)
                             .animation(.snappy(duration: 0.2), value: Int(elapsed))
                     }
+                    // Keep the words and time intact when they cannot
+                    // share a line on a small watch or at large text sizes.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            label
+                            clock
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            label
+                            clock
+                        }
+                    }
+                } else {
+                    label
                 }
             }
             .padding(8)
             .background(bubbleBackground(isUser: false))
             .opacity(isLuminanceReduced ? 0.5 : 1)
-            Spacer(minLength: 16)
+            Spacer(minLength: 0)
         }
         .transition(.opacity)
     }
@@ -1559,9 +1573,6 @@ struct WatchConversationThreadView: View {
 /// Carries its OWN Always-On-Display branch (red dot + timer) so recording
 /// state survives wrist-down — the thread's composer (and anything living in it)
 /// is suppressed in AOD, so an indicator that lived only there would vanish.
-///
-/// Visuals are the relocated `WatchNoteView.recordingView` (large stop ring +
-/// monospaced timer + the `isLuminanceReduced` minimal branch + cancel-X).
 private struct WatchThreadCaptureOverlay: View {
     @Bindable var recordingService: WatchRecordingService
     /// The picked destination, shown while the mic arms and records. The
@@ -1581,13 +1592,10 @@ private struct WatchThreadCaptureOverlay: View {
     let onCancel: () -> Void
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
-    /// True once the mic is genuinely live (vs `.arming` = "Starting…").
-    private var isLive: Bool {
-        if case .recording = recordingService.state { return true }
-        return false
-    }
-
     var body: some View {
+        // A rectangular content shape here clips the hit areas of Cancel
+        // and Stop to the thread's smaller bounds. The history behind the
+        // overlay already ignores taps throughout capture.
         ZStack {
             // Opaque backdrop so dimmed history doesn't bleed through the overlay.
             Rectangle()
@@ -1601,117 +1609,22 @@ private struct WatchThreadCaptureOverlay: View {
                     Circle()
                         .fill(.red.opacity(0.6))
                         .frame(width: 16, height: 16)
-                    if isLive {
+                    if case .recording = recordingService.state {
                         WatchRecordingIndicator(recordingService: recordingService, font: .title3)
                     }
                 }
             } else {
-                VStack(spacing: 10) {
-                    // BEFORE the `isLive` branch on purpose: arming is part of
-                    // the window in which a wrong pick can still be cancelled,
-                    // so the name must not wait for the ring.
-                    if !destinationName.isEmpty {
-                        Text(destinationName)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .accessibilityLabel(
-                                destinationSpokenName.isEmpty ? destinationName : destinationSpokenName
-                            )
-                    }
-                    if isLive {
-                        ZStack {
-                            Circle()
-                                .stroke(Color.orange.opacity(0.3), lineWidth: 4)
-                                .frame(width: 80, height: 80)
-                            Circle()
-                                .fill(Color.red)
-                                .frame(width: 24, height: 24)
-                        }
-
-                        WatchRecordingIndicator(recordingService: recordingService, font: .title2)
-
-                        if recordingService.nearMaxDuration {
-                            Text("1 min left")  // xcstrings (relocated)
-                                .font(.caption2)
-                                .foregroundStyle(.orange)
-                                .transition(.opacity)
-                        }
-
-                        Button {
-                            WKInterfaceDevice.current().play(.click)
-                            recordingService.stopRecording()
-                        } label: {
-                            Text("Tap to Stop")  // xcstrings (relocated)
-                                .font(.caption)
-                        }
-                        .buttonStyle(.bordered)
-                    } else {
-                        // `.arming` — mic not yet live. Spinner + "Starting…"
-                        // (plain literal key so it renders without an xcstrings
-                        // entry under a headless build).
-                        ProgressView()
-                            .tint(.orange)
-                        Text("Starting…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 8)
+                WatchCaptureControls(
+                    recordingService: recordingService,
+                    destinationName: destinationName,
+                    destinationSpokenName: destinationSpokenName,
+                    stopLabel: LocalizedStringResource(
+                        "watch.capture.stopAndSend", defaultValue: "Stop & Send",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
+                    ),
+                    onCancel: onCancel
+                )
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: recordingService.nearMaxDuration)
-        // Swallow stray taps. Stop is the "Tap to Stop" BUTTON's job alone —
-        // do NOT add a whole-surface tap-to-stop gesture: a full-screen stop
-        // target lies under the cancel-X, so every near-miss on the X becomes a
-        // stop-and-send, shipping the audio the user meant to discard. A tap
-        // that hits neither button does nothing — the destructive direction here
-        // is sending, not discarding.
-        .contentShape(Rectangle())
-        // Cancel-X (top-leading), wrist-raised only — the single exit while
-        // capturing (back-nav is hidden). The visible circle is chrome AND
-        // aiming aid; the outer frame is the real hit region (44pt, mirrors
-        // WatchMessageComposerBar's trailing control). A bare `.caption` glyph
-        // is a ~12pt target no wrist can reliably hit.
-        .overlay(alignment: .topLeading) {
-            if !isLuminanceReduced {
-                Button {
-                    WKInterfaceDevice.current().play(.click)
-                    recordingService.cancelRecording()
-                    onCancel()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(.white.opacity(0.15)))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Cancel"))  // xcstrings (relocated)
-            }
-        }
-    }
-}
-
-/// Perf-isolated recording timer readout. Reading `recordingService.recordingTime`
-/// (which ticks at 10 Hz) ONLY inside this leaf view keeps the 10 Hz invalidation
-/// off the thread's bubble `LazyVStack` — only this tiny `Text` re-renders per
-/// tick (guardrail 6).
-private struct WatchRecordingIndicator: View {
-    @Bindable var recordingService: WatchRecordingService
-    let font: Font
-
-    private var formattedTime: String {
-        let minutes = Int(recordingService.recordingTime) / 60
-        let seconds = Int(recordingService.recordingTime) % 60
-        return String(format: "%d:%02d", minutes, seconds)
-    }
-
-    var body: some View {
-        Text(formattedTime)
-            .font(font.monospacedDigit())
-            .foregroundStyle(recordingService.nearMaxDuration ? .orange : .primary)
     }
 }

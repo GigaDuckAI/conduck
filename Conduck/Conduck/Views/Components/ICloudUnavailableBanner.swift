@@ -85,12 +85,10 @@ struct ICloudSyncSettingsRow: View {
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.icloud")
                     .foregroundStyle(AppColors.sunsetOrange)
-                Text(LocalizedStringResource("sync.icloud.settings.title", defaultValue: "iCloud Sync", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .foregroundStyle(AppColors.textPrimary)
-                Spacer()
-                Text(LocalizedStringResource("sync.icloud.settings.statusOff", defaultValue: "Off", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                Text(LocalizedStringResource("sync.icloud.settings.title", defaultValue: "iCloud sync unavailable", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AppColors.sunsetOrange)
+                    .foregroundStyle(AppColors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text(reason.settingsMessage)
                 .font(.caption)

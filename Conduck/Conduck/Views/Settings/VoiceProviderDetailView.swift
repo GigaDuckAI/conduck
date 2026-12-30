@@ -343,13 +343,10 @@ struct VoiceProviderDetailView: View {
 
     @ViewBuilder
     private func ttsPreviewStatusFooter(ttsID: String) -> some View {
-        // Apple's own section already shows the error inside the body
-        // (`TTSCapabilityBody`), and its picked-voice message is long —
-        // repeating it here would print it twice.
-        if case .invalid(let message) = viewModel.ttsPreviewStates[ttsID], !vendor.isOnDevice {
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(AppColors.error)
+        // TTSCapabilityBody already shows every failure beside the sample
+        // button. Keep the reply fallback note out of a failed preview.
+        if case .invalid = viewModel.ttsPreviewStates[ttsID] {
+            EmptyView()
         } else if !vendor.isOnDevice {
             // Suppressed on Apple's own TTS section — "Apple is the offline
             // fallback" is circular when you're configuring Apple itself.

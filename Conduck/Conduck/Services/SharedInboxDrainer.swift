@@ -1868,8 +1868,8 @@ actor SharedInboxDrainer {
                 defaultValue: "Couldn't send your file"
             , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
             content.body = String(
-                localized: "This gateway has no file server set up, so your file couldn't be sent. Add one in Settings, then share it again.",
-                defaultValue: "This gateway has no file server set up, so your file couldn't be sent. Add one in Settings, then share it again."
+                localized: "share.notification.fileServerRequired",
+                defaultValue: "Share again with a gateway that has a working file server."
             , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .couldNotSend:
             content.title = String(

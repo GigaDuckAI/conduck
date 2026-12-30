@@ -101,8 +101,7 @@ enum QuitGuard {
     /// is involved and nothing is in flight, so waiting cannot help: the desk
     /// write and the retry queue have BOTH already refused these bytes, and the
     /// recording exists only in this process's memory. Quitting deletes it. The
-    /// alternative is the Try Again its own capture surface is already showing —
-    /// which is why this is a question and not a silent refusal: a ⌘Q that
+    /// alternative is to keep the app open and check the capture. A ⌘Q that
     /// simply did nothing would leave the person with no way out and no idea
     /// why.
     struct UnsavedCapturePrompt: Equatable, Sendable {
@@ -119,21 +118,20 @@ enum QuitGuard {
             count == 1
                 ? String(
                     localized: "quitGuard.unsaved.single.title.v2",
-                    defaultValue: "A capture hasn’t reached your desk"
+                    defaultValue: "A Work capture isn’t fully saved"
                 , bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings: work-capture
                 : String(
                     localized: "quitGuard.unsaved.multiple.title.v2",
-                    defaultValue: "\(count) captures haven’t reached your desk"
+                    defaultValue: "\(count) Work captures aren’t fully saved"
                 , bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings: work-capture
         }
 
-        /// Names the loss and the way out in one line. It promises nothing about
-        /// recovery after the quit, because there is none — the bytes are in
-        /// memory and nowhere else.
+        /// Describe only what is at risk. Cancelling the quit does not save
+        /// anything, and a terminal error may have no Try Again action.
         var informativeText: String {
             String(
                 localized: "quitGuard.unsaved.body.v2",
-                defaultValue: "Quitting now loses what was captured. Try Again is still on the capture."
+                defaultValue: "If you quit now, you’ll lose any unsaved audio or screenshots."
             , bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings: work-capture
         }
 
@@ -143,7 +141,7 @@ enum QuitGuard {
         var keepButtonTitle: String {
             String(
                 localized: "quitGuard.unsaved.button.keep.v2",
-                defaultValue: "Keep the Capture"
+                defaultValue: "Cancel Quit"
             , bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings: work-capture
         }
     }

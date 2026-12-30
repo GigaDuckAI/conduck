@@ -84,7 +84,9 @@ struct WorkDeskSidebarView: View {
                         projectNavigationRow(project, count: counts[project.id] ?? 0)
                     }
                     if workspace.organization.projects.isEmpty {
-                        Text(LocalizedStringResource("workdesk.projects.empty", defaultValue: "Bring related ideas together. Select a few cards to create your first project.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        Text(materials.count < 2
+                            ? LocalizedStringResource("workdesk.projects.first", defaultValue: "Use + to create your first project. You can add materials later.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                            : LocalizedStringResource("workdesk.projects.empty", defaultValue: "Bring related ideas together. Select a few cards to create your first project.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             .font(.caption).foregroundStyle(AppColors.textSecondary)
                             .padding(12)
                     }

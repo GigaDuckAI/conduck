@@ -402,21 +402,8 @@ struct RemoteAgentConfigBody: View {
         // Freeze input while the guided-return rehydrate's storage reads land —
         // see `rehydratingAfterGuidedReturn`.
         .disabled(rehydratingAfterGuidedReturn)
-        .alert(
-            // Names the INSTANCE. "Forget gateway?" was the only title in the
-            // app for a destructive action, and it described a machine an
-            // OpenRouter user does not operate — while a user with five customs
-            // could not tell WHICH one the sheet was about to erase.
-            LocalizedStringResource(
-                "settings.remoteAgent.forgetAlert.title.v2",
-                defaultValue: "Forget \(viewModel.displayName(for: ref))?"
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-            isPresented: $showingForgetConfirm
-        ) {
-            Button(
-                LocalizedStringResource("settings.remoteAgent.forgetAlert.confirm", defaultValue: "Forget", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                role: .destructive
-            ) {
+        .alert(forgetAlertTitle, isPresented: $showingForgetConfirm) {
+            Button(forgetButtonTitle, role: .destructive) {
                 Task {
                     await viewModel.clearRemoteAgent(for: ref)
                     pendingToken = ""
@@ -498,6 +485,22 @@ struct RemoteAgentConfigBody: View {
         )
     }
 
+    /// Name the connection and match the action that opened the alert. A
+    /// custom entry is deleted. A built-in stays in the list for future setup.
+    private var forgetAlertTitle: LocalizedStringResource {
+        let name = viewModel.displayName(for: ref)
+        if isCustom {
+            return LocalizedStringResource(
+                "settings.remoteAgent.deleteAlert.title",
+                defaultValue: "Delete \(name)?"
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        }
+        return LocalizedStringResource(
+            "settings.remoteAgent.forgetAlert.title.v2",
+            defaultValue: "Forget \(name)?"
+        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+    }
+
     /// Forget copy must enumerate EVERY slot the action wipes — and say WHERE,
     /// and ONLY the slots this lane actually has.
     /// `clearRemoteAgent` is the terminal per-ref wipe and takes the file-transfer
@@ -512,10 +515,8 @@ struct RemoteAgentConfigBody: View {
     /// alert from a Diagnostics row that says "on this device" would otherwise
     /// reasonably read the wipe as local.
     ///
-    /// The custom variant also names what SURVIVES. A forgotten custom keeps its
-    /// badge — two characters and a palette colour — so the conversations it
-    /// created stay tellable apart; an alert that lists only destruction would
-    /// misdescribe that, in the one direction a user cannot check afterwards.
+    /// A forgotten custom retains a local badge for its read-only chats and
+    /// its last known name for Usage (see `RetiredGatewayBadge`).
     private var forgetAlertMessage: Text {
         // Branch on the SAME capability snapshot the error layer dispatches on,
         // so the one dialog that destroys state cannot enumerate slots the lane
@@ -526,23 +527,20 @@ struct RemoteAgentConfigBody: View {
         // destructive confirmation is the last place to overstate.
         let capability = ref.failureContext
         if isCustom {
-            // A NEW key, not an edit of an existing one. Rewording an existing
-            // `defaultValue:` is inert — the string catalog's stored value wins
-            // and extraction never overwrites it.
             return Text(LocalizedStringResource(
                 "settings.remoteAgent.forgetAlert.message.custom.retained.v2",
-                defaultValue: "Conduck will delete this gateway and its saved URL, key, and pin, plus any file-transfer setup for it (server address and generated password). The URL and key are removed from all your devices signed in to iCloud; the pin is only on this one. Conversations bound to it stay readable but can't send new turns. They keep this gateway's colour tag so you can still tell them apart; its name is not kept."
+                defaultValue: "Chats on this gateway become read-only and keep their badges. Usage keeps the gateway name.\n\nConduck clears the gateway URL and token, plus any file server address and password, here and on devices synced with iCloud. Certificate pins are cleared only here."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
         if capability.hidesURLField {
             return Text(LocalizedStringResource(
                 "settings.remoteAgent.forgetAlert.message.hosted",
-                defaultValue: "Conduck will erase the saved API key. It's removed from all your devices signed in to iCloud, not just this one. You'll re-enter it next time."
+                defaultValue: "Conduck clears your saved API key and model choice here and on devices synced with iCloud. This doesn’t revoke the key on OpenRouter."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
         return Text(LocalizedStringResource(
             "settings.remoteAgent.forgetAlert.message.v2",
-            defaultValue: "Conduck will erase the saved URL, key, and pin, plus any file-transfer setup for this gateway (server address and generated password). The URL and key are removed from all your devices signed in to iCloud; the pin is only on this one. You'll re-enter them next time."
+            defaultValue: "Conduck clears the gateway URL and token, plus any file server address and password, here and on devices synced with iCloud. Certificate pins are cleared only here.\n\nSet up the gateway again to resume its chats."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
     }
 

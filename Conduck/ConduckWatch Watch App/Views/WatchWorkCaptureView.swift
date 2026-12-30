@@ -27,7 +27,7 @@
 //    that is the case this screen must not send anywhere else to resolve.
 //
 // The recorder states mirror the in-thread chat capture overlay (arming →
-// "Starting…", live ring + timer, then a saving spinner) so the wrist's two
+// "Starting…", live indicator + timer, then a saving spinner) so the wrist's two
 // capture surfaces feel like one product; the copy and the terminal line are
 // Work's own.
 
@@ -83,10 +83,17 @@ struct WatchWorkCaptureView: View {
                 alwaysOnView
             } else {
                 switch recordingService.state {
-                case .arming:
-                    startingView
-                case .recording:
-                    recordingView
+                case .arming, .recording:
+                    WatchCaptureControls(
+                        recordingService: recordingService,
+                        destinationName: Self.screenTitle,
+                        destinationSpokenName: Self.screenTitle,
+                        stopLabel: LocalizedStringResource(
+                            "watch.work.capture.stop", defaultValue: "Stop & Save",
+                            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
+                        ),
+                        onCancel: { dismiss() }
+                    )
                 case .idle, .uploading, .waiting:
                     // `.idle` is the beat between the recorder stopping and the
                     // relay arming; the user has already spoken, so "saving" is
@@ -105,12 +112,10 @@ struct WatchWorkCaptureView: View {
         .navigationTitle(Self.screenTitle)
         .navigationBarTitleDisplayMode(.inline)
         // Back-nav is the discard affordance ONLY when there is nothing live to
-        // discard. While the mic is hot the explicit cancel below is the single
+        // discard. While the mic is hot the explicit cancel button is the only
         // exit, so a swipe cannot strand a running recorder off-screen.
         .navigationBarBackButtonHidden(isCapturing)
-        .overlay(alignment: .topLeading) {
-            if isCapturing && !isLuminanceReduced { cancelControl }
-        }
+        .toolbar(isCapturing ? .hidden : .automatic)
         .onAppear {
             WatchLog.note(.capture, "work.capture.open", [
                 "req": WatchLog.shortID(requestID),
@@ -124,58 +129,6 @@ struct WatchWorkCaptureView: View {
     }
 
     // MARK: - Recorder states
-
-    private var startingView: some View {
-        VStack(spacing: 8) {
-            ProgressView()
-                .tint(.orange)
-            Text(String(localized: LocalizedStringResource(
-                "watch.work.capture.starting",
-                defaultValue: "Starting…"
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-    }
-
-    private var recordingView: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .stroke(Color.orange.opacity(0.3), lineWidth: 4)
-                    .frame(width: 72, height: 72)
-                Circle()
-                    .fill(Color.red)
-                    .frame(width: 22, height: 22)
-            }
-
-            WatchWorkRecordingTimer(recordingService: recordingService, font: .title2)
-
-            if recordingService.nearMaxDuration {
-                Text(String(localized: LocalizedStringResource(
-                    "watch.work.capture.timeLeft",
-                    defaultValue: "1 min left"
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .transition(.opacity)
-            }
-
-            Button {
-                WKInterfaceDevice.current().play(.click)
-                recordingService.stopRecording()
-            } label: {
-                Text(String(localized: LocalizedStringResource(
-                    "watch.work.capture.stop",
-                    defaultValue: "Tap to Stop"
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
-                .font(.caption)
-            }
-            .buttonStyle(.bordered)
-        }
-        .padding(.horizontal, 8)
-        .animation(.easeInOut(duration: 0.2), value: recordingService.nearMaxDuration)
-    }
 
     private var savingView: some View {
         VStack(spacing: 8) {
@@ -196,7 +149,7 @@ struct WatchWorkCaptureView: View {
                 .fill(.red.opacity(0.6))
                 .frame(width: 16, height: 16)
             if case .recording = recordingService.state {
-                WatchWorkRecordingTimer(recordingService: recordingService, font: .title3)
+                WatchRecordingIndicator(recordingService: recordingService, font: .title3)
             }
         }
     }
@@ -212,9 +165,7 @@ struct WatchWorkCaptureView: View {
     }
 
     /// Shared shape for every end-of-capture screen (terminal outcome AND a
-    /// recorder error). SCROLLS on purpose: the deferred sentence is two lines
-    /// on a 41mm face with large text, and a Done button pushed below the
-    /// bezel is a screen with no exit.
+    /// recorder error). Only the message scrolls so Done stays reachable.
     ///
     /// `dismissesRecorderError` is set by the RECORDER-ERROR case only, and it
     /// is what keeps one failure from being read twice: a terminal outcome is
@@ -238,62 +189,22 @@ struct WatchWorkCaptureView: View {
         // preserved capture is consumed, and a button must never perform an act
         // the state it was drawn for no longer allows.
         let canRetry = recordingService.canRetry
-        return ScrollView {
-            VStack(spacing: 10) {
-                Image(systemName: symbolName)
-                    .font(.title3)
-                    .foregroundStyle(tint)
-
-                Text(text)
-                    .font(.caption)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-
-                Button {
-                    let action = Self.messageAction(
-                        showingRecorderError: dismissesRecorderError,
-                        canRetry: recordingService.canRetry
-                    )
-                    if Self.perform(action, on: recordingService) { dismiss() }
-                } label: {
-                    Text(Self.buttonLabel(
-                        showingRecorderError: dismissesRecorderError,
-                        canRetry: canRetry
-                    ))
-                    .font(.caption)
-                }
-                .buttonStyle(.bordered)
+        return WatchCaptureMessage(symbolName: symbolName, tint: tint, text: text) {
+            Button {
+                let action = Self.messageAction(
+                    showingRecorderError: dismissesRecorderError,
+                    canRetry: recordingService.canRetry
+                )
+                if Self.perform(action, on: recordingService) { dismiss() }
+            } label: {
+                Text(Self.buttonLabel(
+                    showingRecorderError: dismissesRecorderError,
+                    canRetry: canRetry
+                ))
+                .font(.caption)
             }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity)
+            .buttonStyle(.bordered)
         }
-    }
-
-    // MARK: - Cancel
-
-    /// Discard-and-leave, mirroring the chat capture overlay's cancel-X: the
-    /// visible circle is chrome and aiming aid, the 44pt frame is the real hit
-    /// region. Cancelling first and dismissing second means no recorder is ever
-    /// left running behind a popped screen.
-    private var cancelControl: some View {
-        Button {
-            WKInterfaceDevice.current().play(.click)
-            recordingService.cancelRecording()
-            dismiss()
-        } label: {
-            Image(systemName: "xmark")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(.white.opacity(0.15)))
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(String(localized: LocalizedStringResource(
-            "watch.work.capture.cancel",
-            defaultValue: "Cancel"
-        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))))
     }
 
     // MARK: - Haptics
@@ -409,12 +320,12 @@ nonisolated enum WatchWorkCaptureCopy {
         case .deferredToPhone:
             return String(localized: LocalizedStringResource(
                 "watch.work.capture.deferred",
-                defaultValue: "Saved on your watch. It reaches Work when your iPhone is nearby."
+                defaultValue: "Saved on your watch. Waiting for your iPhone."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case .savedWordsOnly:
             return String(localized: LocalizedStringResource(
                 "watch.work.capture.savedWordsOnly",
-                defaultValue: "Saved the words to Work. Update Conduck on your iPhone to keep recordings."
+                defaultValue: "Only the transcript was saved to Work."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case .savedWithoutWords:
             // The mirror of the line above. The iPhone has the recording and
@@ -424,7 +335,7 @@ nonisolated enum WatchWorkCaptureCopy {
             // the iPhone, and until they make it there is no card.
             return String(localized: LocalizedStringResource(
                 "watch.work.capture.savedWithoutWords",
-                defaultValue: "Kept on your iPhone. Nothing reaches Work until the words land."
+                defaultValue: "Audio saved on iPhone. Retry there to add the note to Work."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case .refused(let reason):
             return reason
@@ -466,25 +377,5 @@ nonisolated enum WatchWorkCaptureCopy {
         case .savedWithoutWords: return "withoutWords"
         case .refused: return "refused"
         }
-    }
-}
-
-/// Perf-isolated recording timer readout, for the same reason the chat capture
-/// overlay has one: `recordingTime` ticks at 10 Hz, and reading it only inside
-/// this leaf keeps that invalidation off the surrounding capture UI.
-private struct WatchWorkRecordingTimer: View {
-    @Bindable var recordingService: WatchRecordingService
-    let font: Font
-
-    private var formattedTime: String {
-        let minutes = Int(recordingService.recordingTime) / 60
-        let seconds = Int(recordingService.recordingTime) % 60
-        return String(format: "%d:%02d", minutes, seconds)
-    }
-
-    var body: some View {
-        Text(formattedTime)
-            .font(font.monospacedDigit())
-            .foregroundStyle(recordingService.nearMaxDuration ? .orange : .primary)
     }
 }

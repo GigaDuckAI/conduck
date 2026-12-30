@@ -31,7 +31,7 @@ enum GatewayFieldTips {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
         message: LocalizedStringResource(
             "settings.remoteAgent.tip.url.message",
-            defaultValue: "The web address of the server you run — the machine your AI actually lives on. Conduck sends your messages there and nowhere else. It must start with https, and it must be reachable from this device: a Tailscale address works anywhere this device runs Tailscale; a home-network address only at home."
+            defaultValue: "Conduck sends your messages directly to this server. Use HTTPS. Unencrypted HTTP is limited to local addresses such as 192.168.1.10 or studio.local."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     ) }
 
@@ -101,10 +101,9 @@ enum GatewayFieldTips {
     /// field, because the thing needing explanation is the relationship between
     /// this setting and the sticky last-used gateway, not the row's value.
     ///
-    /// Deliberately does NOT claim the setting drives Apple Watch, CarPlay or the
-    /// share sheet: the Watch Ask flow and CarPlay both have their own choosers,
-    /// and the share sheet pre-selects the first configured gateway rather than
-    /// this one. Naming only the Action Button and Shortcuts keeps it true.
+    /// Shortcuts can start a chat without a picker on every platform that
+    /// displays this tip. A device-specific trigger would mislead Mac and iPad
+    /// users, and the other surfaces may offer their own destination choice.
     static var defaultForNewChats: GatewayFieldTip { GatewayFieldTip(
         symbol: "clock.arrow.circlepath",
         accessibilityLabel: LocalizedStringResource(
@@ -117,7 +116,7 @@ enum GatewayFieldTips {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
         message: LocalizedStringResource(
             "settings.personalAI.tip.newChats.message",
-            defaultValue: "A new chat on this device continues on the gateway you last used, so you don’t have to pick it again each time. This setting is where the first one starts, and where the Action Button and Shortcuts send when nothing asked you to choose."
+            defaultValue: "New chats in Conduck use this gateway until you switch. Shortcuts still start new chats here."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     ) }
 
@@ -213,7 +212,7 @@ enum GatewayFieldTips {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
         message: LocalizedStringResource(
             "fileTransfer.tip.credential.message",
-            defaultValue: "A password Conduck invents for your file server, so only your devices can put files on it — not anyone who happens to find the address. Conduck signs in as “conduck” with this password, keeps it in the Keychain, and sends it to your file server and nowhere else. Your server has to be told the same password, or it turns the upload away."
+            defaultValue: "Conduck creates a password for the “conduck” account, stores it in Keychain and sends it only to your file server. Set the same password on the server."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     ) }
 
@@ -232,7 +231,7 @@ enum GatewayFieldTips {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
         message: LocalizedStringResource(
             "fileTransfer.tip.url.message",
-            defaultValue: "Your gateway carries the conversation, but it has nowhere to put a file. So files go to a second small service you run alongside it — a file server — and your agent picks them up from there. This is that service's address, which is why it's a different address and port from the gateway's. Conduck uploads straight to it; the file passes through no one else."
+            defaultValue: "Conduck uploads files directly to this WebDAV address so your agent can open them. It’s separate from your gateway’s chat address."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     ) }
 
@@ -287,7 +286,7 @@ enum GatewayFieldTips {
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
         message: LocalizedStringResource(
             "settings.remoteAgent.tip.serverCertificate.message.v2",
-            defaultValue: "Every https server shows a certificate to prove who it is before Conduck sends anything. Automatic means your device already recognizes it — right for most setups. Conduck refuses a certificate your device doesn't recognize, so a server that made its own needs a real one instead. Pinning is an optional extra: open this row to name one exact certificate and nothing else is accepted."
+            defaultValue: "Automatic uses your device’s standard HTTPS certificate checks. Pinning also requires a matching public key. Your device must still trust the certificate."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     ) }
 }

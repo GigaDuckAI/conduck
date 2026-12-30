@@ -52,7 +52,11 @@ enum WatchNetworkFailureCopy {
         switch (error as? URLError)?.code {
         case .notConnectedToInternet:
             // -1009 — the high-confidence companion-proxy signal. Hedged (constraint 1).
-            return String(localized: "Couldn't connect to the internet. If your iPhone is nearby, your watch may be using its connection. Make sure the iPhone is online, or turn it off, then try again so your watch uses its own Wi-Fi.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            return String(
+                localized: "watch.error.offline",
+                defaultValue: "Offline. Your watch may be using your iPhone. Check Wi-Fi or cellular on both.",
+                bundle: AppLocalization.bundle, locale: AppLocalization.locale
+            )
         case .timedOut, .cannotConnectToHost, .networkConnectionLost:
             // -1001 / -1004 / -1005 — connectivity, but not specific enough to point
             // at the companion iPhone. Broader hint, no over-claim (constraint 2).

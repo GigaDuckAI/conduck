@@ -99,13 +99,18 @@ nonisolated enum OutputHeldBackCopy {
         for line: RemainderLine,
         on message: MessageRecord
     ) -> [LocalizedStringResource] {
+        // A later sync can fill the last slot after this result was recorded.
+        // Match the live Check again action even on older or partial results.
+        let hasRoom = admitsMoreChips(message)
         switch line {
-        case .ceiling(let count):
+        case .batching(let count) where !hasRoom,
+             .unattributed(let count) where !hasRoom,
+             .ceiling(let count):
             return [
                 LocalizedStringResource(
                     "thread.outputs.heldBack.ceiling",
                     defaultValue: "^[\(count) more file](inflect: true) stayed in the folder.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                admitsMoreChips(message)
+                hasRoom
                     // A SLOT IS FREE, so one more of them can still land here —
                     // which is exactly what the verb beside this line does. The
                     // shortfall is the only permanent part, so it is the only
@@ -126,7 +131,7 @@ nonisolated enum OutputHeldBackCopy {
         case .batching(let count):
             return [LocalizedStringResource(
                 "thread.outputs.heldBack.more",
-                defaultValue: "^[\(count) more file](inflect: true) stayed in the folder. Conduck brings back a batch at a time and picks up more each time it checks this reply.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)]
+                defaultValue: "^[\(count) more file](inflect: true) stayed in the folder. Checking again picks up more.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)]
         case .unattributed(let count):
             // NEITHER PROMISE. This row was written without its cause, so the
             // app knows a remainder existed and nothing about whether it can
@@ -134,7 +139,7 @@ nonisolated enum OutputHeldBackCopy {
             // either way.
             return [LocalizedStringResource(
                 "thread.outputs.heldBack.more.unknown",
-                defaultValue: "^[\(count) more file](inflect: true) stayed in the folder. Conduck can't tell whether checking again brings it back; it's still on your file server either way.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)]
+                defaultValue: "^[\(count) more file](inflect: true) stayed on your file server. Checking again may help.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)]
         }
     }
 
@@ -270,7 +275,7 @@ nonisolated enum OutputHeldBackCopy {
             // user can send to their own agent.
             return LocalizedStringResource(
                 "thread.outputs.heldBack.shape.overlong",
-                defaultValue: "Conduck left ^[\(count) file](inflect: true) alone because the name is longer than it can address. A shorter name comes back normally.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                defaultValue: "Ask your agent to shorten ^[\(count) long filename](inflect: true).", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .whitespaceBounded(let count):
             // THE SECOND BENIGN ONE, and the sentence names the space rather
             // than hedging to "whitespace": the guard that produced this class
@@ -286,7 +291,7 @@ nonisolated enum OutputHeldBackCopy {
             // "comes back normally" promise false. Asking is true either way.
             return LocalizedStringResource(
                 "thread.outputs.heldBack.shape.spaced",
-                defaultValue: "Conduck left ^[\(count) file](inflect: true) alone because the name starts or ends with a space. Ask your agent for the same name without it.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                defaultValue: "^[\(count) filename](inflect: true) had a space at the start or end. Ask your agent to remove it.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .unusable(let count):
             // The two mechanisms named are the real ones the REMAINING guards
             // test for — a separator or a `..` that reads as an instruction, a
@@ -297,7 +302,7 @@ nonisolated enum OutputHeldBackCopy {
             // shown to.
             return LocalizedStringResource(
                 "thread.outputs.heldBack.shape.unusable",
-                defaultValue: "Conduck left ^[\(count) file](inflect: true) alone because of how the name is written — a name other software could read as an instruction, or one that hides itself from a listing. There's nothing to review.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                defaultValue: "Conduck skipped ^[\(count) file](inflect: true). Other apps may hide it or read its name as an instruction.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         }
     }
 

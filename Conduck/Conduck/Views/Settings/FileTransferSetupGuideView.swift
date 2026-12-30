@@ -308,9 +308,8 @@ struct FileTransferSetupContent: View {
     /// verdict, so this screen, the editor's nav-row badge and the setup-success
     /// screen cannot disagree about a lane — and none of them can go green again
     /// on the next launch just because the session-scoped test result is gone.
-    /// The live staged result still drives the inline feedback line and the
-    /// checklist below, which is where a DRAFT tuple's verdict belongs (a draft
-    /// test is deliberately not persisted).
+    /// Live results below the Test button describe the draft. The status
+    /// above still describes the saved server after the draft changes.
     private var statusDisplay: (
         title: LocalizedStringResource, glyph: String, tint: Color,
         meaning: LocalizedStringResource?
@@ -565,30 +564,25 @@ struct FileTransferSetupContent: View {
                     LocalizedStringResource("fileTransfer.credential.header", defaultValue: "Server password", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
                     tip: GatewayFieldTips.fileServerPassword
                 )
-                // The helper says what to DO; what the password IS (and that
-                // Conduck signs in as `conduck`) lives in the field tip.
-                Text(LocalizedStringResource(
-                    "fileTransfer.credential.helper.v3",
-                    defaultValue: "Generate the password here, then give it to your file server — Quick connect does that for you."
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                // Replacement immediately writes to Keychain, independent of
+                // Save. Never present it as a way to see the old password.
+                Text(hasCredential
+                    ? LocalizedStringResource(
+                        "fileTransfer.credential.savedHidden",
+                        defaultValue: "Replacing the saved password updates Keychain immediately. Set the new password on your file server, then test again."
+                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                    : LocalizedStringResource(
+                        "fileTransfer.credential.helper.v3",
+                        defaultValue: "Generate the password here, then give it to your file server — Quick connect does that for you."
+                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     .font(.caption)
                     .foregroundStyle(AppColors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let secret = mintedSecret {
                     credentialValueRows(secret)
-                    regenerateButton
-                } else if hasCredential {
-                    Text(LocalizedStringResource(
-                        "fileTransfer.credential.savedHidden",
-                        defaultValue: "Password saved. Generate a new one to view it."
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // Breathing room so this status line doesn't crowd the helper
-                        // sentence above it (text-on-text otherwise reads cramped).
-                        .padding(.top, 8)
+                }
+                if hasCredential {
                     regenerateButton
                 } else {
                     generateButton
@@ -720,7 +714,7 @@ struct FileTransferSetupContent: View {
             mintCredential()
         } label: {
             Label(
-                LocalizedStringResource("fileTransfer.credential.generate", defaultValue: "Generate credential", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                LocalizedStringResource("fileTransfer.credential.generate", defaultValue: "Generate password", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
                 systemImage: "key.horizontal"
             )
             .font(.subheadline.weight(.semibold))
@@ -734,7 +728,7 @@ struct FileTransferSetupContent: View {
             mintCredential()
         } label: {
             Label(
-                LocalizedStringResource("fileTransfer.credential.regenerate", defaultValue: "Regenerate credential", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                LocalizedStringResource("fileTransfer.credential.regenerate", defaultValue: "Replace password", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
                 systemImage: "arrow.triangle.2.circlepath"
             )
             .font(.subheadline.weight(.semibold))
@@ -972,63 +966,37 @@ struct FileTransferSetupContent: View {
 
     // MARK: - Test Connection (draft probe; Save is the commit)
 
-    /// The action button + feedback, plus the staged failure checklist after a
-    /// failed test. The signature-gated verdict is derived ONCE here (it runs a
-    /// URL parse + fingerprint normalization) and threaded down — the body
-    /// re-evaluates on every URL keystroke, and each `displayedTest` read-site
-    /// would otherwise re-derive the whole draft signature.
+    /// One verdict for the draft, keyed to the exact settings that were tested.
+    /// The checklist already shows the cause and remedy at the affected stage.
+    /// Repeating them under the button can push the failing stage offscreen.
     private var actionGroup: some View {
         let test = displayedTest
         return VStack(alignment: .leading, spacing: 8) {
-            actionRow(test: test)
-            // A lane whose listing stage came back anything but a clean pass
-            // gets the checklist too, unasked — whether the server refused the
-            // method or the probe simply could not find out. It is the only
-            // surface that says WHICH stage was the partial one, and a user who
-            // has just been told their server is half-usable has an obvious next
-            // question the single status line cannot answer.
-            if test?.isUploadOnly == true || test?.listingUnverified != nil {
-                FileTransferStageChecklist(result: test)
-            }
-            // The staged checklist is diagnostic detail — surfaced only after a FAILED
-            // test (a fully passing lane stays a single "Server test passed" line).
-            if test?.success == false {
-                FileTransferStageChecklist(result: test)
-                // "Get help" affordance under the failure — shown only when the
-                // failing stage carries a code Diagnostics can help with (the
-                // failable `DiagnosticsFocus` init is the single filter). This
-                // setup body is never rendered inside Diagnostics itself (only the
-                // bare checklist is), so the peek isn't circular. Pass this lane's
-                // gateway `ref` so Diagnostics opens focused on it.
-                if let focus = DiagnosticsFocus(errorCode: test?.failure?.errorCode, ref: ref) {
-                    TroubleshootButton(focus: focus)
-                }
-            }
-        }
-        .padding(.vertical, 2)
-        // The bordered "Test Connection" button draws and hit-tests itself, and
-        // the feedback under it is prose — nothing here is one row-wide action,
-        // so the row supplies the inset and the floor and no wash.
-        .settingsCardPassiveRow()
-    }
-
-    /// One easy-to-find full-width secondary action. Feedback sits below it so a
-    /// long localized failure cannot squeeze the button into a narrow pill.
-    private func actionRow(test: FileTransferTestResult?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
             testButton
-            // `isUploadOnly` is listed EXPLICITLY rather than left to the
-            // `success == true && state != .ready` clause: an upload-only lane
-            // does reach `.ready` (uploads are genuinely available), so that
-            // clause hides it — and hiding it is precisely the failure mode
-            // being fixed, a lane whose limitation is never stated anywhere.
-            if testRunning
-                || test?.success == false
-                || test?.isUploadOnly == true
-                || test?.listingUnverified != nil
-                || (test?.success == true && state != .ready) {
-                statusFeedback(test: test)
-                    .fixedSize(horizontal: false, vertical: true)
+            if testRunning {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(LocalizedStringResource("fileTransfer.inline.checking", defaultValue: "Checking…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.textSecondary)
+                }
+            } else if let test {
+                if !test.success || test.isUploadOnly || test.listingUnverified != nil {
+                    // Partial passes always show the amber listing stage, even
+                    // when uploads work and the saved lane is already ready.
+                    FileTransferStageChecklist(result: test)
+                    if !test.success, let focus = DiagnosticsFocus(errorCode: test.failure?.errorCode, ref: ref) {
+                        TroubleshootButton(focus: focus)
+                    }
+                } else if state != .ready {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(AppColors.success)
+                        Text(LocalizedStringResource("fileTransfer.inline.fileServerReady", defaultValue: "Server test passed", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            .font(.subheadline)
+                            .foregroundStyle(AppColors.textSecondary)
+                    }
+                }
             }
             if !hasCredential {
                 Text(LocalizedStringResource(
@@ -1039,6 +1007,8 @@ struct FileTransferSetupContent: View {
                     .foregroundStyle(AppColors.textTertiary)
             }
         }
+        .padding(.vertical, 2)
+        .settingsCardPassiveRow()
     }
 
     /// "Test Connection" — probes the DRAFT URL + pin (with the stored
@@ -1073,86 +1043,6 @@ struct FileTransferSetupContent: View {
             "settings.fileTransfer.testConnection.button",
             defaultValue: "Test file server"
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-    }
-
-    /// Spinner while running, green "Server test passed" on a full pass, or a red
-    /// error summary on failure (the staged breakdown shows below on failure).
-    /// Takes the already-derived signature-gated verdict — editing the URL or
-    /// pin makes the feedback go dark instead of describing a config the probe
-    /// never saw.
-    @ViewBuilder
-    private func statusFeedback(test: FileTransferTestResult?) -> some View {
-        if testRunning {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(LocalizedStringResource("fileTransfer.inline.checking", defaultValue: "Checking…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.textSecondary)
-            }
-        } else if let test {
-            if test.listingUnverified != nil {
-                // THE FOURTH ANSWER: uploads proven, the other direction not
-                // measured. It must not borrow the green line (which would claim
-                // a check that never completed) nor the amber upload-only one
-                // (which would claim the server refused). It asks for a retry,
-                // because unlike a structural refusal a retry can genuinely
-                // change this one.
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(AppColors.warning)
-                    Text(LocalizedStringResource(
-                        "fileTransfer.inline.listingUnchecked",
-                        defaultValue: "Sending files works. Conduck couldn't check whether files can come back — try the test again.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.textSecondary)
-                        .multilineTextAlignment(.leading)
-                }
-            } else if test.isUploadOnly {
-                // THE THIRD ANSWER, and it must not borrow either of the other
-                // two. Green "Server test passed" would let the user go on
-                // expecting files back from an agent; a red failure would send
-                // them debugging a file server that works. So it states the two
-                // halves separately, in the order they matter: what works, then
-                // what does not.
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(AppColors.warning)
-                    Text(LocalizedStringResource(
-                        "fileTransfer.inline.uploadOnly",
-                        defaultValue: "Sending files works. This server can't list folders, so files the agent creates won't come back on their own — you'll still find them on the server.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.textSecondary)
-                        .multilineTextAlignment(.leading)
-                }
-            } else if test.success {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(AppColors.success)
-                    Text(LocalizedStringResource("fileTransfer.inline.fileServerReady", defaultValue: "Server test passed", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.textSecondary)
-                }
-            } else {
-                HStack(spacing: 6) {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(AppColors.error)
-                    failureMessage(test: test)
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.error)
-                        .multilineTextAlignment(.leading)
-                }
-            }
-        }
-    }
-
-    /// Cause AND remedy: this inline line is the only place the guide reports a
-    /// failed test, so dropping `recoverySuggestion` would strand a terminal
-    /// refusal (a certificate this device won't accept) with no next step.
-    private func failureMessage(test: FileTransferTestResult?) -> Text {
-        if let failure = test?.failure {
-            return Text(verbatim: failure.descriptionWithRecovery(for: ref))
-        }
-        return Text(LocalizedStringResource("fileTransfer.inline.failed", defaultValue: "Test failed", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
     }
 
     // MARK: - Forget

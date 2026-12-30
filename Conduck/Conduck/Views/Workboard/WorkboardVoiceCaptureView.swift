@@ -393,7 +393,7 @@ struct WorkboardVoiceCaptureView: View {
         Label(
             LocalizedStringResource(
                 "workboard.voice.privacy",
-                defaultValue: "Your recording stays on this device while it becomes words, and the words go to your private desk. The audio goes only to the speech provider you chose, and only to be turned into words — never into a conversation, and never through a server of ours."
+                defaultValue: "Work saves the text. Audio can stay here for retry until you save or discard the note. It goes only to your chosen speech provider for transcription, never into a conversation."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
             systemImage: "lock.shield"
         )

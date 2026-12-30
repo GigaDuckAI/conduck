@@ -420,35 +420,6 @@
         }
       }
     },
-    "Conduck is turned off for Apple Watch. Enable it in iPhone Settings." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Conduck is turned off for Apple Watch. Enable it in iPhone Settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Watch 上的 Conduck 已关闭，请在 iPhone 设置中启用。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck está desactivado para Apple Watch. Actívalo en los ajustes del iPhone."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple WatchでConduckが無効になっています。iPhoneの設定で有効にしてください。"
-          }
-        }
-      }
-    },
     "Conversation" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -648,35 +619,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "録音を開始できませんでした。"
-          }
-        }
-      }
-    },
-    "Couldn't connect to the internet. If your iPhone is nearby, your watch may be using its connection. Make sure the iPhone is online, or turn it off, then try again so your watch uses its own Wi-Fi." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Couldn't connect to the internet. If your iPhone is nearby, your watch may be using its connection. Make sure the iPhone is online, or turn it off, then try again so your watch uses its own Wi-Fi."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法连接互联网。如果 iPhone 在附近，手表可能正在使用它的网络。请确认 iPhone 已联网，或将它关机后重试，让手表使用自己的 Wi-Fi。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo conectar a internet. Si tu iPhone está cerca, el reloj puede estar usando su conexión. Comprueba que el iPhone tenga conexión, o apágalo y vuelve a intentarlo para que el reloj use su propio Wi-Fi."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "インターネットに接続できませんでした。iPhoneが近くにある場合、Watchはその接続を使っている可能性があります。iPhoneがオンラインであることを確認するか、iPhoneの電源を切って再試行し、Watch自身のWi-Fi接続を使ってください。"
           }
         }
       }
@@ -1062,35 +1004,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバーから応答がありませんでした。"
-          }
-        }
-      }
-    },
-    "Nothing matches that search." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Nothing matches that search."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有符合搜索条件的内容。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No hay coincidencias para esa búsqueda."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "検索に一致する結果はありません。"
           }
         }
       }
@@ -1560,28 +1473,6 @@
         }
       }
     },
-    "Still answering your last question." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仍在回复上一个问题。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún respondiendo a tu última pregunta."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "前の質問に回答中です。"
-          }
-        }
-      }
-    },
     "Stop" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1607,35 +1498,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "停止"
-          }
-        }
-      }
-    },
-    "Tap to Stop" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Tap to Stop"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "轻点停止"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toca para detener"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タップして停止"
           }
         }
       }
@@ -1810,35 +1672,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "再試行"
-          }
-        }
-      }
-    },
-    "Turned off for Apple Watch. Enable it in iPhone Settings." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Turned off for Apple Watch. Enable it in iPhone Settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Watch 功能已关闭，请在 iPhone 设置中启用。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desactivado para Apple Watch. Actívalo en los ajustes del iPhone."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Watchでは無効です。iPhoneの設定で有効にしてください。"
           }
         }
       }
@@ -8696,6 +8529,34 @@
         }
       }
     },
+    "watch.ask.disabled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask is turned off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提问功能已关闭。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preguntar está desactivado."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問機能はオフです。"
+          }
+        }
+      }
+    },
     "watch.attachment.location" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -8928,6 +8789,34 @@
         }
       }
     },
+    "watch.capture.stopAndSend" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop & Send"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止并发送"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar y enviar"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止して送信"
+          }
+        }
+      }
+    },
     "watch.conversations.empty.hint" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8982,6 +8871,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "閉じる"
+          }
+        }
+      }
+    },
+    "watch.error.offline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline. Your watch may be using your iPhone. Check Wi-Fi or cellular on both."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法联网。手表可能在使用 iPhone 的网络。请检查两台设备的 Wi-Fi 或蜂窝网络。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin internet. El reloj puede usar la conexión del iPhone. Comprueba el wifi o los datos en ambos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフラインです。WatchがiPhoneの回線を使っている可能性があります。両方のWi-Fiやモバイル通信を確認してください。"
           }
         }
       }
@@ -9160,60 +9077,31 @@
         }
       }
     },
-    "watch.work.capture.cancel" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Cancel"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancelar"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "キャンセル"
-          }
-        }
-      }
-    },
     "watch.work.capture.deferred" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Saved on your watch. It reaches Work when your iPhone is nearby."
+            "state" : "translated",
+            "value" : "Saved on your watch. Waiting for your iPhone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存到手表，iPhone 靠近时将送入工作台。"
+            "value" : "录音已保存在手表上，正在等待连接 iPhone。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guardado en tu reloj. Llegará a Trabajo cuando tu iPhone esté cerca."
+            "value" : "Guardado en el reloj. Esperando al iPhone."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Watchに保存しました。iPhoneが近くにあるとワークスペースに届きます。"
+            "value" : "Watchに保存しました。iPhoneへの接続を待っています。"
           }
         }
       }
@@ -9252,7 +9140,7 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
+            "state" : "translated",
             "value" : "Add to Work"
           }
         },
@@ -9265,7 +9153,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Añadir a Trabajo"
+            "value" : "Trabajo"
           }
         },
         "ja" : {
@@ -9306,59 +9194,57 @@
       }
     },
     "watch.work.capture.savedWithoutWords" : {
-      "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Kept on your iPhone. Nothing reaches Work until the words land."
+            "state" : "translated",
+            "value" : "Audio saved on iPhone. Retry there to add the note to Work."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存在 iPhone 上，转写文本到达后才会添加到工作台。"
+            "value" : "录音已保存在 iPhone 上。请在 iPhone 上重试，将笔记添加到工作台。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conservado en tu iPhone. Nada llega a Trabajo hasta que esté transcrito."
+            "value" : "Audio en el iPhone. Reintenta guardar la nota allí."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhoneに保存されています。文字起こしが届くまでワークスペースには追加されません。"
+            "value" : "録音はiPhoneに保存済みです。メモをワークスペースに追加するにはiPhoneで再試行してください。"
           }
         }
       }
     },
     "watch.work.capture.savedWordsOnly" : {
-      "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Saved the words to Work. Update Conduck on your iPhone to keep recordings."
+            "state" : "translated",
+            "value" : "Only the transcript was saved to Work."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文字已保存到工作台。如需保留录音，请更新 iPhone 上的 Conduck。"
+            "value" : "仅将转写文本保存到了工作台。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Texto guardado en Trabajo. Actualiza Conduck en tu iPhone para conservar las grabaciones."
+            "value" : "Solo se guardó la transcripción en Trabajo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文字起こしをワークスペースに保存しました。録音を保存するには、iPhoneのConduckを更新してください。"
+            "value" : "ワークスペースには文字起こしだけを保存しました。"
           }
         }
       }
@@ -9392,89 +9278,30 @@
         }
       }
     },
-    "watch.work.capture.starting" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Starting…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在启动…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Iniciando…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開始中…"
-          }
-        }
-      }
-    },
     "watch.work.capture.stop" : {
-      "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Tap to Stop"
+            "state" : "translated",
+            "value" : "Stop & Save"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "轻点停止"
+            "value" : "停止并保存"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca para detener"
+            "value" : "Parar y guardar"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タップして停止"
-          }
-        }
-      }
-    },
-    "watch.work.capture.timeLeft" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "1 min left"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还剩 1 分钟"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Queda 1 min"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "残り1分"
+            "value" : "停止して保存"
           }
         }
       }
@@ -9538,59 +9365,57 @@
       }
     },
     "watch.work.notification.savedWithoutWords" : {
-      "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Kept on your iPhone. Nothing reaches Work until the words land."
+            "state" : "translated",
+            "value" : "Audio saved on iPhone. Retry there to add the note to Work."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存在 iPhone 上，转写文本到达后才会添加到工作台。"
+            "value" : "录音已保存在 iPhone 上。请在 iPhone 上重试，将笔记添加到工作台。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conservado en tu iPhone. Nada llega a Trabajo hasta que esté transcrito."
+            "value" : "Audio en el iPhone. Vuelve a intentar guardar la nota en Trabajo desde allí."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhoneに保存されています。文字起こしが届くまでワークスペースには追加されません。"
+            "value" : "録音はiPhoneに保存済みです。メモをワークスペースに追加するにはiPhoneで再試行してください。"
           }
         }
       }
     },
     "watch.work.notification.wordsOnly" : {
-      "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Saved the words to Work. Update Conduck on your iPhone to keep recordings."
+            "state" : "translated",
+            "value" : "Only the transcript was saved to Work."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文字已保存到工作台。如需保留录音，请更新 iPhone 上的 Conduck。"
+            "value" : "仅将转写文本保存到了工作台。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Texto guardado en Trabajo. Actualiza Conduck en tu iPhone para conservar las grabaciones."
+            "value" : "Solo se guardó la transcripción en Trabajo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文字起こしをワークスペースに保存しました。録音を保存するには、iPhoneのConduckを更新してください。"
+            "value" : "ワークスペースには文字起こしだけを保存しました。"
           }
         }
       }

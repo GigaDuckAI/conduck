@@ -12,14 +12,14 @@ nonisolated enum ContentSyncPresentationPolicy {
 
     static func explanation(enabled: Bool) -> LocalizedStringResource {
         enabled
-            ? LocalizedStringResource("settings.contentSync.explanation.on", defaultValue: "Conversations, Work, files and usage records sync across your devices. This choice applies across your devices. Settings and keys continue to sync when available.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-            : LocalizedStringResource("settings.contentSync.explanation.off", defaultValue: "Automatic content sync is turned off across your devices as they receive this change. Content already on each device and in iCloud is kept. Settings and keys continue to sync when available.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            ? LocalizedStringResource("settings.contentSync.explanation.on", defaultValue: "Includes chats, Work, eligible files and usage history on all your devices. Settings and keys sync separately.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            : LocalizedStringResource("settings.contentSync.explanation.off", defaultValue: "Each device stops syncing content when it gets this change. Copies stay on your devices and in iCloud. Settings and keys sync separately.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     }
 
     static func confirmation(enabling: Bool) -> LocalizedStringResource {
         enabling
-            ? LocalizedStringResource("settings.contentSync.enable.message", defaultValue: "Content created or changed on any of your devices while sync was off will sync with the current iCloud account, including edits and deletions. Content already in iCloud will become available again as your devices receive this change.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-            : LocalizedStringResource("settings.contentSync.disable.message", defaultValue: "Conversations, Work, files and usage records will stop syncing as your devices receive this change. Content already on each device and in iCloud is kept. This does not free iCloud storage.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            ? LocalizedStringResource("settings.contentSync.enable.message", defaultValue: "New content, edits and deletions made on any of your devices while sync was off will sync with the current iCloud account. Existing iCloud content will appear again.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            : LocalizedStringResource("settings.contentSync.disable.message", defaultValue: "Each device stops syncing chats, Work, files and usage history when it gets this change. Copies stay on your devices and in iCloud. This won’t free up iCloud storage.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     }
 
     static func missingFileSummary(enabled: Bool) -> LocalizedStringResource {

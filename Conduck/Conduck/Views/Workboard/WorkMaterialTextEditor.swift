@@ -75,6 +75,10 @@ final class WorkMaterialTextEditorSession: Identifiable {
     private(set) var isSaving = false
     private(set) var isLoading = false
     private(set) var errorMessage: String?
+    // Neither a vanished record nor an obsolete revision can accept another
+    // write. Keep transient failures retryable without replacing the draft.
+    private enum SaveBlock { case missing, changed }
+    private var saveBlock: SaveBlock?
     @ObservationIgnored private let dependencies: WorkMaterialTextEditingDependencies
 
     init(material: WorkboardMaterialSnapshot, field: WorkMaterialTextField,
@@ -91,12 +95,13 @@ final class WorkMaterialTextEditorSession: Identifiable {
 
     var isDirty: Bool { text != saved.value(for: id.field) }
     var isBusy: Bool { isSaving || isLoading }
+    var materialMissing: Bool { saveBlock == .missing }
+    var canSave: Bool { isDirty && !isBusy && saveBlock == nil }
 
     /// Called on editor presentation. Unsaved drafts always win over a refresh.
     func loadLatest(discardDraft: Bool = false) async {
         guard !isBusy, discardDraft || !isDirty else { return }
         isLoading = true
-        errorMessage = nil
         let before = text
         defer { isLoading = false }
         do {
@@ -105,15 +110,19 @@ final class WorkMaterialTextEditorSession: Identifiable {
             // of the retained session. That edit must not be overwritten.
             guard text == before else { return }
             saved = latest
+            saveBlock = nil
+            errorMessage = nil
             text = latest.value(for: id.field)
         } catch {
-            errorMessage = error.localizedDescription
+            recordFailure(error, fallback: LocalizedStringResource(
+                "workboard.material.notes.loadFailed", defaultValue: "Couldn’t load the saved text.",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
     }
 
     @discardableResult
     func save() async -> Bool {
-        guard !isBusy else { return false }
+        guard !isBusy, saveBlock == nil else { return false }
         guard isDirty else { return true }
         guard id.field != .source || allowsSourceEditing else { return false }
         isSaving = true
@@ -132,8 +141,26 @@ final class WorkMaterialTextEditorSession: Identifiable {
             if text == submittedText { text = accepted.value(for: id.field) }
             return true
         } catch {
-            errorMessage = error.localizedDescription
+            recordFailure(error, fallback: LocalizedStringResource(
+                "workboard.material.notes.saveFailed", defaultValue: "Couldn’t save your changes.",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             return false
+        }
+    }
+
+    private func recordFailure(_ error: Error, fallback: LocalizedStringResource) {
+        switch error {
+        case WorkboardStoreError.staleRevision:
+            saveBlock = .changed
+            errorMessage = String(localized: "workboard.material.notes.changed", defaultValue: "This material changed while you were editing.",
+                                  bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        case WorkboardStoreError.materialNotFound:
+            saveBlock = .missing
+            errorMessage = WorkboardLiveRepositoryError.itemNotFound.localizedDescription
+        case WorkboardStoreError.contentTooLong:
+            errorMessage = error.localizedDescription
+        default:
+            errorMessage = String(localized: fallback)
         }
     }
 
@@ -141,13 +168,71 @@ final class WorkMaterialTextEditorSession: Identifiable {
         guard !isBusy else { return }
         text = saved.value(for: id.field)
         errorMessage = nil
+        saveBlock = nil
+    }
+}
+
+/// An initial read failure has no edits to discard. Only ask for confirmation
+/// when loading the saved version would replace something the person typed.
+private struct WorkMaterialTextRecovery: View {
+    let session: WorkMaterialTextEditorSession
+    @State private var confirmsReload = false
+    @State private var copied = false
+
+    var body: some View {
+        if let error = session.errorMessage {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: error).foregroundStyle(.red)
+                if session.materialMissing {
+                    // There is nothing to load or save against. Let the user
+                    // recover the last local text before leaving the editor.
+                    if !session.text.isEmpty {
+                        Text(verbatim: session.text)
+                            .lineLimit(8)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button {
+                            Pasteboard.copy(session.text)
+                            copied = true
+                        } label: {
+                            if copied {
+                                Label(LocalizedStringResource(
+                                    "bubble.copy.copied", defaultValue: "Copied",
+                                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
+                                ), systemImage: "checkmark")
+                            } else {
+                                Label(LocalizedStringResource(
+                                    "workboard.material.notes.copy", defaultValue: "Copy text",
+                                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
+                                ), systemImage: "doc.on.doc")
+                            }
+                        }.buttonStyle(.bordered)
+                    }
+                } else if session.isDirty {
+                    Text(LocalizedStringResource("workboard.material.notes.draftKept", defaultValue: "Copy any edits you want to keep before loading the saved text.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .font(.caption).foregroundStyle(AppColors.textSecondary)
+                    Button(LocalizedStringResource("workboard.material.notes.reload", defaultValue: "Load saved text…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
+                        confirmsReload = true
+                    }.buttonStyle(.bordered)
+                } else {
+                    Button(LocalizedStringResource("workboard.material.notes.reloadAction", defaultValue: "Load saved text", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
+                        Task { await session.loadLatest() }
+                    }.buttonStyle(.bordered)
+                }
+            }
+            .disabled(session.isBusy)
+            .confirmationDialog(Text(LocalizedStringResource("workboard.material.notes.reloadConfirm", defaultValue: "Replace your changes with the saved text?", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)), isPresented: $confirmsReload, titleVisibility: .visible) {
+                Button(LocalizedStringResource("workboard.material.notes.reloadAction", defaultValue: "Load saved text", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), role: .destructive) {
+                    Task { await session.loadLatest(discardDraft: true) }
+                }
+            }
+        }
     }
 }
 
 struct WorkMaterialTextEditor: View {
     @Bindable var session: WorkMaterialTextEditorSession
     @Environment(\.dismiss) private var dismiss
-    @State private var confirmsReload = false
 
     private var heading: LocalizedStringResource {
         if session.id.field == .annotation {
@@ -163,27 +248,22 @@ struct WorkMaterialTextEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(verbatim: session.title).font(.headline)
-                    if session.id.field == .annotation {
+                    if session.id.field == .annotation && !session.materialMissing {
                         Text(LocalizedStringResource("workboard.material.notes.explanation", defaultValue: "Keep context with this material. These notes are included when you bring it into a new conversation.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             .font(.callout).foregroundStyle(AppColors.textSecondary)
                     }
-                    TextField(text: $session.text, axis: .vertical) {
-                        Text(LocalizedStringResource("workboard.material.notes.placeholder", defaultValue: "Write here…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    if !session.materialMissing {
+                        TextField(text: $session.text, axis: .vertical) {
+                            Text(LocalizedStringResource("workboard.material.notes.placeholder", defaultValue: "Write here…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        }
+                        .lineLimit(10...30)
+                        .padding(16)
+                        .background(AppColors.cardBackgroundElevated, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel(Text(heading))
+                        .accessibilityIdentifier("workboard-material-text-editor")
                     }
-                    .lineLimit(10...30)
-                    .padding(16)
-                    .background(AppColors.cardBackgroundElevated, in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityLabel(Text(heading))
-                    .accessibilityIdentifier("workboard-material-text-editor")
                     if session.isLoading { ProgressView() }
-                    if let error = session.errorMessage {
-                        Text(verbatim: error).font(.callout).foregroundStyle(.red)
-                        Text(LocalizedStringResource("workboard.material.notes.draftKept", defaultValue: "Your changes are still here. Try saving again, or load the saved text to replace your changes.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                            .font(.caption).foregroundStyle(AppColors.textSecondary)
-                        Button(LocalizedStringResource("workboard.material.notes.reload", defaultValue: "Load saved text…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
-                            confirmsReload = true
-                        }.inlineLinkButton()
-                    }
+                    WorkMaterialTextRecovery(session: session).font(.callout)
                 }
                 .padding(20)
                 .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
@@ -198,20 +278,17 @@ struct WorkMaterialTextEditor: View {
                         session.cancel(); dismiss()
                     }.disabled(session.isBusy)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(LocalizedStringResource("common.save", defaultValue: "Save", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
-                        Task { if await session.save(), !session.isDirty { dismiss() } }
-                    }.disabled(session.isBusy || !session.isDirty)
+                if !session.materialMissing {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(LocalizedStringResource("common.save", defaultValue: "Save", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
+                            Task { if await session.save(), !session.isDirty { dismiss() } }
+                        }.disabled(!session.canSave)
+                    }
                 }
             }
         }
         .interactiveDismissDisabled(session.isDirty || session.isBusy)
         .task { await session.loadLatest() }
-        .confirmationDialog(Text(LocalizedStringResource("workboard.material.notes.reloadConfirm", defaultValue: "Replace your changes with the saved text?", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)), isPresented: $confirmsReload, titleVisibility: .visible) {
-            Button(LocalizedStringResource("workboard.material.notes.reloadAction", defaultValue: "Load saved text", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), role: .destructive) {
-                Task { await session.loadLatest(discardDraft: true) }
-            }
-        }
         #if os(macOS)
         .frame(minWidth: 420, idealWidth: 560, minHeight: 440)
         #endif
@@ -222,44 +299,35 @@ struct WorkMaterialTextEditor: View {
 struct WorkMaterialInlineNotesEditor: View {
     @Bindable var session: WorkMaterialTextEditorSession
     let onFinish: () -> Void
-    @State private var confirmsReload = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(LocalizedStringResource("workdesk.material.notes.title", defaultValue: "Your notes", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 .font(.subheadline.weight(.semibold))
-            TextField(text: $session.text, axis: .vertical) {
-                Text(LocalizedStringResource("workboard.material.notes.placeholder", defaultValue: "Write here…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            if !session.materialMissing {
+                TextField(text: $session.text, axis: .vertical) {
+                    Text(LocalizedStringResource("workboard.material.notes.placeholder", defaultValue: "Write here…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                }
+                .lineLimit(3...8)
+                .padding(12)
+                .background(AppColors.cardBackgroundElevated, in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityLabel(Text(LocalizedStringResource("workdesk.material.notes.title", defaultValue: "Your notes", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
+                .disabled(session.isBusy)
             }
-            .lineLimit(3...8)
-            .padding(12)
-            .background(AppColors.cardBackgroundElevated, in: RoundedRectangle(cornerRadius: 10))
-            .accessibilityLabel(Text(LocalizedStringResource("workdesk.material.notes.title", defaultValue: "Your notes", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
-            .disabled(session.isBusy)
-            if let error = session.errorMessage {
-                Text(verbatim: error).font(.caption).foregroundStyle(.red)
-                Text(LocalizedStringResource("workboard.material.notes.draftKept", defaultValue: "Your changes are still here. Try saving again, or load the saved text to replace your changes.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .font(.caption).foregroundStyle(AppColors.textSecondary)
-                Button(LocalizedStringResource("workboard.material.notes.reload", defaultValue: "Load saved text…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
-                    confirmsReload = true
-                }.inlineLinkButton().disabled(session.isBusy)
-            }
+            WorkMaterialTextRecovery(session: session).font(.caption)
             HStack {
                 if session.isBusy { ProgressView().controlSize(.small) }
                 Spacer()
                 Button(LocalizedStringResource("common.cancel", defaultValue: "Cancel", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
                     session.cancel(); onFinish()
                 }.inlineLinkButton().disabled(session.isBusy)
-                Button(LocalizedStringResource("common.save", defaultValue: "Save", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
-                    Task { if await session.save(), !session.isDirty { onFinish() } }
-                }.buttonStyle(.borderedProminent).disabled(session.isBusy || !session.isDirty)
+                if !session.materialMissing {
+                    Button(LocalizedStringResource("common.save", defaultValue: "Save", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
+                        Task { if await session.save(), !session.isDirty { onFinish() } }
+                    }.buttonStyle(.borderedProminent).disabled(!session.canSave)
+                }
             }
         }
         .task { await session.loadLatest() }
-        .confirmationDialog(Text(LocalizedStringResource("workboard.material.notes.reloadConfirm", defaultValue: "Replace your changes with the saved text?", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)), isPresented: $confirmsReload, titleVisibility: .visible) {
-            Button(LocalizedStringResource("workboard.material.notes.reloadAction", defaultValue: "Load saved text", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), role: .destructive) {
-                Task { await session.loadLatest(discardDraft: true) }
-            }
-        }
     }
 }

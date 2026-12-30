@@ -248,7 +248,7 @@ struct ShareView: View {
             .sorted { $0.lastActivityAt > $1.lastActivityAt }
     }
 
-    /// The legacy "New conversation" row shows only when NO snapshot decoded —
+    /// The default-gateway fallback shows only when NO snapshot decoded —
     /// the roster is unknown, not empty (`ShareTargetFilter`, unit-tested).
     private var showsLegacyRow: Bool {
         ShareTargetFilter.showsLegacyNewConversationRow(snapshotDecoded: snapshot != nil)
@@ -585,30 +585,32 @@ struct ShareView: View {
 
     @ViewBuilder
     private var newConversationRows: some View {
-        // Single configured gateway → one clean collapsed "New conversation" row
-        // (no per-gateway clutter), but ONLY when not searching: while searching we
-        // render the gateway by its displayName so the query can match it.
+        // The section header already says “New conversation”. Name the
+        // gateway in the row, including when there is just one. VoiceOver
+        // keeps the context when it lands directly on a row.
         if query.isEmpty, configuredGateways.count == 1, let only = configuredGateways.first {
             let target = ShareTarget.newConversation(gatewayRef: only.ref)
             targetRow(
                 badge: badge(monogram: "+", fill: Palette.teal),
-                title: Strings.newConversation,
+                title: only.displayName.isEmpty ? Strings.newConversation : only.displayName,
                 subtitle: nil,
                 selectable: true,
                 isSelected: destination == target,
                 action: { destination = target }
             )
+            .accessibilityValue(Text(Strings.newConversation))
         } else {
             ForEach(filteredGateways, id: \.ref) { gateway in
                 let target = ShareTarget.newConversation(gatewayRef: gateway.ref)
                 targetRow(
                     badge: badge(monogram: gateway.monogram, fill: color(hex: gateway.colorHex)),
-                    title: gateway.displayName,
-                    subtitle: Strings.newConversation,
+                    title: gateway.displayName.isEmpty ? Strings.newConversation : gateway.displayName,
+                    subtitle: nil,
                     selectable: true,
                     isSelected: destination == target,
                     action: { destination = target }
                 )
+                .accessibilityValue(Text(Strings.newConversation))
             }
         }
     }
@@ -640,9 +642,9 @@ struct ShareView: View {
     /// sheet never named, so it is never picked for the person.
     private var legacyNewConversationRow: some View {
         targetRow(
-            badge: badge(monogram: "+", fill: Palette.teal),
-            title: Strings.newConversation,
-            subtitle: nil,
+            badge: badge(monogram: "…", fill: Palette.neutralBadge),
+            title: Strings.defaultGateway,
+            subtitle: Strings.defaultGatewayDetail,
             selectable: true,
             isSelected: destination == .newConversation(gatewayRef: nil),
             action: { destination = .newConversation(gatewayRef: nil) }
@@ -698,13 +700,12 @@ struct ShareView: View {
                     Text(title)
                         .font(.callout)
                         .foregroundStyle(Palette.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(showsLegacyRow ? nil : 1)
                         .truncationMode(.tail)
                     if let subtitle {
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(Palette.textTertiary)
-                            .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
@@ -823,11 +824,13 @@ struct ShareView: View {
         .background(Palette.background)
     }
 
-    /// The two actions. Side by side at normal text sizes; stacked (Send first) at
-    /// an accessibility size, where a half-width button cannot hold its label.
+    /// When no chat can receive this share, give Work the whole row.
+    /// Keep its distinct styling and shortcut even when it stands alone.
     @ViewBuilder
     private var floorActions: some View {
-        if dynamicTypeSize.isAccessibilitySize {
+        if showsNoAILine {
+            workColumn
+        } else if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: 10) {
                 sendButton
                 workColumn
@@ -849,7 +852,8 @@ struct ShareView: View {
             Text(Strings.nothingSent)
                 .font(.caption2)
                 .foregroundStyle(Palette.textTertiary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
                 .accessibilityHidden(true)
         }
     }
@@ -875,7 +879,7 @@ struct ShareView: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .frame(minHeight: 42)
+            .frame(minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Palette.elevated)
@@ -913,7 +917,7 @@ struct ShareView: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .frame(minHeight: 42)
+            .frame(minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Palette.amber)
@@ -1072,6 +1076,12 @@ struct ShareView: View {
         static var clearSearch: String { String(localized: "share.search.clear",
             defaultValue: "Clear search", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
             comment: "Accessibility label for the clear-search button in the Share Extension") }
+        static var defaultGateway: String { String(localized: "share.target.defaultGateway",
+            defaultValue: "Default gateway", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
+            comment: "Fallback destination when no list of gateways or recent chats is available") }
+        static var defaultGatewayDetail: String { String(localized: "share.target.defaultGateway.detail",
+            defaultValue: "May continue an existing chat.", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
+            comment: "The default gateway may append this share to an existing chat") }
         static var newConversation: String { String(localized: "share.target.newConversation",
             defaultValue: "New conversation", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
             comment: "Picker row that starts a brand-new conversation") }

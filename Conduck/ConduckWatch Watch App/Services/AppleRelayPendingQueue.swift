@@ -1250,12 +1250,12 @@ final class AppleRelayPendingQueue {
         case .workRecordingOnly:
             body = String(
                 localized: "watch.work.notification.savedWithoutWords",
-                defaultValue: "Kept on your iPhone. Nothing reaches Work until the words land."
+                defaultValue: "Audio saved on iPhone. Retry there to add the note to Work."
             , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         case .workWordsOnly:
             body = String(
                 localized: "watch.work.notification.wordsOnly",
-                defaultValue: "Saved the words to Work. Update Conduck on your iPhone to keep recordings."
+                defaultValue: "Only the transcript was saved to Work."
             , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         }
         let content = UNMutableNotificationContent()

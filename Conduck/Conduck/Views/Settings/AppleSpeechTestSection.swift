@@ -34,6 +34,35 @@ struct AppleSpeechTestSection: View {
         viewModel.appleTestCanRecord
     }
 
+    /// Waiting helps only while the selected engine is preparing. A failed
+    /// install already offers a retry in its row. An unsupported language
+    /// needs a different choice, and a synced engine may need a download.
+    private var setupHint: LocalizedStringResource? {
+        let engine = viewModel.effectiveAppleEngine
+        let state = engine == .dictation
+            ? viewModel.appleStandardModelState
+            : viewModel.appleModelStates[viewModel.appleTargetKey]
+        switch state {
+        case .failed(_, false):
+            return LocalizedStringResource(
+                "settings.voice.apple.test.chooseLanguage",
+                defaultValue: "Choose another language in Voice → Speech-to-Text → Language hint.",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        case .notDownloaded where engine == .highQuality:
+            return LocalizedStringResource(
+                "settings.voice.apple.test.downloadModel",
+                defaultValue: "Download the model under Higher accuracy to record a test.",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        case .notDownloaded, .downloading, nil:
+            return LocalizedStringResource(
+                "settings.voice.apple.test.needsModel",
+                defaultValue: "Setting up voice for this language — try again in a moment.",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        case .installed, .failed:
+            return nil
+        }
+    }
+
     var body: some View {
         Section {
             content
@@ -90,13 +119,10 @@ struct AppleSpeechTestSection: View {
             .buttonStyle(.bordered)
             .disabled(!canRecord)
 
-            if !canRecord {
-                Text(LocalizedStringResource(
-                    "settings.voice.apple.test.needsModel",
-                    defaultValue: "Setting up voice for this language — try again in a moment."
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                .font(.caption)
-                .foregroundStyle(AppColors.textTertiary)
+            if !canRecord, let setupHint {
+                Text(setupHint)
+                    .font(.caption)
+                    .foregroundStyle(AppColors.textSecondary)
             }
         }
     }

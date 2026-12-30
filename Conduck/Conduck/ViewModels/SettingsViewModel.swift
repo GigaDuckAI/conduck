@@ -2527,7 +2527,7 @@ final class SettingsViewModel {
 
     static var gatewayLimitMessage: String {
         String(localized: "settings.remoteAgent.freeLimit.message",
-               defaultValue: "Your free plan includes three active gateways. Upgrade to Pro for unlimited gateways, or manage your free selection. OpenRouter is always available.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+               defaultValue: "The free plan allows three active gateways. Choose which ones to use or get unlimited gateways with Pro. OpenRouter doesn’t count toward the limit.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
     }
 
     /// Cached custom rows, including unsaved drafts. This is a roster count,

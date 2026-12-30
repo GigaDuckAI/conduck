@@ -518,17 +518,17 @@ struct ProviderConfigBody: View {
         case (true, true):
             Text(LocalizedStringResource(
                 "settings.voice.access.clearKey.message.active",
-                defaultValue: "Speech-to-text and text-to-speech for \(metadata.displayName) will stop working until you add a key again. Conduck switches speech-to-text back to Apple on-device and the reply voice back to the Apple voice, on this device and on your Apple Watch."
+                defaultValue: "Without a key, \(metadata.displayName) can’t transcribe or read replies aloud. Both switch to Apple here and on Apple Watch after sync."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case (true, false):
             Text(LocalizedStringResource(
                 "settings.voice.access.clearKey.message.activeSTT",
-                defaultValue: "Speech-to-text and text-to-speech for \(metadata.displayName) will stop working until you add a key again. Conduck switches speech-to-text back to Apple on-device, on this device and on your Apple Watch."
+                defaultValue: "Without a key, \(metadata.displayName) can’t transcribe or read replies aloud. Only transcription switches to Apple here and on Apple Watch after sync."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case (false, true):
             Text(LocalizedStringResource(
                 "settings.voice.access.clearKey.message.activeTTS",
-                defaultValue: "Speech-to-text and text-to-speech for \(metadata.displayName) will stop working until you add a key again. Conduck reads replies in the Apple voice instead, on this device and on your Apple Watch."
+                defaultValue: "Without a key, \(metadata.displayName) can’t transcribe or read replies aloud. Only spoken replies switch to Apple here and on Apple Watch after sync."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case (false, false):
             Text(LocalizedStringResource(

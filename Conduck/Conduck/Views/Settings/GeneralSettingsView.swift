@@ -147,12 +147,12 @@ struct GeneralSettingsView: View {
             if DeviceCapabilities.isiPad {
                 Text(LocalizedStringResource(
                     "settings.quickCapture.footer.ipad",
-                    defaultValue: "Applies to asks from Control Center or the Lock Screen on this iPad. In-app messages use the conversation you have open."
+                    defaultValue: "Applies to quick requests on this iPad. In Conduck, messages go to the open chat."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             } else {
                 Text(LocalizedStringResource(
                     "settings.quickCapture.footer.iphone",
-                    defaultValue: "Applies to asks from the Action Button, Lock Screen, or Control Center on this iPhone. In-app messages use the conversation you have open."
+                    defaultValue: "Also applies on this iPhone’s Lock Screen. In Conduck, messages go to the open chat."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             }
         }

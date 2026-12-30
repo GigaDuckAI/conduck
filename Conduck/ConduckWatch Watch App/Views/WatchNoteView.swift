@@ -34,6 +34,7 @@ struct WatchNoteView: View {
     /// per-ref Keychain token read — inlining it as the `confirmationDialog`
     /// ForEach data expression re-ran those reads on every body evaluation.
     @State private var askGatewayRefs: [String] = []
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     /// Warm-resume safety net for the headless capture trigger — see the
     /// `scenePhase` handler in `body`.
@@ -177,7 +178,7 @@ struct WatchNoteView: View {
                     showDestinationChooser = false
                     // xcstrings
                     recordingService.state = .error(
-                        message: String(localized: "Conduck is turned off for Apple Watch. Enable it in iPhone Settings.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+                        message: Self.askDisabled
                     )
 
                 case .directStart, .pushAndStart:
@@ -220,7 +221,7 @@ struct WatchNoteView: View {
                 showDestinationChooser = false
                 // xcstrings
                 recordingService.state = .error(
-                    message: String(localized: "Conduck is turned off for Apple Watch. Enable it in iPhone Settings.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+                    message: Self.askDisabled
                 )
 
             case .directStart:
@@ -425,8 +426,19 @@ struct WatchNoteView: View {
 
     // MARK: - Launchpad
 
+    private static var askDisabled: String {
+        String(
+            localized: "watch.ask.disabled",
+            defaultValue: "Ask is turned off.",
+            bundle: AppLocalization.bundle, locale: AppLocalization.locale
+        )
+    }
+
     private var launchpadView: some View {
-        VStack(spacing: 12) {
+        let watchEnabled = settingsReader.isWatchEnabled()
+        let showsStatus = recordingService.isBusy && path.isEmpty
+        let needsRoom = showsStatus && watchEnabled && !isLuminanceReduced
+        return VStack(spacing: needsRoom && dynamicTypeSize.isAccessibilitySize ? 6 : 12) {
             if isLuminanceReduced {
                 // Always On Display: dim brand mark, no waveform/mic glyph — a voice
                 // metaphor on an idle screen reads as "secretly listening" on a
@@ -439,8 +451,8 @@ struct WatchNoteView: View {
                     .grayscale(1.0)
                     .opacity(0.5)
                 // "Raise to ask" only when the feature is on — asking won't work when
-                // the Watch is disabled in iPhone Settings, so the dim mark stands alone.
-                if settingsReader.isWatchEnabled() {
+                // the Watch is disabled, so the dim mark stands alone.
+                if watchEnabled {
                     Text("Raise to ask")  // xcstrings
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -449,10 +461,11 @@ struct WatchNoteView: View {
                 Image("conduck-avatar")
                     .resizable()
                     .scaledToFit()
-                    .frame(height: 56)
+                    .frame(minHeight: needsRoom ? 24 : 56, idealHeight: 56, maxHeight: 56)
+                    .layoutPriority(needsRoom ? -1 : 0)
                     .clipShape(Circle())
 
-                if settingsReader.isWatchEnabled() {
+                if watchEnabled {
                     Button {
                         beginInAppAsk()
                     } label: {
@@ -472,9 +485,9 @@ struct WatchNoteView: View {
                     // the recorder in the same transaction, so without the nav
                     // guard the launchpad re-renders as "Recording…" during the
                     // dialog-dismiss + push animations — a visible flash.
-                    .disabled(recordingService.isBusy && path.isEmpty)
+                    .disabled(showsStatus)
 
-                    if recordingService.isBusy && path.isEmpty {
+                    if showsStatus {
                         Group {
                             if recordingService.isCapturing {
                                 Text("Recording…")  // xcstrings
@@ -488,18 +501,26 @@ struct WatchNoteView: View {
                                     "watch.work.capture.saving",
                                     defaultValue: "Saving to Work…"
                                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
+                            } else if case .uploading = recordingService.state {
+                                Text(ThinkingIndicator.label(phase: .transcribing, backendName: ""))
                             } else {
-                                Text("Still answering your last question.")  // xcstrings
+                                Text(ThinkingIndicator.label(phase: .answering, backendName: ""))
                             }
                         }
                         .font(.caption2)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 6)
                     }
                 } else {
-                    Text("Turned off for Apple Watch. Enable it in iPhone Settings.")  // xcstrings
+                    Text(Self.askDisabled)  // xcstrings
                         .font(.caption2)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 6)
@@ -508,10 +529,18 @@ struct WatchNoteView: View {
                 NavigationLink(value: WatchRoute.conversations) {
                     Label("Conversations", systemImage: "bubble.left.and.bubble.right")  // xcstrings
                         .font(.caption)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .buttonStyle(.bordered)
             }
         }
+        // When a status is visible, the mark can share the clock row.
+        // Let it shrink first so both actions fit at larger text sizes.
+        .padding(.top, needsRoom ? 20 : 0)
+        .padding(.bottom, needsRoom ? 12 : 0)
+        .frame(minHeight: needsRoom ? 0 : nil, maxHeight: needsRoom ? .infinity : nil)
+        .ignoresSafeArea(.container, edges: needsRoom ? .vertical : [])
         // Deliberately NOT on the Ask button: that button carries
         // `.disabled(isBusy)`, and `isEnabled` propagates through the
         // environment into presented content — so an Action-Button press while
@@ -574,16 +603,7 @@ struct WatchNoteView: View {
     /// the nav stack (e.g. the watch-disabled guard). Capture / send errors that
     /// occur inside a pushed thread surface there as an inline banner instead.
     private func errorView(message: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.title3)
-                .foregroundStyle(.orange)
-
-            Text(message)
-                .font(.caption)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-
+        WatchCaptureMessage(symbolName: "exclamationmark.triangle.fill", tint: .orange, text: message) {
             Button {
                 recordingService.retry()
             } label: {
@@ -604,6 +624,45 @@ struct WatchNoteView: View {
             }
             .buttonStyle(.bordered)
         }
+    }
+}
+
+/// The crown scrolls longer messages independently of the action. In
+/// particular, the last line may be the only one explaining what to do next.
+struct WatchCaptureMessage<Action: View>: View {
+    let symbolName: String
+    let tint: Color
+    let text: String
+    @ViewBuilder let action: () -> Action
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 4) {
+                    Image(systemName: symbolName)
+                        .font(.headline)
+                        .foregroundStyle(tint)
+                    Text(text)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                inlineMessage.fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    inlineMessage.padding(.vertical, 4)
+                }
+            }
+            .font(.caption)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            action()
+        }
+        .padding(.horizontal, 6)
+        .padding(.bottom, 4)
+    }
+
+    private var inlineMessage: some View {
+        let symbol = Text(Image(systemName: symbolName)).foregroundStyle(tint)
+        return Text("\(symbol) \(text)")
+            .accessibilityLabel(text)
     }
 }
 

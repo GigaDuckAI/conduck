@@ -1024,7 +1024,7 @@ final class DiagnosticsRunner {
                 status: granted ? .passed : .warning,
                 detail: granted
                     ? String(localized: "diagnostics.capability.screenRecording.ok", defaultValue: "Screenshot & Ask can capture your screen.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-                    : String(localized: "diagnostics.capability.screenRecording.denied", defaultValue: "Turn on Screen Recording for Conduck in System Settings to use ⌘⇧2 Screenshot & Ask. If it is already on, turn it off and on again, then quit and reopen Conduck.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
+                    : String(localized: "diagnostics.capability.screenRecording.denied", defaultValue: "Allow Conduck to take screenshots in System Settings. Already allowed? Turn access off and on, then quit and reopen Conduck.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
                 role: nil, reportLabel: nil
             )
         } else {

@@ -11,8 +11,8 @@
 // auth gate, with aggressive auto-blanking.
 //
 // Deliberately called a SETUP CODE (a reusable password), never a "link" or a
-// "single-use" / "expiring" code — it keeps working until the user rotates the
-// token on their gateway. The warning copy says exactly that.
+// "single-use" / "expiring" code. Copies keep working until the credentials
+// change on the server. Keyless gateways have no token to include.
 //
 // PRIVACY (non-negotiable, docs/ai-context/spec.md): the code embeds the gateway
 // token + file-server credential. It is NEVER logged, and it lives in memory
@@ -70,6 +70,7 @@ struct PairingExportSheet: View {
     /// a refused certificate say so; a bool could only ever mean "something".
     @State private var preflightWarning: PairingExportPreflight?
     @State private var showsTextCode = false
+    @State private var showsRecovery = false
     @State private var copied = false
     @State private var prepareFailure: PairingExportFailure?
     @State private var autoHideTask: Task<Void, Never>?
@@ -164,7 +165,7 @@ struct PairingExportSheet: View {
             } message: {
                 Text(LocalizedStringResource(
                     "settings.pairing.export.noLock.message",
-                    defaultValue: "Conduck couldn't ask for Face ID, Touch ID, or a passcode, so anyone holding this device can reveal a code that grants full access to your gateway. Set a device passcode for real protection."
+                    defaultValue: "Anyone holding this device can reveal the setup code and gain full access to your gateway. Set a device passcode to protect it."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             }
         }
@@ -244,22 +245,48 @@ struct PairingExportSheet: View {
         textCodeSection
     }
 
-    /// The security warning — read BEFORE the code. A setup code is a reusable
-    /// password; it must be treated like one.
+    /// State what the code can expose and how long a copy works BEFORE the QR.
+    /// Only the steps for recovering from a loss need an extra tap.
     private var warningSection: some View {
         Section {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "key.horizontal.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.brandAmber)
-                    .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Label {
+                    Text(LocalizedStringResource(
+                        "settings.pairing.export.warning.title",
+                        defaultValue: "Treat this code like a password"
+                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "key.horizontal.fill")
+                        .foregroundStyle(AppColors.brandAmber)
+                }
+                .font(.subheadline.weight(.semibold))
                 Text(LocalizedStringResource(
                     "settings.pairing.export.warning",
-                    defaultValue: "This setup code is a reusable password. It contains your gateway token — anyone who scans or photographs it gets full access to this gateway, and to its file server if this code includes one. A photo or copy keeps working until you rotate the token on the gateway. If a device is lost, rotate the gateway token and the file-server password on your server, then re-pair your remaining devices."
+                    defaultValue: "This code can include your gateway token and file server password. Anyone with a photo or copy can reuse them for full access until you change them on the server."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     .font(.footnote)
                     .foregroundStyle(AppColors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup(isExpanded: $showsRecovery) {
+                    Text(LocalizedStringResource(
+                        "settings.pairing.export.warning.recovery",
+                        defaultValue: "Change any gateway token and file server password on the server. Then pair your remaining devices again."
+                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 6)
+                } label: {
+                    Text(LocalizedStringResource(
+                        "settings.pairing.export.warning.help",
+                        defaultValue: "Lost a device or shared the code?"
+                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.tint)
+                        .tappableDisclosureLabel($showsRecovery)
+                }
             }
             .padding(.vertical, 4)
             .settingsCardPassiveRow()
@@ -358,7 +385,7 @@ struct PairingExportSheet: View {
                 qrContent
                 Text(LocalizedStringResource(
                     "settings.pairing.export.scanHint",
-                    defaultValue: "On your new device, open Conduck and go to Settings → Personal AI → Import setup code, then scan this."
+                    defaultValue: "On the new device, open Settings → Personal AI → Guided Setup. Choose the connection type, then “I already have a code”."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     .font(.caption)
                     .foregroundStyle(AppColors.textTertiary)

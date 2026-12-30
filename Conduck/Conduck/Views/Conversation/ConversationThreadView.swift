@@ -1182,38 +1182,29 @@ struct ConversationThreadView: View {
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if viewModel.boundGatewayAvailable {
-                        // State A — still locked (accident-prone). Lead with the
-                        // explanation; gate the clone behind a reveal.
-                        Text(String(
-                            format: String(localized: "thread.gatewayLock.body",
-                                           defaultValue: "This chat stays on %@ to keep context consistent. To use another gateway, clone it — the original stays here unchanged, and your history reaches the new gateway only when you continue there.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-                            viewModel.backendDisplayName
-                        ))
+                    VStack(alignment: .leading, spacing: 6) {
+                        let status = viewModel.boundGatewayAvailable
+                            ? String(localized: "thread.gatewayLock.body",
+                                     defaultValue: "This chat stays with %@.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+                            : String(localized: "thread.gatewayGone.body",
+                                     defaultValue: "%@ is unavailable. You can still read this chat.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+                        Text(String(format: status, viewModel.backendDisplayName))
+                            .font(.headline)
+                        // The first send can happen in the confirmation dialog
+                        // or later in the clone. Copying alone sends nothing.
+                        Text(LocalizedStringResource(
+                            "thread.gatewayLock.history",
+                            defaultValue: "Cloning keeps the original chat. Your history goes to the new gateway only when you send from the copy.",
+                            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             .font(.callout)
                             .foregroundStyle(AppColors.textSecondary)
-
-                        if !otherRefs.isEmpty {
-                            if showingCloneTargets {
-                                cloneTargetList(otherRefs)
-                                    .transition(.opacity.combined(with: .move(edge: .top)))
-                            } else {
-                                cloneRevealButton
-                            }
-                        }
-                    } else {
-                        // State B — gateway gone (recovery). Clone is the only way
-                        // forward; show the targets directly, no reveal gate.
-                        Text(String(
-                            format: String(localized: "thread.gatewayGone.body",
-                                           defaultValue: "Gateway '%@' is no longer available. This conversation stays readable; clone it to keep going on another gateway.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-                            viewModel.backendDisplayName
-                        ))
-                            .font(.callout)
-                            .foregroundStyle(AppColors.textSecondary)
-
-                        if !otherRefs.isEmpty {
+                    }
+                    if !otherRefs.isEmpty {
+                        if viewModel.boundGatewayAvailable && !showingCloneTargets {
+                            cloneRevealButton
+                        } else {
                             cloneTargetList(otherRefs)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                     }
                 }
@@ -2321,7 +2312,7 @@ private struct MessageBubble: View, Equatable {
                         .foregroundStyle(AppColors.warning)
                     Text(LocalizedStringResource(
                         "thread.outputs.heldBack.title",
-                        defaultValue: "Not everything came back", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        defaultValue: "Files left on the server", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(AppColors.textSecondary)
                 }
@@ -2439,7 +2430,7 @@ private struct MessageBubble: View, Equatable {
                    !OutputHeldBackCopy.allowlistWidened(outcome, stillRefused: rescues.count) {
                     Text(LocalizedStringResource(
                         "thread.outputs.heldBack.type.unnamed",
-                        defaultValue: "There's nothing here to review — Conduck doesn't have the names for what it left in the folder. It's all still on your file server.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        defaultValue: "Conduck has no filenames to review. Check your file server.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         .font(.caption2)
                         .foregroundStyle(AppColors.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2451,11 +2442,17 @@ private struct MessageBubble: View, Equatable {
             // and the accusation the single line made of it — that the name
             // could be read as an instruction, or hides itself from a listing —
             // described an attack that did not happen.
-            ForEach(OutputHeldBackCopy.shapeLines(for: outcome.shapeRefused), id: \.self) { line in
-                Text(OutputHeldBackCopy.sentence(for: line))
-                    .font(.caption2)
-                    .foregroundStyle(AppColors.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+            let nameIssues = OutputHeldBackCopy.shapeLines(for: outcome.shapeRefused)
+            ForEach(nameIssues, id: \.self) { line in
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    if nameIssues.count > 1 {
+                        Text(verbatim: "•").accessibilityHidden(true)
+                    }
+                    Text(OutputHeldBackCopy.sentence(for: line))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.caption)
+                .foregroundStyle(AppColors.textSecondary)
             }
             if let remainder = OutputHeldBackCopy.remainderLine(for: outcome.remainder) {
                 heldBackRemainderLine(remainder)
@@ -2621,66 +2618,15 @@ private struct MessageBubble: View, Equatable {
             // still holds anything. What IS true by construction is that this
             // lane only ever LISTS and GETs: nothing in it writes to or deletes
             // from an output folder, so whatever the agent put there is
-            // untouched. The conditional phrasing carries that without asserting
-            // anything was put there at all.
+            // untouched. The copy must never assume the folder holds files.
             Text(LocalizedStringResource(
                 "thread.outputs.fault.body",
-                defaultValue: "Conduck couldn't check whether this reply returned any files. It only ever reads that folder, so anything your agent put there is untouched.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                defaultValue: "Conduck only reads the reply folder. This check didn't change or delete any files.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 .font(.caption2)
                 .foregroundStyle(AppColors.textTertiary)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 14) {
-                if outputRecheckState == .checking {
-                    HStack(spacing: 5) {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(AppColors.textTertiary)
-                        Text(LocalizedStringResource(
-                            "thread.outputs.checking",
-                            defaultValue: "Checking…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(AppColors.textTertiary)
-                    }
-                } else {
-                    if canRecheckOutputs {
-                        Button(action: onRecheckOutputs) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.clockwise")
-                                Text(LocalizedStringResource(
-                                    "thread.outputs.action.checkAgainShort",
-                                    defaultValue: "Check again", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(AppColors.brandAmber)
-                        }
-                        .inlineLinkButton()
-                    }
-                    // Same gate as the footer menu's copy: the handler returns
-                    // immediately without a lane, so an ungated button answers a
-                    // tap with nothing at all. A fault row implies a listing,
-                    // which implies a lane — this is belt-and-braces against the
-                    // two ever parting.
-                    if canSearchMentionedFiles {
-                        Button(action: onSearchMentionedFiles) {
-                            Text(LocalizedStringResource(
-                                "thread.outputs.action.searchMentionedShort",
-                                defaultValue: "Search mentioned files", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(AppColors.brandAmber)
-                        }
-                        .inlineLinkButton()
-                    }
-                }
-                Button(action: onOpenFileSetup) {
-                    Text(LocalizedStringResource(
-                        "thread.outputs.action.reviewSetup",
-                        defaultValue: "Review file setup", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppColors.brandAmber)
-                }
-                .inlineLinkButton()
-            }
+            outputRecoveryActions
             // The verdict of the last manual look, and ONLY when it says
             // something the row doesn't already: a look that never got an answer
             // is a materially different claim from a folder the server read out
@@ -2778,45 +2724,15 @@ private struct MessageBubble: View, Equatable {
             // the old sentence told the user a file could not exist while the
             // button under it offered to go and find that file. What is actually
             // true is narrower: Conduck never told the agent WHERE, so nothing
-            // could ride back with the reply. The remedy sentence is unchanged.
+            // could ride back with the reply.
             Text(LocalizedStringResource(
                 "thread.outputs.noFolder.body",
-                defaultValue: "Conduck couldn't confirm a fresh folder on your file server for this message, so it never told the agent where to put files and nothing could come back with the reply. Anything the agent wrote went to its own working folder — if the reply names a file, you can search for it. Check your file server, then send again.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                defaultValue: "Conduck couldn't confirm a folder on your file server, so nothing could come back with this reply. Files may be in the agent's working folder.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 .font(.caption2)
                 .foregroundStyle(AppColors.textTertiary)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 14) {
-                if outputRecheckState == .checking {
-                    HStack(spacing: 5) {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(AppColors.textTertiary)
-                        Text(LocalizedStringResource(
-                            "thread.outputs.checking",
-                            defaultValue: "Checking…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(AppColors.textTertiary)
-                    }
-                } else if canSearchMentionedFiles {
-                    Button(action: onSearchMentionedFiles) {
-                        Text(LocalizedStringResource(
-                            "thread.outputs.action.searchMentionedShort",
-                            defaultValue: "Search mentioned files", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(AppColors.brandAmber)
-                    }
-                    .inlineLinkButton()
-                }
-                Button(action: onOpenFileSetup) {
-                    Text(LocalizedStringResource(
-                        "thread.outputs.action.reviewSetup",
-                        defaultValue: "Review file setup", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppColors.brandAmber)
-                }
-                .inlineLinkButton()
-            }
+            outputRecoveryActions
             if let resultCaption {
                 Text(resultCaption)
                     .font(.caption2)
@@ -2836,6 +2752,78 @@ private struct MessageBubble: View, Equatable {
         )
         .frame(maxWidth: 520, alignment: .leading)
         .accessibilityElement(children: .contain)
+    }
+
+    /// Keep each action readable on narrow screens and at larger text sizes.
+    private var outputRecoveryActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { outputRecoveryControls }
+                .fixedSize(horizontal: true, vertical: false)
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: 0) { outputRecoveryControls }
+            #else
+            VStack(alignment: .leading, spacing: 8) { outputRecoveryControls }
+            #endif
+        }
+        .font(.caption.weight(.semibold))
+    }
+
+    @ViewBuilder
+    private var outputRecoveryControls: some View {
+        if outputRecheckState == .checking {
+            HStack(spacing: 5) {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(AppColors.textTertiary)
+                Text(LocalizedStringResource(
+                    "thread.outputs.checking",
+                    defaultValue: "Checking…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    .foregroundStyle(AppColors.textTertiary)
+            }
+        } else {
+            // A reply without a folder has nothing to re-read. Its named files
+            // can still be searched independently on the configured server.
+            if showsOutputDiscoveryFault && canRecheckOutputs {
+                Button(action: onRecheckOutputs) {
+                    Label(LocalizedStringResource(
+                        "thread.outputs.action.checkAgainShort",
+                        defaultValue: "Check again", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                        systemImage: "arrow.clockwise")
+                        .foregroundStyle(AppColors.brandAmber)
+                        #if os(iOS)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        #endif
+                }
+                .inlineLinkButton()
+            }
+            if canSearchMentionedFiles {
+                Button(action: onSearchMentionedFiles) {
+                    Label(LocalizedStringResource(
+                        "thread.outputs.action.searchMentionedShort",
+                        defaultValue: "Search mentioned files", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                        systemImage: "magnifyingglass")
+                        .foregroundStyle(AppColors.brandAmber)
+                        #if os(iOS)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        #endif
+                }
+                .inlineLinkButton()
+            }
+        }
+        Button(action: onOpenFileSetup) {
+            Label(LocalizedStringResource(
+                "thread.outputs.action.reviewSetup",
+                defaultValue: "Review file setup", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                systemImage: "gearshape")
+                .foregroundStyle(AppColors.brandAmber)
+                #if os(iOS)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                #endif
+        }
+        .inlineLinkButton()
     }
 
     /// Progress + verdict for a manual look started from a recovery action, on a

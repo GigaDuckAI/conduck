@@ -28,7 +28,7 @@ struct WorkDeskProjectContextEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(verbatim: baseline.title).font(.title2.weight(.semibold))
-                    Text(LocalizedStringResource("workdesk.project.context.explanation", defaultValue: "Background, goals and preferences to include when starting conversations in this project. Give each conversation its own task.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    Text(LocalizedStringResource("workdesk.project.context.explanation", defaultValue: "New conversations include the goals and preferences you enter here. Add each task separately.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         .font(.callout).foregroundStyle(AppColors.textSecondary)
                     TextField(text: $context, axis: .vertical) {
                         Text(LocalizedStringResource("workdesk.project.context.placeholder", defaultValue: "What should your AI know about this project?", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
@@ -38,7 +38,7 @@ struct WorkDeskProjectContextEditor: View {
                     .background(AppColors.cardBackgroundElevated, in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityLabel(Text(LocalizedStringResource("workdesk.project.context.title", defaultValue: "Project context", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
                     .accessibilityIdentifier("workdesk-project-context-editor")
-                    Text(LocalizedStringResource("workdesk.project.context.future", defaultValue: "Changes apply to new requests. Existing conversations keep the context they received.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    Text(LocalizedStringResource("workdesk.project.context.future", defaultValue: "Existing conversations won’t change.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         .font(.caption).foregroundStyle(AppColors.textSecondary)
                     if let errorMessage {
                         Text(verbatim: errorMessage).font(.callout).foregroundStyle(.red)

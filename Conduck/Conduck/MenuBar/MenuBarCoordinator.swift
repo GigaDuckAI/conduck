@@ -1001,12 +1001,10 @@ final class MenuBarCoordinator {
     /// hand-off, on the popover's Dismiss, on Esc over the error state, and
     /// when a fresh capture starts (`discardPendingFailedTurn`).
     private enum PendingFailedTurn {
-        /// `carriesComposition` travels WITH the words, because a stash is not
-        /// a fresh press: a recording recovered from the durable queue owns no
-        /// composition, and the replay of its stash owns none either. Without
-        /// it the second hop silently restored the default and attached a
-        /// screenshot staged for a question still being written.
-        case voice(transcript: String, carriesComposition: Bool)
+        /// A failed handoff keeps the words and their route. The original
+        /// send has already released its screenshot, so a replay never owns
+        /// the current composition, even if the original send did.
+        case voice(transcript: String)
         case typed(text: String)
         /// A text-mode QUICK-lane turn (popover compose field). Distinct from
         /// `.typed` — that case replays through `handleTypedText` into the
@@ -1069,6 +1067,9 @@ final class MenuBarCoordinator {
     /// first resumption has already advanced it, so the send would adopt the
     /// value the bail moved to and sail through its own final check.
     @ObservationIgnored private(set) var quickSendGeneration = 0
+    // A replay can start while a picture is staged for a different question.
+    // Capture ownership at the press, before the send task can be cancelled.
+    @ObservationIgnored private var quickSendCarriesComposition = true
 
     /// Claim the quick lane for a send and take its cancellation identity, in
     /// ONE synchronous step at the press.
@@ -1078,7 +1079,8 @@ final class MenuBarCoordinator {
     /// generation is what a bail pressed during the send's suspensions can
     /// still reach it with. Read either of them later and there is a window in
     /// which the press has already happened and the send does not know it.
-    private func beginQuickSend() -> Int {
+    private func beginQuickSend(carriesComposition: Bool = true) -> Int {
+        quickSendCarriesComposition = carriesComposition
         turnStarting = true
         return quickSendGeneration
     }
@@ -1156,7 +1158,7 @@ final class MenuBarCoordinator {
         // attachment rule differs, and it differs because the recording being
         // replayed was captured before whatever picture is staged now.
         self.dictationService.onRecoveredTranscript = { [weak self] transcript in
-            guard let generation = self?.beginQuickSend() else { return }
+            guard let generation = self?.beginQuickSend(carriesComposition: false) else { return }
             Task { [weak self] in
                 await self?.handleRecoveredTranscript(
                     transcript,
@@ -1953,8 +1955,9 @@ final class MenuBarCoordinator {
     }
 
     /// Universal explicit-bail teardown — Esc, the popover's recording Cancel-X,
-    /// its working-view X, the capture-recovery Discard, and the error-footer
-    /// Dismiss ALL route here. It bails whatever the popover is SHOWING
+    /// its working-view X, and the capture-recovery Discard route here.
+    /// The error footer instead dismisses only its own failed turn.
+    /// This bails whatever the popover is SHOWING
     /// (`visibleBailOwner`), which is the only thing an explicit press can mean:
     ///
     /// - Work HUD on screen → exactly what its ✕ does, and nothing else.
@@ -2005,10 +2008,11 @@ final class MenuBarCoordinator {
         // reach past it into a NEWER send's state — which makes this press the
         // one thing left that owns the working view. Nothing newer exists at
         // this instant, so nothing newer can be taken.
+        let preserveParkedImage = turnStarting && !quickSendCarriesComposition
         turnStarting = false
         if quickViewModel?.isAwaitingReply == true { quickViewModel?.cancelInFlight() }
         dictationService.cancelRecording()
-        clearPendingCaptureImage()
+        if !preserveParkedImage { clearPendingCaptureImage() }
         // Discard the composition ON SCREEN, and only then. An explicit bail
         // throws away what the person was looking at, never a second one they
         // cannot see — and while EITHER capture is drawn, no composition is on
@@ -2030,7 +2034,7 @@ final class MenuBarCoordinator {
                 discardStalledWorkSave(aimedAt: .chat)
             }
         }
-        discardPendingFailedTurn()
+        pendingFailedTurn = nil
         resetQuickDestinationAfterTurn()
     }
 
@@ -2124,13 +2128,9 @@ final class MenuBarCoordinator {
             // popover renders its HUD, not the compose surface.
             return
         case .error:
-            // Typing anew over a presented error mirrors the voice fresh-press
-            // (`MenuBarController.handleShortcutPress` .error arm): drop the
-            // stash — the user chose new words over Retry — and clear the
-            // error surface. `armQuickCapture()`'s self-heal then releases the
-            // stale latch a stash-error left behind.
-            discardPendingFailedTurn()
-            dictationService.cancelRecording()
+            // A new send replaces the failed one. Release the failed route
+            // before arming, even if a new screenshot is already staged.
+            dismissQuickError()
         case .idle:
             break
         }
@@ -2694,8 +2694,10 @@ final class MenuBarCoordinator {
                 // than this one, and clearing its snapshot here would send those
                 // words wherever automatic resolution lands instead. An empty
                 // composition is not evidence about a capture armed after the
-                // commit.
-                if armAtCommit == armGeneration, quickDraft.isEmpty, pendingCaptureImage == nil {
+                // commit. A failed message or a retry in progress still owns
+                // its destination even when the editor looks empty.
+                if armAtCommit == armGeneration, !hasPendingFailedTurn, !turnStarting,
+                   quickDraft.isEmpty, pendingCaptureImage == nil {
                     resetQuickDestinationAfterTurn()
                 }
                 quickWorkCaptureFeedback = landed
@@ -2801,10 +2803,9 @@ final class MenuBarCoordinator {
     /// drift between modalities — only the stash case, the empty-text rule,
     /// and `sendUserTurn`'s modality differ.
     ///
-    /// `carriesComposition` is false for exactly one caller: a transcript
-    /// recovered from the durable queue. Such a run owns no composition — the
-    /// staged screenshot belongs to whatever is being composed NOW — so it
-    /// attaches nothing and clears nothing.
+    /// Only a fresh capture owns its composition. Both a recovered recording
+    /// and a failed handoff replay words alone, leaving any new screenshot
+    /// in the composer that staged it.
     private func handleQuickSend(
         _ text: String,
         modality: TurnModality,
@@ -2910,7 +2911,7 @@ final class MenuBarCoordinator {
                 keepSnapshot = stashQuickHandoffFailure(
                     message: destinationReadFailedMessage,
                     text: trimmed, modality: modality,
-                    carriesComposition: carriesComposition, sendGeneration: sendGeneration
+                    sendGeneration: sendGeneration
                 )
                 return
             }
@@ -2927,7 +2928,6 @@ final class MenuBarCoordinator {
                     message: trimmed.isEmpty ? destinationReadFailedMessage : destinationDeletedMessage,
                     text: trimmed,
                     modality: modality,
-                    carriesComposition: carriesComposition,
                     sendGeneration: sendGeneration
                 ) {
                     quickDestination = QuickDestinationSnapshot(
@@ -2980,7 +2980,6 @@ final class MenuBarCoordinator {
                     ),
                     text: trimmed,
                     modality: modality,
-                    carriesComposition: carriesComposition,
                     sendGeneration: sendGeneration
                 )
                 return
@@ -2995,7 +2994,6 @@ final class MenuBarCoordinator {
                     message: mintFailedMessage,
                     text: trimmed,
                     modality: modality,
-                    carriesComposition: carriesComposition,
                     sendGeneration: sendGeneration
                 )
                 return
@@ -3022,11 +3020,8 @@ final class MenuBarCoordinator {
         // because a negative is only worth checking where the forbidden value
         // was available to be taken. Read the doc on `onQuickTurnAttachments`.
         //
-        // A RECOVERED transcript takes none of it. Its recording predates the
-        // slot's contents — the picture there was staged for a question the
-        // person is still composing — so a Retry that read the slot would send
-        // somebody else's screenshot and empty their composition on the way
-        // out. The one caller that passes `false` is the footer's Retry.
+        // Neither kind of Retry takes this slot. A newer screenshot can
+        // belong to an entirely different question and gateway.
         //
         // …and the slot is read only for a send that is still the person's. A
         // withdrawn one reaching this line would publish the picture staged for
@@ -3050,7 +3045,6 @@ final class MenuBarCoordinator {
                 message: destinationBusyMessage,
                 text: trimmed,
                 modality: modality,
-                carriesComposition: carriesComposition,
                 sendGeneration: sendGeneration
             )
             return
@@ -3084,7 +3078,7 @@ final class MenuBarCoordinator {
                 keepSnapshot = self.stashQuickHandoffFailure(
                     message: self.destinationReadFailedMessage,
                     text: trimmed, modality: modality,
-                    carriesComposition: carriesComposition, sendGeneration: sendGeneration
+                    sendGeneration: sendGeneration
                 )
             },
             stampsQuickPointer: snapshot.stampsQuickPointer,
@@ -3115,7 +3109,6 @@ final class MenuBarCoordinator {
         message: String,
         text: String,
         modality: TurnModality,
-        carriesComposition: Bool,
         sendGeneration: Int
     ) -> Bool {
         guard sendGeneration == quickSendGeneration else { return false }
@@ -3125,11 +3118,7 @@ final class MenuBarCoordinator {
         guard dictationService.presentHandoffError(message: message), !text.isEmpty else {
             return false
         }
-        pendingFailedTurn = quickStash(
-            text,
-            modality: modality,
-            carriesComposition: carriesComposition
-        )
+        pendingFailedTurn = quickStash(text, modality: modality)
         return true
     }
 
@@ -3137,13 +3126,9 @@ final class MenuBarCoordinator {
     /// transcript framing; text-mode replays go back through
     /// `handleQuickSend(.text)` so the modality chip and snapshot consumption
     /// match the original press.
-    private func quickStash(
-        _ text: String,
-        modality: TurnModality,
-        carriesComposition: Bool
-    ) -> PendingFailedTurn {
+    private func quickStash(_ text: String, modality: TurnModality) -> PendingFailedTurn {
         switch modality {
-        case .voice: return .voice(transcript: text, carriesComposition: carriesComposition)
+        case .voice: return .voice(transcript: text)
         case .text: return .quickTyped(text: text)
         }
     }
@@ -3236,9 +3221,8 @@ final class MenuBarCoordinator {
             windowViewModel?.reportComposerDispatchRejection()
             return false
         }
-        // Successful hand-off — drop any stale mint-failure stash (see
-        // `handleTranscript`).
-        pendingFailedTurn = nil
+        // A send from the main window does not resolve a failed message in
+        // the menu bar. Keep its words and destination together for Retry.
         // Committed dispatch (window lane) — same reply-banner permission
         // backstop as the quick lane.
         requestNotificationPermissionIfNeeded()
@@ -3303,7 +3287,7 @@ final class MenuBarCoordinator {
     private var destinationUnavailableMessage: String {
         String(localized: LocalizedStringResource(
             "popover.error.destinationUnavailable",
-            defaultValue: "This Mac can't reach its default AI. Your words are kept — choose a default in Settings, then press Retry."
+            defaultValue: "This Mac’s default AI is unavailable. Choose a default in Settings → Personal AI."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))  // xcstrings: gateway-gate
     }
 
@@ -3319,28 +3303,25 @@ final class MenuBarCoordinator {
         pendingFailedTurn = nil
         dictationService.cancelRecording()   // .error → .idle (dismisses the error surface)
         switch turn {
-        case .voice(let transcript, let carriesComposition):
-            // The stash remembers whose composition these words own — none, if
-            // the recording came out of the durable queue. A replay that reset
-            // that to the default would attach the screenshot staged for the
-            // question being written now, and empty its slot on the way out.
-            let generation = beginQuickSend()
+        case .voice(let transcript):
+            let generation = beginQuickSend(carriesComposition: false)
             Task { [weak self] in
                 await self?.handleQuickSend(
                     transcript,
                     modality: .voice,
-                    carriesComposition: carriesComposition,
+                    carriesComposition: false,
                     sendGeneration: generation
                 )
             }
         case .quickTyped(let text):
             // Same gap-bridge + quick-lane replay as `.voice`, with the typed
             // modality preserved (re-consumes the kept-latched snapshot).
-            let generation = beginQuickSend()
+            let generation = beginQuickSend(carriesComposition: false)
             Task { [weak self] in
                 await self?.handleQuickSend(
                     text,
                     modality: .text,
+                    carriesComposition: false,
                     sendGeneration: generation
                 )
             }
@@ -3376,11 +3357,26 @@ final class MenuBarCoordinator {
         }
     }
 
-    /// Drop a stashed hand-off-failure turn (popover Dismiss / Esc over the
-    /// error state) so a stale stash can't ride a later, unrelated error's
-    /// Retry.
+    /// The error footer can coexist with a newer chat draft or a Work note.
+    /// Only the failed message and its frozen destination belong to it. Esc
+    /// and the capture HUD retain their separate, explicit cancellation path.
+    func dismissQuickError() {
+        guard case .error = dictationService.state else { return }
+        dictationService.cancelRecording()
+        if hasPendingFailedTurn {
+            discardPendingFailedTurn()
+        } else if quickDestinationLatched, !hasComposeState {
+            resetQuickDestinationAfterTurn()
+        }
+    }
+
+    /// A fresh Screenshot & Ask press calls this before staging its image.
+    /// Release only a failed turn's latch here. Once the new image is staged,
+    /// arming treats it as a continuation and would keep the old destination.
     func discardPendingFailedTurn() {
+        guard hasPendingFailedTurn else { return }
         pendingFailedTurn = nil
+        if quickDestinationLatched { resetQuickDestinationAfterTurn() }
     }
 }
 #endif

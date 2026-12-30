@@ -32,7 +32,7 @@ enum ProPaywallContext: Identifiable {
         switch self {
         case .manual: LocalizedStringResource("pro.body.manual", defaultValue: "The free plan includes three active projects and three configured gateways. Go further with Pro.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .projectLimit: LocalizedStringResource("pro.body.project", defaultValue: "You have three active projects. Keep every project moving with Pro, or archive a project to free a slot.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-        case .gatewayLimit: LocalizedStringResource("pro.body.gateway", defaultValue: "Your three configured gateway slots are in use. OpenRouter is always available.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        case .gatewayLimit: LocalizedStringResource("pro.body.gateway", defaultValue: "All three gateway slots are in use. OpenRouter doesn’t count toward the limit.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         }
     }
 
@@ -173,7 +173,6 @@ struct ProPaywallView: View {
             VStack(alignment: .leading, spacing: 20) {
                 benefit(LocalizedStringResource("pro.benefit.projects", defaultValue: "Unlimited active projects", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "folder")
                 benefit(LocalizedStringResource("pro.benefit.gateways", defaultValue: "Unlimited configured gateways", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "server.rack")
-                benefit(LocalizedStringResource("pro.benefit.advanced", defaultValue: "Advanced features as they arrive", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "sparkles")
                 benefit(LocalizedStringResource("pro.benefit.support", defaultValue: "Support this project", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "heart")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -275,7 +274,8 @@ struct ProPaywallView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 VStack(spacing: 4) { footerActions }
             }
-            .font(.system(size: footnoteSize))
+            .font(.system(size: footnoteSize, weight: .semibold))
+            .foregroundStyle(.tint)
         }
         .padding(.horizontal, 24)
         .padding(.top, 14)
@@ -285,9 +285,14 @@ struct ProPaywallView: View {
     @ViewBuilder
     private var footerActions: some View {
         if let onManage, context != .manual, !store.hasProAccess {
-            Button(context.managementTitle) { dismiss(); onManage() }
-                .frame(minHeight: 44)
-                .inlineLinkButton()
+            Button {
+                dismiss()
+                onManage()
+            } label: {
+                Text(context.managementTitle)
+                    .frame(minHeight: 44)
+            }
+            .inlineLinkButton()
         }
         if store.isConfigured {
             Button {

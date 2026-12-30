@@ -60,8 +60,9 @@ struct WorkDeskWorkspaceView: View {
                     settingsVM: workspace.conversationSettings,
                     tutorialSession: viewModel.tutorialSession,
                     allowsNewTurns: workspace.currentProjectAllowsNewActivity,
-                    newActivityMessage: workspace.currentProject?.isArchived == true
-                        ? WorkDeskStoreError.projectArchived.localizedDescription
+                    // The pinned header already explains the block and offers the way back.
+                    // Keep the text-only fallback while access is still loading.
+                    newActivityMessage: workspace.showsProjectAccessRecovery ? nil
                         : WorkDeskStoreError.projectSelectionRequired.localizedDescription,
                     onVisibilityChanged: conversationResolver.reportVisible)
                     .environment(\.workDeskOpenConversation, { [weak workspace, sourceID = conversation.id] id in
@@ -302,26 +303,24 @@ struct WorkDeskWorkspaceView: View {
     private func header() -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if workspace.organization.canPresentFreeProjectSelection {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(workspace.organization.hasExpiredSubscription
-                        ? LocalizedStringResource("workdesk.pro.expired.message", defaultValue: "Your Pro subscription ended. Choose which projects stay active on the free plan.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                        : LocalizedStringResource("workdesk.pro.selection.message", defaultValue: "Choose which projects stay active on the free plan. All your materials and conversations remain available.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.caption).foregroundStyle(AppColors.textSecondary)
-                    Spacer(minLength: 0)
+                let message = workspace.organization.hasExpiredSubscription
+                    ? Text(LocalizedStringResource("workdesk.pro.expired.message", defaultValue: "Your Pro subscription ended. Choose which projects stay active on the free plan.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    : workspace.isShowingConversation
+                    ? Text(verbatim: WorkDeskStoreError.projectSelectionRequired.localizedDescription)
+                    : Text(LocalizedStringResource("workdesk.pro.selection.message", defaultValue: "Choose which projects stay active on the free plan. All your materials and conversations remain available.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                projectNotice(message) {
                     Button(LocalizedStringResource("workdesk.pro.chooseProjects", defaultValue: "Choose projects", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
                         workspace.organization.projectSelectionRequested = true
-                    }.inlineLinkButton()
-                }.padding(.vertical, 6)
+                    }
+                }
             }
             if let project = workspace.currentProject, project.isArchived, !workspace.isSearching {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(LocalizedStringResource("workdesk.project.archived.message", defaultValue: "Archived. Restore this project to add materials or start a new conversation.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.caption).foregroundStyle(AppColors.textSecondary)
-                    Spacer(minLength: 0)
+                let message = workspace.isShowingConversation
+                    ? Text(verbatim: WorkDeskStoreError.projectArchived.localizedDescription)
+                    : Text(LocalizedStringResource("workdesk.project.archived.message", defaultValue: "Archived. Restore this project to add materials or start a new conversation.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                projectNotice(message) {
                     WorkDeskProjectArchiveButton(project: project, organization: workspace.organization)
-                        .inlineLinkButton()
                 }
-                .padding(.vertical, 6)
             }
             if workspace.isShowingConversation {
                 if showsConversationBackNavigation {
@@ -341,6 +340,23 @@ struct WorkDeskWorkspaceView: View {
         }
         .padding(.horizontal, 16).padding(.bottom, 8)
         .background(AppColors.background)
+    }
+
+    private func projectNotice<Action: View>(_ message: Text, @ViewBuilder action: () -> Action) -> some View {
+        let caption = message.font(.caption).foregroundStyle(AppColors.textSecondary)
+        let button = action().buttonStyle(.bordered)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                caption.fixedSize()
+                Spacer(minLength: 0)
+                button.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                caption.fixedSize(horizontal: false, vertical: true)
+                button
+            }
+        }
+        .padding(.vertical, 6)
     }
 
     private var showsNewConversation: Bool {

@@ -211,24 +211,24 @@ struct PersonalAISettingsView: View {
             if DeviceCapabilities.isiPad {
                 return String(localized: LocalizedStringResource(
                     "settings.personalAI.default.unavailable.footer.ipad",
-                    defaultValue: "\(name) isn't available on this iPad, so anything that starts a chat from outside the app has nowhere to go. It'll work again on its own if it's waiting on iCloud — or pick a gateway that works here."
+                    defaultValue: "\(name) isn’t available on this iPad. Choose another default for chats outside Conduck, or wait if iCloud is still syncing."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             }
             return String(localized: LocalizedStringResource(
                 "settings.personalAI.default.unavailable.footer.iphone",
-                defaultValue: "\(name) isn't available on this iPhone, so anything that starts a chat from outside the app has nowhere to go. It'll work again on its own if it's waiting on iCloud — or pick a gateway that works here."
+                defaultValue: "\(name) isn’t available on this iPhone. Choose another default for chats outside Conduck, or wait if iCloud is still syncing."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
         if viewModel.defaultSelectorNeedsChoice {
             if DeviceCapabilities.isiPad {
                 return String(localized: LocalizedStringResource(
                     "settings.personalAI.default.noChoice.footer.ipad",
-                    defaultValue: "Nothing that starts a chat from outside this iPad knows which gateway to use. Pick one and new chats will start on it."
+                    defaultValue: "Choose a default gateway to start chats outside Conduck on this iPad."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             }
             return String(localized: LocalizedStringResource(
                 "settings.personalAI.default.noChoice.footer.iphone",
-                defaultValue: "Nothing that starts a chat from outside this iPhone knows which gateway to use. Pick one and new chats will start on it."
+                defaultValue: "Choose a default gateway to start chats outside Conduck on this iPhone."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
         return nil

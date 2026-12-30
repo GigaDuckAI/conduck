@@ -1598,8 +1598,8 @@ final class MenuBarWorkCaptureStateTests: XCTestCase {
     /// AND emptied the slot on its way out. A recovered transcript takes its own
     /// words and nothing else.
     ///
-    /// The STASH replay is deliberately not this case: it is the SAME capture
-    /// resuming, and its screenshot is its own.
+    /// A failed handoff replays only the words it retained. A fresh send
+    /// releases its screenshot on exit, even if the destination was busy.
     func testAQueuedRetryCarriesNoCompositionOfItsOwn() throws {
         let source = try Self.squeezedSource(at: Self.coordinatorPath)
 
@@ -1630,66 +1630,27 @@ final class MenuBarWorkCaptureStateTests: XCTestCase {
             "A recovered transcript no longer declares that it owns no composition: \(recovered)"
         )
 
-        // …AND IT KEEPS THAT DECLARATION THROUGH THE STASH. A recovered
-        // recording whose destination is busy is parked in `pendingFailedTurn`,
-        // and the footer's Retry replays it: a stash case that carried no
-        // ownership restored the `true` default on the second hop, so the
-        // screenshot staged for a question still being written was attached and
-        // its slot emptied — the exact defect the first hop had just been fixed
-        // for, one press later.
-        XCTAssertTrue(
-            source.contains(Self.squeezedLiteral(
-                "case voice(transcript: String, carriesComposition: Bool)"
-            )),
-            "The voice stash no longer remembers whose composition its words own."
-        )
+        // A live capture and a queued recovery can both fail during handoff.
+        // On either retry the original picture is gone. Reading the current
+        // slot here could send someone else's screenshot to the old gateway.
         let replay = try RefusalLaneSource.body(
             ofFunction: "retryPendingFailedTurn",
             in: source,
             path: Self.coordinatorPath
         )
-        XCTAssertTrue(
-            replay.contains(Self.squeezedLiteral("""
-            case .voice(let transcript, let carriesComposition):
-            """)),
-            "The replay no longer reads the ownership the stash recorded: \(replay.prefix(700))"
-        )
-        XCTAssertTrue(
-            replay.contains(Self.squeezedLiteral("""
-            await self?.handleQuickSend(
-                transcript,
-                modality: .voice,
-                carriesComposition: carriesComposition,
-                sendGeneration: generation
+        for (words, modality) in [("transcript", "voice"), ("text", "text")] {
+            XCTAssertTrue(
+                replay.contains(Self.squeezedLiteral("""
+                await self?.handleQuickSend(
+                    \(words),
+                    modality: .\(modality),
+                    carriesComposition: false,
+                    sendGeneration: generation
+                )
+                """)),
+                "A \(modality) handoff retry may read or clear the current screenshot."
             )
-            """)),
-            "The replay hands the send a composition claim of its own instead of the one the stash "
-            + "carries: \(replay.prefix(700))"
-        )
-        let stash = try RefusalLaneSource.body(
-            ofFunction: "quickStash",
-            in: source,
-            path: Self.coordinatorPath
-        )
-        XCTAssertTrue(
-            stash.contains(Self.squeezedLiteral(
-                "case .voice: return .voice(transcript: text, carriesComposition: carriesComposition)"
-            )),
-            "The stash drops the ownership it was handed: \(stash)"
-        )
-
-        // NEGATIVE CONTROL for the stash: the ownership-free case this replaced.
-        // It satisfies every "the first hop declares nothing" assertion above
-        // and loses the declaration at the second.
-        let forgetful = Self.squeezedLiteral("""
-        case .voice(let transcript):
-        await self?.handleTranscript(transcript, sendGeneration: generation)
-        """)
-        XCTAssertFalse(
-            forgetful.contains("carriesComposition"),
-            "Control: a replay that routes through the composition-carrying hand-off must FAIL the "
-            + "assertions above — that is how a recovered recording re-acquires somebody's picture."
-        )
+        }
 
         let send = try RefusalLaneSource.body(
             ofFunction: "handleQuickSend",
@@ -1710,8 +1671,7 @@ final class MenuBarWorkCaptureStateTests: XCTestCase {
             "The attachment is assembled from the slot regardless of who is sending, which is how a "
             + "Retry hands somebody else's screenshot to a gateway: \(send.prefix(900))"
         )
-        // The STASH replay keeps its own picture — same capture, same shot — so
-        // the default has to stay "carries".
+        // Fresh Screenshot & Ask sends still carry their staged image.
         XCTAssertTrue(
             source.contains("carriesComposition: Bool = true"),
             "The composition default flipped, which silently strips the screenshot from every "
@@ -1758,7 +1718,8 @@ final class MenuBarWorkCaptureStateTests: XCTestCase {
         )
         XCTAssertTrue(
             body.contains(
-                "if armAtCommit == armGeneration, quickDraft.isEmpty, pendingCaptureImage == nil "
+                "if armAtCommit == armGeneration, !hasPendingFailedTurn, !turnStarting, "
+                + "quickDraft.isEmpty, pendingCaptureImage == nil "
                 + "{ resetQuickDestinationAfterTurn() }"
             ),
             "The destination reset is no longer bound to the arm that owns it, so a Work save "

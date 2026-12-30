@@ -141,7 +141,7 @@ struct DictationPopoverView: View {
     /// from the modifier's own last-transformed value across replies).
     @State private var replyAtBottom = false
 
-    /// One-time "new ⌘⇧2 Screenshot & Ask" tip visibility, seeded from
+    /// One-time Screenshot & Ask tip visibility, seeded from
     /// `SettingsManager.shouldShowScreenshotAskTip()` on appear. Shown once in the
     /// start state for existing users; dismissed (and persisted seen) on its X.
     @State private var showsScreenshotAskTip = false
@@ -416,7 +416,10 @@ struct DictationPopoverView: View {
             // content slot) IS the affordance — no "press ⌘⇧1" hint, no tip
             // (its copy teaches the voice flow), no extra chrome.
             Color.clear.frame(height: 2)
-        } else {
+        } else if service.state == .idle {
+            // A failed recording already has recovery actions in the footer.
+            // Starting another capture can replace it, so don't suggest the
+            // start shortcuts above that decision.
             startEmptyState
         }
     }
@@ -1492,9 +1495,8 @@ struct DictationPopoverView: View {
     }
 
     /// Configured, no reply yet — a single hotkey-first "talk" hint (no mascot,
-    /// no mic). For existing users a one-time ⌘⇧2 "Screenshot & Ask" tip sits
-    /// below until dismissed. This state only renders when a gateway IS
-    /// configured (the unconfigured arm wins earlier in `content`).
+    /// no mic). Each shortcut can be changed or removed. The context menu
+    /// remains available even when the Ask shortcut has been cleared.
     private var startEmptyState: some View {
         VStack(spacing: 14) {
             if let shortcut = KeyboardShortcuts.getShortcut(for: .toggleVoiceCapture) {
@@ -1508,7 +1510,7 @@ struct DictationPopoverView: View {
             } else {
                 Text(String(localized: LocalizedStringResource(
                     "popover.start.noShortcut",
-                    defaultValue: "Set a shortcut in Settings to start talking"
+                    defaultValue: "Right-click Conduck in the menu bar and choose Start Recording."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
                 .font(.callout)
                 .foregroundStyle(AppColors.textSecondary)
@@ -1533,8 +1535,9 @@ struct DictationPopoverView: View {
                 .multilineTextAlignment(.center)
             }
 
-            if showsScreenshotAskTip {
-                screenshotAskTip
+            if showsScreenshotAskTip,
+               let shortcut = KeyboardShortcuts.getShortcut(for: .captureRegionAndVoice) {
+                screenshotAskTip(shortcut.description)
             }
         }
         .frame(maxWidth: .infinity)
@@ -1542,17 +1545,17 @@ struct DictationPopoverView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsScreenshotAskTip)
     }
 
-    /// One-time dismissible inline tip teaching the new ⌘⇧2 Screenshot & Ask mode.
+    /// One-time dismissible inline tip for Screenshot & Ask.
     /// Restrained: a small camera glyph + one line + an X. Dismiss persists the
     /// seen flag so it never returns.
-    private var screenshotAskTip: some View {
+    private func screenshotAskTip(_ shortcut: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "rectangle.dashed.badge.record")
                 .font(.system(size: 13))
                 .foregroundStyle(AppColors.brandAmber)
             Text(String(localized: LocalizedStringResource(
                 "popover.tip.screenshotAsk",
-                defaultValue: "New: press ⌘⇧2 to grab a screen region, then talk — the screenshot and your words are sent together."
+                defaultValue: "Press \(shortcut), select an area, then speak. Your AI gets the screenshot and transcript."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
             .font(.caption)
             .foregroundStyle(AppColors.textTertiary)
@@ -2017,8 +2020,10 @@ struct DictationPopoverView: View {
                 // height cap, so wrapping just makes it taller — the only cost is
                 // a bigger HUD on the rare turn that fails terminally.
                 .fixedSize(horizontal: false, vertical: true)
+            // Both choices keep the screenshot. Give the destructive action
+            // its own line so the three labels fit even in a 340pt popover.
             HStack(spacing: 10) {
-                // Retry Voice — re-record; the staged screenshot stays and rides
+                // Record Again — the staged screenshot stays and rides
                 // the next successful transcript.
                 // The FOURTH door into the quick lane, and the only one not in
                 // `MenuBarController`. Gated like the other three: the default can
@@ -2035,13 +2040,12 @@ struct DictationPopoverView: View {
                 }) {
                     Text(String(localized: LocalizedStringResource(
                         "popover.capture.retryVoice",
-                        defaultValue: "Retry Voice"
+                        defaultValue: "Record Again"
                     , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
                     .font(.system(size: 12, weight: .medium))
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(AppColors.brandAmber)
-                .controlSize(.small)
 
                 // Type Instead — bail into the typed composer with the screenshot
                 // staged for review (coordinator parks it + opens the window).
@@ -2056,23 +2060,19 @@ struct DictationPopoverView: View {
                     .font(.system(size: 12))
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                // Discard — drop the screenshot + reset the capture (single
-                // chokepoint), then close.
-                Button(action: {
-                    coordinator.cancelActiveCapture()
-                    dismiss()
-                }) {
-                    Text(String(localized: LocalizedStringResource(
-                        "popover.capture.discard",
-                        defaultValue: "Discard"
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
-                    .font(.system(size: 12))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
+
+            Button(role: .destructive) {
+                coordinator.cancelActiveCapture()
+                dismiss()
+            } label: {
+                Text(LocalizedStringResource(
+                    "popover.capture.discard",
+                    defaultValue: "Discard Screenshot"
+                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                .font(.system(size: 12))
+            }
+            .buttonStyle(.bordered)
         }
     }
 
@@ -2133,19 +2133,15 @@ struct DictationPopoverView: View {
                     .tint(AppColors.brandAmber)
                     .controlSize(.small)
                 }
-                Button(action: {
-                    // Dismiss abandons the turn — route through the universal
-                    // teardown (`cancelActiveCapture` now folds the stash discard
-                    // + draft/screenshot clear + latch release): a clean slate, so
-                    // nothing — stale stash, staged image, typed draft, or frozen
-                    // destination snapshot — rides a later, unrelated error's Retry.
-                    coordinator.cancelActiveCapture()
-                }) {
-                    Text(String(localized: LocalizedStringResource(
-                        "popover.dismiss",
-                        defaultValue: "Dismiss"
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
-                    .font(.system(size: 12))
+                Button(role: coordinator.hasPendingFailedTurn ? .destructive : nil) {
+                    coordinator.dismissQuickError()
+                } label: {
+                    // This is the only copy of a message waiting for handoff.
+                    // A recording queued separately survives dismissal.
+                    Text(coordinator.hasPendingFailedTurn
+                        ? LocalizedStringResource("popover.discardMessage", defaultValue: "Discard Message", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                        : LocalizedStringResource("popover.dismiss", defaultValue: "Dismiss", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        .font(.system(size: 12))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)

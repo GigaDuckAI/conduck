@@ -1,6 +1,383 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "fileTransfer.test.stage.auth.denied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access denied. Check the password and read/write permissions for the “conduck” account on your server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceso denegado. Comprueba la contraseña y los permisos de lectura y escritura de la cuenta «conduck» en el servidor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访问被拒绝。请检查服务器上“conduck”账户的密码和读写权限。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクセスが拒否されました。サーバーの「conduck」アカウントのパスワードと読み書きの権限を確認してください。"
+          }
+        }
+      }
+    },
+    "fileTransfer.test.stage.listing.denied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploads work. Check that the “conduck” account has permission to list folders, then test again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes subir archivos. Comprueba que la cuenta «conduck» pueda listar carpetas y repite la prueba."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上传正常。请确认“conduck”账户有列出文件夹的权限，然后重新测试。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップロードはできます。「conduck」アカウントにフォルダ一覧を取得する権限があるか確認し、もう一度テストしてください。"
+          }
+        }
+      }
+    },
+    "fileTransfer.test.stage.upload.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The test file didn’t upload. Check that the server is running, then test again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo subir el archivo de prueba. Comprueba que el servidor esté en marcha y repite la prueba."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试文件未能上传。请检查服务器是否正在运行，然后重新测试。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テストファイルをアップロードできませんでした。サーバーが起動していることを確認し、もう一度テストしてください。"
+          }
+        }
+      }
+    },
+    "gateway.plan.choose.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active gateways"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasarelas activas"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已启用的网关"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効なゲートウェイ"
+          }
+        }
+      }
+    },
+    "pendingRetry.card.order" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One at a time, newest first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De una en una, empezando por la más reciente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从最新的录音开始，每次处理一段。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい録音から1件ずつ処理します。"
+          }
+        }
+      }
+    },
+    "popover.discardMessage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard Message"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descartar mensaje"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丢弃消息"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを破棄"
+          }
+        }
+      }
+    },
+    "settings.pairing.export.warning.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lost a device or shared the code?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Perdiste un dispositivo o compartiste el código?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备丢失或代码已泄露？"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイスを紛失した場合やコードを共有した場合"
+          }
+        }
+      }
+    },
+    "settings.pairing.export.warning.recovery" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change any gateway token and file server password on the server. Then pair your remaining devices again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si usas un token de pasarela o una contraseña para archivos, cámbialos en el servidor. Vuelve a enlazar los demás dispositivos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果你使用网关令牌或文件服务器密码，请在服务器上更换它们，然后重新配对其余设备。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲートウェイのトークンやファイルサーバーのパスワードを使用している場合は、サーバーで変更してから残りのデバイスを再度ペアリングしてください。"
+          }
+        }
+      }
+    },
+    "settings.pairing.export.warning.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Treat this code like a password"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protege este código como una contraseña"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请像保管密码一样保管此代码"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードと同様に厳重に管理してください"
+          }
+        }
+      }
+    },
+    "settings.remoteAgent.deleteAlert.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %@?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除“%@”？"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」を削除しますか？"
+          }
+        }
+      }
+    },
+    "settings.voice.apple.test.chooseLanguage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose another language in Voice → Speech-to-Text → Language hint."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige otro idioma en Voz → Voz a texto → Indicación de idioma."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在“语音 → 语音转文字 → 语言提示”中选择其他语言。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「音声 → 音声からテキスト → 認識する言語のヒント」で別の言語を選んでください。"
+          }
+        }
+      }
+    },
+    "settings.voice.apple.test.downloadModel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download the model under Higher accuracy to record a test."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para grabar una prueba, descarga el modelo de Mayor precisión."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先下载“更高准确率”下的模型，再录制测试。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テストを録音するには「高精度」のモデルをダウンロードしてください。"
+          }
+        }
+      }
+    },
+    "share.notification.fileServerRequired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share again with a gateway that has a working file server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a compartirlo en una pasarela con servidor de archivos activo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请通过已连接文件服务器的网关重新共享。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルサーバーが使えるゲートウェイで、もう一度共有してください。"
+          }
+        }
+      }
+    },
     "speech.math.formula" : {
       "localizations" : {
         "en" : {
@@ -8088,28 +8465,6 @@
         }
       }
     },
-    "This gateway has no file server set up, so your file couldn't be sent. Add one in Settings, then share it again." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此网关尚未设置文件服务器，文件无法发送。请在“设置”中添加后重新共享。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta pasarela no tiene un servidor de archivos configurado, así que tu archivo no pudo enviarse. Añade uno en Ajustes y vuelve a compartirlo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このゲートウェイにはファイルサーバーが設定されていないため、ファイルを送信できませんでした。設定で追加して再度共有してください。"
-          }
-        }
-      }
-    },
     "This gateway's file transfer isn't set up. Check it in Conduck on your iPhone." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13672,25 +14027,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Tap the mic on the home screen to start a conversation with your AI."
+            "value" : "Type a message or use the mic to start."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "轻点主页的麦克风，与 AI 开始对话。"
+            "value" : "输入消息或使用麦克风开始对话。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca el micrófono en la pantalla de inicio para iniciar una conversación con tu IA."
+            "value" : "Escribe un mensaje o usa el micrófono para empezar."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ホーム画面のマイクをタップすると、AIとの会話を始められます。"
+            "value" : "メッセージを入力するか、マイクを使って会話を始めましょう。"
           }
         }
       }
@@ -15176,25 +15531,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Turn on Screen Recording for Conduck in System Settings to use ⌘⇧2 Screenshot & Ask. If it is already on, turn it off and on again, then quit and reopen Conduck."
+            "value" : "Allow Conduck to take screenshots in System Settings. Already allowed? Turn access off and on, then quit and reopen Conduck."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在“系统设置”中开启 Conduck 的录屏权限，以使用 ⌘⇧2 截屏并提问。如果已开启，请先关闭再开启，然后退出并重新打开 Conduck。"
+            "value" : "在“系统设置”中允许 Conduck 截屏。已允许？请关闭再打开此权限，然后退出并重新打开 Conduck。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activa la grabación de pantalla para Conduck en Ajustes del Sistema para usar ⌘⇧2 Capturar y preguntar. Si ya está activada, desactívala y vuelve a activarla; luego cierra y vuelve a abrir Conduck."
+            "value" : "Permite que Conduck haga capturas de pantalla en Ajustes del Sistema. ¿Ya tiene permiso? Desactívalo y vuelve a activarlo. Luego cierra y vuelve a abrir Conduck."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "⌘⇧2の「スクリーンショットで質問」を使うには、システム設定でConduckの画面収録を有効にしてください。すでに有効な場合は一度無効にして再び有効にし、Conduckを終了して開き直してください。"
+            "value" : "システム設定でConduckにスクリーンショットの撮影を許可してください。許可済みの場合は一度オフにしてからオンに戻し、Conduckを終了して開き直してください。"
           }
         }
       }
@@ -19405,25 +19760,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Generate credential"
+            "value" : "Generate password"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "生成凭据"
+            "value" : "生成密码"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Generar credencial"
+            "value" : "Generar contraseña"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "認証情報を生成"
+            "value" : "パスワードを生成"
           }
         }
       }
@@ -19608,25 +19963,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Regenerate credential"
+            "value" : "Replace password"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新生成凭据"
+            "value" : "替换密码"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Volver a generar credencial"
+            "value" : "Reemplazar contraseña"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "認証情報を再生成"
+            "value" : "パスワードを置き換える"
           }
         }
       }
@@ -19666,25 +20021,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Password saved. Generate a new one to view it."
+            "value" : "Replacing the saved password updates Keychain immediately. Set the new password on your file server, then test again."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "密码已保存，如需查看，请生成新密码。"
+            "value" : "替换已保存的密码会立即更新钥匙串。请在文件服务器上设置新密码，然后重新测试。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contraseña guardada. Genera una nueva para verla."
+            "value" : "Al reemplazar la contraseña guardada, el llavero se actualiza al instante. Cambia también la contraseña en el servidor de archivos y repite la prueba."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスワードは保存されています。表示するには新しく生成してください。"
+            "value" : "保存したパスワードを置き換えると、すぐにキーチェーンが更新されます。ファイルサーバーにも新しいパスワードを設定し、もう一度テストしてください。"
           }
         }
       }
@@ -21052,35 +21407,6 @@
         }
       }
     },
-    "fileTransfer.inline.listingUnchecked" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Sending files works. Conduck couldn't check whether files can come back — try the test again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件发送正常，但 Conduck 无法确认文件能否返回。请再次测试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El envío de archivos funciona. Conduck no pudo comprobar si pueden volver archivos: repite la prueba."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファイルの送信はできますが、Conduckはファイルの返却を確認できませんでした。もう一度テストしてください。"
-          }
-        }
-      }
-    },
     "fileTransfer.inline.manualLink" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21193,35 +21519,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "テスト"
-          }
-        }
-      }
-    },
-    "fileTransfer.inline.uploadOnly" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Sending files works. This server can't list folders, so files the agent creates won't come back on their own — you'll still find them on the server."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件发送正常，但此服务器无法列出文件夹，因此智能体创建的文件不会自动返回。你仍可在服务器上找到它们。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El envío de archivos funciona. Este servidor no puede listar carpetas, así que los archivos que cree el agente no volverán automáticamente; seguirás encontrándolos en el servidor."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファイルの送信はできますが、このサーバーはフォルダ一覧を取得できないため、エージェントが作成したファイルは自動で返却されません。サーバー上では確認できます。"
           }
         }
       }
@@ -23320,25 +23617,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Conduck uploaded a test file and read it back. This server can't list folders, so files the agent creates won't come back on their own — you'll still find them on the server."
+            "value" : "Conduck uploaded and read back a test file. Your server can't list folders for automatic delivery. Get the agent’s files from the server."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck 已上传测试文件并读回。此服务器无法列出文件夹，因此智能体创建的文件不会自动返回，你仍可在服务器上找到它们。"
+            "value" : "Conduck 已上传并读回测试文件。服务器无法列出文件夹来自动交付文件。请前往服务器获取智能体生成的文件。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck subió un archivo de prueba y lo leyó. Este servidor no puede listar carpetas, así que los archivos que cree el agente no volverán automáticamente; seguirás encontrándolos en el servidor."
+            "value" : "Conduck subió y leyó un archivo de prueba. El servidor no admite la lista de carpetas necesaria para la entrega automática. Recoge allí los archivos del agente."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduckがテストファイルをアップロードし、読み取れました。このサーバーはフォルダ一覧を取得できないため、エージェントが作成したファイルは自動で返却されません。サーバー上では確認できます。"
+            "value" : "テストファイルのアップロードと読み取りに成功しました。自動配信に必要なフォルダ一覧を取得できないため、エージェントのファイルはサーバーから取得してください。"
           }
         }
       }
@@ -23610,25 +23907,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Sending files works. Conduck couldn't check whether files can come back — try this test again."
+            "value" : "Uploads work. Test again to check if you can receive files."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文件发送正常，但 Conduck 无法确认文件能否返回。请再次运行此测试。"
+            "value" : "上传正常。请再次测试能否接收文件。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El envío de archivos funciona. Conduck no pudo comprobar si pueden volver archivos: repite esta prueba."
+            "value" : "Puedes subir archivos. Repite la prueba para comprobar si puedes recibirlos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイルの送信はできますが、Conduckはファイルの返却を確認できませんでした。このテストを再実行してください。"
+            "value" : "アップロードはできます。ファイルを受信できるか、もう一度テストしてください。"
           }
         }
       }
@@ -23639,25 +23936,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This server can't list folders. Sending files to the agent works; files the agent creates can't come back on their own."
+            "value" : "Uploads work. This server can't list folders, so retrieve the agent’s files directly from the server."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此服务器无法列出文件夹。可以向智能体发送文件，但它创建的文件无法自动返回。"
+            "value" : "上传正常。此服务器无法列出文件夹，请直接从服务器获取智能体生成的文件。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este servidor no puede listar carpetas. El envío de archivos al agente funciona; los archivos que cree no podrán volver automáticamente."
+            "value" : "Puedes subir archivos. El servidor no admite listar carpetas, así que tendrás que recoger allí los archivos del agente."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このサーバーはフォルダ一覧を取得できません。エージェントへのファイル送信はできますが、エージェントが作成したファイルは自動で返却されません。"
+            "value" : "アップロードはできます。フォルダ一覧を取得できないため、エージェントのファイルはサーバーから直接取得してください。"
           }
         }
       }
@@ -23784,25 +24081,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A password Conduck invents for your file server, so only your devices can put files on it — not anyone who happens to find the address. Conduck signs in as “conduck” with this password, keeps it in the Keychain, and sends it to your file server and nowhere else. Your server has to be told the same password, or it turns the upload away."
+            "value" : "Conduck creates a password for the “conduck” account, stores it in Keychain and sends it only to your file server. Set the same password on the server."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这是 Conduck 为文件服务器生成的密码，确保只有你的设备能上传文件，而非任何知道地址的人。Conduck 使用用户名“conduck”和此密码登录，将密码保存在钥匙串中，且只发送给文件服务器。服务器也必须配置相同密码，否则会拒绝上传。"
+            "value" : "Conduck 会为“conduck”账户生成密码，将其存入钥匙串，并且只发送给你的文件服务器。请在服务器上设置相同的密码。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una contraseña que Conduck genera para tu servidor de archivos, para que solo tus dispositivos puedan poner archivos en él, en lugar de cualquiera que encuentre la dirección. Conduck inicia sesión como “conduck” con esta contraseña, la guarda en el llavero y la envía únicamente a tu servidor de archivos. Tu servidor debe tener configurada la misma contraseña o rechazará la subida."
+            "value" : "Conduck genera una contraseña para la cuenta «conduck», la guarda en el llavero y la envía solo a tu servidor de archivos. Configura la misma contraseña en el servidor."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイルサーバーのアドレスを見つけた他人がファイルを置けないよう、Conduckが生成するパスワードです。Conduckはこのパスワードで「conduck」としてサインインし、キーチェーンに保存します。送信先はファイルサーバーだけです。サーバーにも同じパスワードを設定しないと、アップロードが拒否されます。"
+            "value" : "Conduckは「conduck」アカウントのパスワードを生成してキーチェーンに保存し、ファイルサーバーにのみ送信します。サーバーにも同じパスワードを設定してください。"
           }
         }
       }
@@ -23929,25 +24226,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your gateway carries the conversation, but it has nowhere to put a file. So files go to a second small service you run alongside it — a file server — and your agent picks them up from there. This is that service's address, which is why it's a different address and port from the gateway's. Conduck uploads straight to it; the file passes through no one else."
+            "value" : "Conduck uploads files directly to this WebDAV address so your agent can open them. It’s separate from your gateway’s chat address."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "网关负责对话，但没有存放文件的地方。因此文件会传到你在旁边运行的另一个小型服务——文件服务器，智能体再从那里读取。这是该服务的地址，所以与网关的地址和端口不同。Conduck 直接上传到它，文件不会经过其他人。"
+            "value" : "Conduck 会将文件直接上传到此 WebDAV 地址，供智能体打开。它与聊天使用的网关地址不同。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu pasarela lleva la conversación, pero no tiene dónde poner un archivo. Por eso los archivos van a otro pequeño servicio que ejecutas junto a ella, un servidor de archivos, y tu agente los recoge allí. Esta es la dirección de ese servicio, por eso usa una dirección y un puerto distintos de los de la pasarela. Conduck sube los archivos directamente; no pasan por nadie más."
+            "value" : "Conduck sube los archivos directamente a esta dirección WebDAV para que tu agente pueda abrirlos. Es distinta de la dirección de la pasarela que usas para chatear."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ゲートウェイは会話を処理しますが、ファイルの置き場所はありません。ファイルは、ゲートウェイと一緒に運用する別の小さなサービスであるファイルサーバーに送られ、エージェントがそこから取得します。これはそのサービスのアドレスのため、ゲートウェイとはアドレスとポートが異なります。Conduckは直接アップロードし、ファイルはほかのサービスを通りません。"
+            "value" : "エージェントがファイルを開けるように、ConduckはこのWebDAVアドレスにファイルを直接アップロードします。チャットに使うゲートウェイのアドレスとは別です。"
           }
         }
       }
@@ -24886,25 +25183,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose up to three active gateways for your free plan. Your other configurations and conversations stay saved."
+            "value" : "Choose up to three gateways on the free plan. You can’t send through inactive gateways. All settings and chats stay saved."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "免费方案可选择最多三个启用的网关，其他配置和对话仍会保存。"
+            "value" : "免费方案最多可启用三个网关。无法通过未启用的网关发送消息。所有设置和对话都会保留。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elige hasta tres pasarelas activas para tu plan gratuito. Las demás configuraciones y conversaciones siguen guardadas."
+            "value" : "Elige hasta tres pasarelas en el plan gratuito. Las pasarelas inactivas no permiten enviar mensajes. Se conservan todos los ajustes y chats."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無料プランで有効にするゲートウェイを3つまで選んでください。ほかの設定や会話も保存されたままです。"
+            "value" : "無料プランではゲートウェイを3つまで選べます。無効なゲートウェイでは送信できません。設定とチャットはすべて残ります。"
           }
         }
       }
@@ -24915,25 +25212,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouter is always available and does not count toward this selection."
+            "value" : "OpenRouter doesn’t count toward the limit."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouter 始终可用，不计入此选择。"
+            "value" : "OpenRouter 不占用名额。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouter siempre está disponible y no cuenta para esta selección."
+            "value" : "OpenRouter no cuenta para el límite."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouterは常に利用でき、この選択数には含まれません。"
+            "value" : "OpenRouterは上限に含まれません。"
           }
         }
       }
@@ -27887,25 +28184,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your last recording couldn't be sent, and trying again would reach the same answer."
+            "value" : "Retry is unavailable for this recording."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "上次录音无法发送，再次尝试仍会遇到相同结果。"
+            "value" : "这段录音暂时无法重试。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo enviar tu última grabación y volver a intentarlo daría el mismo resultado."
+            "value" : "No se puede reintentar con esta grabación."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "前回の録音を送信できませんでした。再試行しても同じ結果になります。"
+            "value" : "この録音は今は再試行できません。"
           }
         }
       }
@@ -27974,25 +28271,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Discard"
+            "value" : "Discard Screenshot"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "丢弃"
+            "value" : "丢弃截屏"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Descartar"
+            "value" : "Descartar captura"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "破棄"
+            "value" : "スクリーンショットを破棄"
           }
         }
       }
@@ -28003,25 +28300,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Retry Voice"
+            "value" : "Record Again"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重试语音"
+            "value" : "重新录音"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reintentar voz"
+            "value" : "Grabar de nuevo"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "音声を再試行"
+            "value" : "もう一度録音"
           }
         }
       }
@@ -28235,25 +28532,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This Mac's default AI isn't set up. Your words are kept — choose a default in Settings, then press Retry."
+            "value" : "This Mac’s default AI is unavailable. Choose a default in Settings → Personal AI."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此 Mac 的默认 AI 尚未设置。文字已保留，请在“设置”中选择默认 AI 后按“重试”。"
+            "value" : "此 Mac 的默认 AI 不可用。请在“设置”→“个人 AI”中选择默认 AI。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La IA predeterminada de este Mac no está configurada. Tu texto está guardado: elige una predeterminada en Ajustes y pulsa Reintentar."
+            "value" : "La IA predeterminada de este Mac no está disponible. Elige una en Ajustes → IA personal."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このMacのデフォルトAIが設定されていません。文字起こしは保存されています。設定でデフォルトを選び、「再試行」を押してください。"
+            "value" : "このMacのデフォルトAIは利用できません。「設定」→「パーソナルAI」でデフォルトを選んでください。"
           }
         }
       }
@@ -28380,25 +28677,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Tap the mic to start a conversation"
+            "value" : "Right-click Conduck in the menu bar and choose Start Recording."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "轻点麦克风开始对话"
+            "value" : "右键点按菜单栏中的 Conduck，选择“开始录音”。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca el micrófono para iniciar una conversación"
+            "value" : "Haz clic derecho en Conduck en la barra de menús y elige «Iniciar grabación»."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "マイクをタップして会話を開始"
+            "value" : "メニューバーのConduckを右クリックし、「録音を開始」を選びます。"
           }
         }
       }
@@ -28409,25 +28706,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Press %@ or tap the mic to start"
+            "value" : "Press %@ to talk"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按 %@ 或轻点麦克风开始"
+            "value" : "按 %@ 开始说话"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulsa %@ o toca el micrófono para empezar"
+            "value" : "Pulsa %@ para hablar"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@を押すか、マイクをタップして開始"
+            "value" : "%@を押して話す"
           }
         }
       }
@@ -28467,25 +28764,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "New: press ⌘⇧2 to grab a screen region, then talk — the screenshot and your words are sent together."
+            "value" : "Press %@, select an area, then speak. Your AI gets the screenshot and transcript."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新功能：按 ⌘⇧2 截取屏幕区域，再说话。截屏和文字将一起发送。"
+            "value" : "按 %@，选择屏幕区域后说话。截屏和转写文字将一起发送给你的 AI。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuevo: pulsa ⌘⇧2 para capturar una zona de la pantalla y habla; la captura y tu texto se envían juntos."
+            "value" : "Pulsa %@, selecciona una zona y habla. Tu IA recibe la captura y la transcripción."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新機能：⌘⇧2で画面の範囲を選択してから話すと、スクリーンショットと言葉をまとめて送信できます。"
+            "value" : "%@を押し、範囲を選んでから話します。スクリーンショットと文字起こしがAIに送られます。"
           }
         }
       }
@@ -28544,35 +28841,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conduck Proは有効です"
-          }
-        }
-      }
-    },
-    "pro.benefit.advanced" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Advanced features as they arrive"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "陆续推出的高级功能"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Funciones avanzadas a medida que lleguen"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新たに追加される高度な機能"
           }
         }
       }
@@ -28670,25 +28938,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your three configured gateway slots are in use. OpenRouter is always available."
+            "value" : "All three gateway slots are in use. OpenRouter doesn’t count toward the limit."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "三个网关配置名额已用完，OpenRouter 始终可用。"
+            "value" : "三个网关名额均已使用。OpenRouter 不计入上限。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus tres espacios para pasarelas configuradas están en uso. OpenRouter siempre está disponible."
+            "value" : "Ya usas las tres pasarelas del plan gratuito. OpenRouter no cuenta para el límite."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "設定できる3つのゲートウェイ枠を使っています。OpenRouterは常に利用できます。"
+            "value" : "ゲートウェイを3つとも使用中です。OpenRouterは上限に含まれません。"
           }
         }
       }
@@ -29540,25 +29808,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Quitting now loses what was captured. Try Again is still on the capture."
+            "value" : "If you quit now, you’ll lose any unsaved audio or screenshots."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "现在退出会丢失已采集的内容，采集窗口中仍可选择“重试”。"
+            "value" : "如果现在退出，将丢失所有未保存的录音或截屏。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salir ahora pierde lo capturado. Reintentar sigue disponible en la captura."
+            "value" : "Si sales ahora, perderás las grabaciones y las capturas de pantalla sin guardar."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "今終了すると取り込んだ内容が失われます。取り込み画面ではまだ再試行できます。"
+            "value" : "今終了すると、未保存の録音やスクリーンショットが失われます。"
           }
         }
       }
@@ -29569,25 +29837,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Keep the Capture"
+            "value" : "Cancel Quit"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保留采集内容"
+            "value" : "取消退出"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conservar la captura"
+            "value" : "Cancelar salida"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取り込んだ内容を保持"
+            "value" : "終了をキャンセル"
           }
         }
       }
@@ -29598,25 +29866,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%lld captures haven’t reached your desk"
+            "value" : "%lld Work captures aren’t fully saved"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 项采集内容尚未送达工作台"
+            "value" : "%lld 项工作台采集内容尚未完整保存"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld capturas no han llegado a tu escritorio"
+            "value" : "%lld capturas de Trabajo no se han guardado por completo"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld件の取り込みがワークスペースに届いていません"
+            "value" : "ワークスペースへの取り込み%lld件に未保存の内容があります"
           }
         }
       }
@@ -29627,25 +29895,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "A capture hasn’t reached your desk"
+            "value" : "A Work capture isn’t fully saved"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有一项采集内容尚未送达工作台"
+            "value" : "一项工作台采集内容尚未完整保存"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una captura no ha llegado a tu escritorio"
+            "value" : "Una captura de Trabajo no se ha guardado por completo"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取り込みがワークスペースに届いていません"
+            "value" : "ワークスペースへの取り込みの一部が未保存です"
           }
         }
       }
@@ -35166,25 +35434,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conversations, Work, files and usage records will stop syncing as your devices receive this change. Content already on each device and in iCloud is kept. This does not free iCloud storage."
+            "value" : "Each device stops syncing chats, Work, files and usage history when it gets this change. Copies stay on your devices and in iCloud. This won’t free up iCloud storage."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "各设备收到此更改后，对话、工作台、文件和用量记录将停止同步。设备和 iCloud 中已有内容保留，不会释放 iCloud 存储空间。"
+            "value" : "每台设备收到此更改后会停止同步对话、工作台、文件和用量记录。设备和 iCloud 上的副本会保留，不会释放 iCloud 存储空间。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las conversaciones, Trabajo, los archivos y los registros de uso dejarán de sincronizarse a medida que tus dispositivos reciban este cambio. El contenido que ya está en cada dispositivo y en iCloud se conserva. Esto no libera espacio en iCloud."
+            "value" : "Cada dispositivo deja de sincronizar chats, Trabajo, archivos e historial de uso al recibir el cambio. Las copias se conservan en tus dispositivos y en iCloud. No se libera espacio en iCloud."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デバイスがこの変更を受信すると、会話、ワークスペース、ファイル、利用記録の同期を停止します。各デバイスとiCloudの既存コンテンツは保持されます。iCloudの空き容量は増えません。"
+            "value" : "各デバイスに変更が届くと、チャット、ワークスペース、ファイル、利用履歴の同期が止まります。デバイスとiCloudにコピーが残るため、iCloudの空き容量は増えません。"
           }
         }
       }
@@ -35282,25 +35550,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Content created or changed on any of your devices while sync was off will sync with the current iCloud account, including edits and deletions. Content already in iCloud will become available again as your devices receive this change."
+            "value" : "New content, edits and deletions made on any of your devices while sync was off will sync with the current iCloud account. Existing iCloud content will appear again."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同步关闭期间在任何设备上创建或更改的内容，将与当前 iCloud 账户同步，包括编辑和删除。各设备收到此更改后，iCloud 中已有内容将再次可用。"
+            "value" : "同步关闭期间，各设备上新增、编辑和删除的内容都会与当前 iCloud 账户同步。你将再次看到 iCloud 中已有的内容。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El contenido creado o modificado en cualquiera de tus dispositivos mientras la sincronización estaba desactivada se sincronizará con la cuenta actual de iCloud, incluidos los cambios y las eliminaciones. El contenido que ya está en iCloud volverá a estar disponible a medida que tus dispositivos reciban este cambio."
+            "value" : "Todo lo que hayas creado, editado o eliminado en cualquiera de tus dispositivos mientras la sincronización estaba desactivada se sincronizará con la cuenta actual de iCloud. Volverás a ver el contenido que ya estaba en iCloud."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同期が無効の間に各デバイスで作成・変更したコンテンツは、編集や削除も含め、現在のiCloudアカウントに同期されます。デバイスがこの変更を受信すると、iCloudの既存コンテンツも再び利用できるようになります。"
+            "value" : "同期を切っていた間に各デバイスで追加、編集、削除した内容が、現在のiCloudアカウントに同期されます。iCloudにあるコンテンツも再び表示されます。"
           }
         }
       }
@@ -35340,25 +35608,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatic content sync is turned off across your devices as they receive this change. Content already on each device and in iCloud is kept. Settings and keys continue to sync when available."
+            "value" : "Each device stops syncing content when it gets this change. Copies stay on your devices and in iCloud. Settings and keys sync separately."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "各设备收到此更改后，自动内容同步会关闭。设备和 iCloud 中已有内容保留，设置和密钥在可用时继续同步。"
+            "value" : "每台设备收到此更改后会停止同步内容。设备和 iCloud 上已有的副本会保留。设置和密钥单独同步。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La sincronización automática de contenido se desactiva en tus dispositivos a medida que reciben este cambio. El contenido que ya está en cada dispositivo y en iCloud se conserva. Los ajustes y las claves siguen sincronizándose cuando es posible."
+            "value" : "Cada dispositivo deja de sincronizar contenido al recibir el cambio. Las copias se conservan en tus dispositivos y en iCloud. Los ajustes y las claves se sincronizan por separado."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "各デバイスがこの変更を受信すると、コンテンツの自動同期が無効になります。各デバイスとiCloudの既存コンテンツは保持されます。設定とキーは可能な場合に引き続き同期します。"
+            "value" : "各デバイスに変更が届くと、コンテンツの同期が止まります。デバイスとiCloudにあるコピーは残ります。設定とキーは別に同期されます。"
           }
         }
       }
@@ -35369,25 +35637,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conversations, Work, files and usage records sync across your devices. This choice applies across your devices. Settings and keys continue to sync when available."
+            "value" : "Includes chats, Work, eligible files and usage history on all your devices. Settings and keys sync separately."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "对话、工作台、文件和用量记录在各设备间同步，此选择适用于所有设备。设置和密钥在可用时继续同步。"
+            "value" : "适用于所有设备上的对话、工作台、符合条件的文件和用量记录。设置和密钥单独同步。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las conversaciones, Trabajo, los archivos y los registros de uso se sincronizan entre tus dispositivos. Esta elección se aplica a todos ellos. Los ajustes y las claves siguen sincronizándose cuando es posible."
+            "value" : "Incluye chats, Trabajo, archivos compatibles e historial de uso en todos tus dispositivos. Los ajustes y las claves se sincronizan por separado."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会話、ワークスペース、ファイル、利用記録をデバイス間で同期します。この選択はすべてのデバイスに適用されます。設定とキーは可能な場合に引き続き同期します。"
+            "value" : "すべてのデバイスのチャット、ワークスペース、対象ファイル、利用履歴が含まれます。設定とキーは別に同期されます。"
           }
         }
       }
@@ -36703,25 +36971,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "To change a shortcut, click it and press the keys together — one or more modifiers (⌘ ⌥ ⌃ ⇧) plus one regular key. Esc always cancels the request."
+            "value" : "Click a shortcut, then press a key with one or more modifiers (⌘ ⌥ ⌃ ⇧). Esc cancels a menu bar capture."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要更改快捷键，请点按它并同时按下所需按键：一个或多个修饰键（⌘ ⌥ ⌃ ⇧）加一个普通键。Esc 始终用于取消请求。"
+            "value" : "点按快捷键，再同时按下一个普通键和至少一个修饰键（⌘ ⌥ ⌃ ⇧）。按 Esc 可取消菜单栏中的采集。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para cambiar una función rápida, haz clic en ella y pulsa las teclas a la vez: uno o más modificadores (⌘ ⌥ ⌃ ⇧) y una tecla normal. Esc siempre cancela la solicitud."
+            "value" : "Haz clic en una función rápida y pulsa una tecla junto con uno o varios modificadores (⌘ ⌥ ⌃ ⇧). Esc cancela la captura de la barra de menús."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ショートカットを変更するには、クリックして、修飾キー（⌘ ⌥ ⌃ ⇧）を1つ以上と通常のキー1つを同時に押してください。Escは常にリクエストをキャンセルします。"
+            "value" : "ショートカットをクリックし、修飾キー（⌘ ⌥ ⌃ ⇧）を1つ以上押しながら別のキーを押します。Escでメニューバーからの取り込みをキャンセルできます。"
           }
         }
       }
@@ -36819,25 +37087,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Conduck always lives in the menu bar. Turn this on to also show a Dock icon; turn it off to run as a menu-bar-only utility."
+            "value" : "Conduck stays in the menu bar even when you hide its Dock icon."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck 始终驻留菜单栏。开启此选项还会显示 Dock 图标；关闭后仅作为菜单栏工具运行。"
+            "value" : "即使隐藏程序坞中的图标，Conduck 仍会显示在菜单栏中。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck siempre está en la barra de menús. Activa esto para mostrar también un icono en el Dock; desactívalo para usarlo solo desde la barra de menús."
+            "value" : "Conduck sigue en la barra de menús aunque ocultes su icono del Dock."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduckは常にメニューバーに表示されます。有効にするとDockにもアイコンを表示し、無効にするとメニューバーのみで動作します。"
+            "value" : "Dockのアイコンを隠しても、Conduckはメニューバーに表示されます。"
           }
         }
       }
@@ -37776,25 +38044,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Conduck couldn't ask for Face ID, Touch ID, or a passcode, so anyone holding this device can reveal a code that grants full access to your gateway. Set a device passcode for real protection."
+            "value" : "Anyone holding this device can reveal the setup code and gain full access to your gateway. Set a device passcode to protect it."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck 无法请求面容 ID、触控 ID 或密码验证，因此任何持有此设备的人都能显示具有网关完整访问权限的代码。请设置设备密码，以获得有效保护。"
+            "value" : "任何拿到此设备的人都能显示设置代码，获得网关的完整访问权限。请设置设备密码来保护网关。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck no pudo solicitar Face ID, Touch ID ni un código de acceso, así que cualquiera que tenga este dispositivo puede mostrar un código que da acceso completo a tu pasarela. Configura un código de acceso en el dispositivo para protegerla."
+            "value" : "Cualquiera que tenga este dispositivo puede mostrar el código de configuración y obtener acceso completo a tu pasarela. Protege el dispositivo con un código de acceso."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID、Touch ID、パスコードによる確認ができないため、このデバイスを持つ人は誰でも、ゲートウェイへの完全なアクセスを許可するコードを表示できます。保護するにはデバイスのパスコードを設定してください。"
+            "value" : "このデバイスを手にした人は誰でも設定コードを表示し、ゲートウェイにフルアクセスできます。デバイスにパスコードを設定してください。"
           }
         }
       }
@@ -37950,25 +38218,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "On your new device, open Conduck and go to Settings → Personal AI → Import setup code, then scan this."
+            "value" : "On the new device, open Settings → Personal AI → Guided Setup. Choose the connection type, then “I already have a code”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在新设备上打开 Conduck，前往“设置”→“个人 AI”→“导入设置代码”，然后扫描此码。"
+            "value" : "在新设备上打开“设置”→“个人 AI”→“引导设置”。选择连接类型，再选“我已有代码”。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En tu dispositivo nuevo, abre Conduck y ve a Ajustes → IA personal → Importar código de configuración y escanea esto."
+            "value" : "En el dispositivo nuevo, abre Ajustes → IA personal → Configuración guiada. Elige el tipo de conexión y «Ya tengo un código»."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新しいデバイスのConduckで、設定 → パーソナルAI → 設定コードを取り込むを開き、これをスキャンしてください。"
+            "value" : "新しいデバイスで「設定」→「パーソナルAI」→「ガイド付き設定」を開き、接続の種類を選んでから「コードを持っています」を選びます。"
           }
         }
       }
@@ -38078,7 +38346,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Código de configuración de la pasarela"
+            "value" : "Código de configuración"
           }
         },
         "ja" : {
@@ -38095,25 +38363,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This setup code is a reusable password. It contains your gateway token — anyone who scans or photographs it gets full access to this gateway, and to its file server if this code includes one. A photo or copy keeps working until you rotate the token on the gateway. If a device is lost, rotate the gateway token and the file-server password on your server, then re-pair your remaining devices."
+            "value" : "This code can include your gateway token and file server password. Anyone with a photo or copy can reuse them for full access until you change them on the server."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此设置代码相当于可重复使用的密码。它包含网关令牌，任何扫描或拍摄它的人都可完整访问此网关；如果代码包含文件服务器，也可访问它。照片或副本会一直有效，直到你在网关上更换令牌。如果设备丢失，请在服务器上更换网关令牌和文件服务器密码，再重新配对其余设备。"
+            "value" : "代码可能包含网关令牌和文件服务器密码。在你到服务器上更改这些凭据之前，任何人都可以凭照片或副本反复获得完整访问权限。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este código de configuración es una contraseña reutilizable. Contiene el token de tu pasarela: cualquiera que lo escanee o fotografíe obtiene acceso completo a esta pasarela y a su servidor de archivos si el código incluye uno. Una foto o copia seguirá funcionando hasta que cambies el token en la pasarela. Si pierdes un dispositivo, cambia el token de la pasarela y la contraseña del servidor de archivos en tu servidor, y vuelve a enlazar los dispositivos que conserves."
+            "value" : "El código puede incluir el token de tu pasarela y la contraseña del servidor de archivos. Una foto o copia da acceso completo a quien la tenga hasta que cambies esos datos en el servidor."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この設定コードは繰り返し使えるパスワードです。ゲートウェイの認証トークンを含むため、スキャンまたは撮影した人は誰でも、このゲートウェイと、コードに含まれていればファイルサーバーにも完全にアクセスできます。写真やコピーはゲートウェイの認証トークンを変更するまで有効です。デバイスを紛失した場合は、サーバーでゲートウェイの認証トークンとファイルサーバーのパスワードを変更し、残りのデバイスを再ペアリングしてください。"
+            "value" : "コードにはゲートウェイのトークンやファイルサーバーのパスワードが含まれる場合があります。サーバーで変更するまで、写真やコピーを持つ人は誰でも繰り返しフルアクセスできます。"
           }
         }
       }
@@ -39545,25 +39813,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing that starts a chat from outside this iPad knows which gateway to use. Pick one and new chats will start on it."
+            "value" : "Choose a default gateway to start chats outside Conduck on this iPad."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从此 iPad 的 App 外发起对话的功能尚未确定使用哪个网关。选择一个后，新对话将使用它。"
+            "value" : "如需在此 iPad 上从 Conduck 外发起对话，请选择默认网关。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nada que inicie un chat desde fuera de este iPad sabe qué pasarela usar. Elige una y los chats nuevos empezarán en ella."
+            "value" : "Elige una pasarela predeterminada para iniciar chats desde fuera de Conduck en este iPad."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このiPadのアプリ外からチャットを始める場合、使用するゲートウェイが必要です。1つ選ぶと、新しいチャットはそれを使います。"
+            "value" : "このiPadでConduckの外からチャットを始めるには、デフォルトのゲートウェイを選んでください。"
           }
         }
       }
@@ -39574,25 +39842,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing that starts a chat from outside this iPhone knows which gateway to use. Pick one and new chats will start on it."
+            "value" : "Choose a default gateway to start chats outside Conduck on this iPhone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从此 iPhone 的 App 外发起对话的功能尚未确定使用哪个网关。选择一个后，新对话将使用它。"
+            "value" : "如需在此 iPhone 上从 Conduck 外发起对话，请选择默认网关。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nada que inicie un chat desde fuera de este iPhone sabe qué pasarela usar. Elige una y los chats nuevos empezarán en ella."
+            "value" : "Elige una pasarela predeterminada para iniciar chats desde fuera de Conduck en este iPhone."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このiPhoneのアプリ外からチャットを始める場合、使用するゲートウェイが必要です。1つ選ぶと、新しいチャットはそれを使います。"
+            "value" : "このiPhoneでConduckの外からチャットを始めるには、デフォルトのゲートウェイを選んでください。"
           }
         }
       }
@@ -39603,25 +39871,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing that starts a chat from outside this Mac knows which gateway to use. Pick one and new chats will start on it."
+            "value" : "Choose a default gateway to start chats from the menu bar or Shortcuts."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从此 Mac 的 App 外发起对话的功能尚未确定使用哪个网关。选择一个后，新对话将使用它。"
+            "value" : "如需从菜单栏或“快捷指令”发起对话，请选择默认网关。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nada que inicie un chat desde fuera de este Mac sabe qué pasarela usar. Elige una y los chats nuevos empezarán en ella."
+            "value" : "Elige una pasarela predeterminada para iniciar chats desde la barra de menús o Atajos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このMacのアプリ外からチャットを始める場合、使用するゲートウェイが必要です。1つ選ぶと、新しいチャットはそれを使います。"
+            "value" : "メニューバーや「ショートカット」からチャットを始めるには、デフォルトのゲートウェイを選んでください。"
           }
         }
       }
@@ -39951,25 +40219,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%@ isn't available on this iPad, so anything that starts a chat from outside the app has nowhere to go. It'll work again on its own if it's waiting on iCloud — or pick a gateway that works here."
+            "value" : "%@ isn’t available on this iPad. Choose another default for chats outside Conduck, or wait if iCloud is still syncing."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 在此 iPad 不可用，因此从 App 外发起的对话没有可用目标。如果正在等待 iCloud 同步，稍后会自动恢复；你也可以选择此设备可用的网关。"
+            "value" : "此 iPad 上无法使用 %@。要从 Conduck 外发起对话，请更改默认网关。如果 iCloud 仍在同步，也可以稍等片刻。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ no está disponible en este iPad, así que lo que inicie un chat desde fuera de la app no tiene destino. Volverá a funcionar por sí sola si espera a iCloud, o puedes elegir una pasarela que funcione aquí."
+            "value" : "%@ no está disponible en este iPad. Para iniciar chats fuera de Conduck, elige otra pasarela o espera si iCloud aún se está sincronizando."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@はこのiPadで利用できないため、アプリ外から開始するチャットは送信できません。iCloud同期を待っているだけなら自動的に復旧します。ここで使えるゲートウェイを選ぶこともできます。"
+            "value" : "このiPadでは%@を利用できません。Conduckの外からチャットを始めるには、デフォルトを変更するか、iCloudの同期中なら完了までお待ちください。"
           }
         }
       }
@@ -39980,25 +40248,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%@ isn't available on this iPhone, so anything that starts a chat from outside the app has nowhere to go. It'll work again on its own if it's waiting on iCloud — or pick a gateway that works here."
+            "value" : "%@ isn’t available on this iPhone. Choose another default for chats outside Conduck, or wait if iCloud is still syncing."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 在此 iPhone 不可用，因此从 App 外发起的对话没有可用目标。如果正在等待 iCloud 同步，稍后会自动恢复；你也可以选择此设备可用的网关。"
+            "value" : "此 iPhone 上无法使用 %@。要从 Conduck 外发起对话，请更改默认网关。如果 iCloud 仍在同步，也可以稍等片刻。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ no está disponible en este iPhone, así que lo que inicie un chat desde fuera de la app no tiene destino. Volverá a funcionar por sí sola si espera a iCloud, o puedes elegir una pasarela que funcione aquí."
+            "value" : "%@ no está disponible en este iPhone. Para iniciar chats fuera de Conduck, elige otra pasarela o espera si iCloud aún se está sincronizando."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@はこのiPhoneで利用できないため、アプリ外から開始するチャットは送信できません。iCloud同期を待っているだけなら自動的に復旧します。ここで使えるゲートウェイを選ぶこともできます。"
+            "value" : "このiPhoneでは%@を利用できません。Conduckの外からチャットを始めるには、デフォルトを変更するか、iCloudの同期中なら完了までお待ちください。"
           }
         }
       }
@@ -40009,25 +40277,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%@ isn't available on this Mac, so anything that starts a chat from outside the app has nowhere to go. It'll work again on its own if it's waiting on iCloud — or pick a gateway that works here."
+            "value" : "%@ isn’t available. For menu bar chats, choose another default or wait if iCloud is still syncing."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 在此 Mac 不可用，因此从 App 外发起的对话没有可用目标。如果正在等待 iCloud 同步，稍后会自动恢复；你也可以选择此设备可用的网关。"
+            "value" : "%@ 不可用。要从菜单栏发起对话，请更改默认网关。如果 iCloud 仍在同步，也可以稍等片刻。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ no está disponible en este Mac, así que lo que inicie un chat desde fuera de la app no tiene destino. Volverá a funcionar por sí sola si espera a iCloud, o puedes elegir una pasarela que funcione aquí."
+            "value" : "%@ no está disponible. Para chatear desde la barra de menús, elige otra pasarela o espera si iCloud aún se está sincronizando."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@はこのMacで利用できないため、アプリ外から開始するチャットは送信できません。iCloud同期を待っているだけなら自動的に復旧します。ここで使えるゲートウェイを選ぶこともできます。"
+            "value" : "%@は利用できません。メニューバーからチャットを始めるには、デフォルトを変更するか、iCloudの同期中なら完了までお待ちください。"
           }
         }
       }
@@ -40618,25 +40886,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A new chat on this device continues on the gateway you last used, so you don’t have to pick it again each time. This setting is where the first one starts, and where the Action Button and Shortcuts send when nothing asked you to choose."
+            "value" : "New chats in Conduck use this gateway until you switch. Shortcuts still start new chats here."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此设备的新对话会使用上次使用的网关，无需每次重新选择。此设置决定首次对话使用哪个网关，以及未询问你选择时，操作按钮和快捷指令发送到哪里。"
+            "value" : "在 Conduck 中，新对话会使用此网关，直到你改用其他网关。通过快捷指令发起的新对话仍会使用此网关。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un chat nuevo en este dispositivo continúa en la última pasarela que usaste para que no tengas que elegirla cada vez. Este ajuste define dónde empieza el primero y adónde envían el botón de acción y los atajos cuando nada te pidió elegir."
+            "value" : "Los chats nuevos en Conduck usan esta pasarela hasta que cambies a otra. Los atajos siguen iniciando chats nuevos aquí."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このデバイスの新しいチャットは、最後に使ったゲートウェイで続くため、毎回選ぶ必要はありません。この設定は最初の送信先と、選択を求められなかった場合のアクションボタンやショートカットの送信先を決めます。"
+            "value" : "Conduckの新しいチャットは、切り替えるまでこのゲートウェイを使います。ショートカットで始める新しいチャットには、切り替え後もこのゲートウェイが使われます。"
           }
         }
       }
@@ -40763,25 +41031,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Applies to asks from Control Center or the Lock Screen on this iPad. In-app messages use the conversation you have open."
+            "value" : "Applies to quick requests on this iPad. In Conduck, messages go to the open chat."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "适用于此 iPad 的控制中心或锁定屏幕提问。App 内消息使用当前打开的对话。"
+            "value" : "适用于此 iPad 上的快捷提问。在 Conduck 内发送的消息会添加到当前对话。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se aplica a las preguntas del centro de control o de la pantalla de bloqueo de este iPad. Los mensajes dentro de la app usan la conversación que tienes abierta."
+            "value" : "Se aplica a las preguntas rápidas en este iPad. En Conduck, los mensajes van al chat abierto."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このiPadのコントロールセンターやロック画面からの質問に適用されます。アプリ内のメッセージは、開いている会話を使います。"
+            "value" : "このiPadでアプリの外から送る質問に適用されます。Conduck内では、開いているチャットにメッセージが追加されます。"
           }
         }
       }
@@ -40792,25 +41060,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Applies to asks from the Action Button, Lock Screen, or Control Center on this iPhone. In-app messages use the conversation you have open."
+            "value" : "Also applies on this iPhone’s Lock Screen. In Conduck, messages go to the open chat."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "适用于此 iPhone 的操作按钮、锁定屏幕或控制中心提问。App 内消息使用当前打开的对话。"
+            "value" : "也适用于此 iPhone 的锁定屏幕。在 Conduck 内发送的消息会添加到当前对话。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se aplica a las preguntas del botón de acción, la pantalla de bloqueo o el centro de control de este iPhone. Los mensajes dentro de la app usan la conversación que tienes abierta."
+            "value" : "También se aplica a la pantalla de bloqueo de este iPhone. En Conduck, los mensajes van al chat abierto."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このiPhoneのアクションボタン、ロック画面、コントロールセンターからの質問に適用されます。アプリ内のメッセージは、開いている会話を使います。"
+            "value" : "このiPhoneのロック画面にも適用されます。Conduck内では、開いているチャットにメッセージが追加されます。"
           }
         }
       }
@@ -40821,25 +41089,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Last conversation: Pick a chat in the popover to override it. Spoken replies are read aloud with your Text-to-Speech voice."
+            "value" : "Choose New chat above a reply to start over. Change how replies sound in Voice."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "上次对话：在弹出窗口中选择其他对话可覆盖此设置。语音回复使用你的文字转语音声音朗读。"
+            "value" : "选择回复上方的“新建聊天”即可重新开始。在“语音”中可更改朗读回复的声音。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Última conversación: elige un chat en la ventana emergente para cambiarla. Las respuestas habladas se leen con tu voz de Texto a voz."
+            "value" : "Elige «Nuevo chat» encima de una respuesta para empezar de nuevo. Ajusta la lectura en voz alta en Voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "前回の会話：ポップオーバーでチャットを選ぶと変更できます。音声の返信は、テキスト読み上げで選んだ音声を使います。"
+            "value" : "最初から始めるには、返信の上の「新しいチャット」を選びます。読み上げの声は「音声」で変更できます。"
           }
         }
       }
@@ -43019,35 +43287,6 @@
         }
       }
     },
-    "settings.remoteAgent.forgetAlert.confirm" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Forget"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移除设置"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Olvidar"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登録解除"
-          }
-        }
-      }
-    },
     "settings.remoteAgent.forgetAlert.message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43083,25 +43322,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Conduck will delete this gateway and its saved URL, key, and pin, plus any file-transfer setup for it (server address and generated password). The URL and key are removed from all your devices signed in to iCloud; the pin is only on this one. Conversations bound to it stay readable but can't send new turns. They keep this gateway's colour tag so you can still tell them apart; its name is not kept."
+            "value" : "Chats on this gateway become read-only and keep their badges. Usage keeps the gateway name.\n\nConduck clears the gateway URL and token, plus any file server address and password, here and on devices synced with iCloud. Certificate pins are cleared only here."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck 将删除此网关及其已保存的 URL、密钥、固定指纹和文件传输设置（服务器地址和生成的密码）。URL 和密钥会从所有登录 iCloud 的设备移除，固定指纹仅存于此设备。绑定的对话仍可阅读，但无法发送新消息。对话保留此网关的颜色标记以便区分，不保留名称。"
+            "value" : "此网关的对话将变为只读并保留标记。“用量”中仍会显示网关名称。\n\nConduck 会从此设备和通过 iCloud 同步的设备上清除网关网址、令牌及文件服务器地址和密码（如有）。仅清除此设备上固定的证书指纹。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck eliminará esta pasarela y su URL, clave y huella fijada guardadas, además de su configuración de transferencia de archivos (dirección del servidor y contraseña generada). La URL y la clave se eliminan de todos tus dispositivos con sesión iniciada en iCloud; la huella fijada solo está en este. Las conversaciones vinculadas seguirán siendo legibles, pero no podrán enviar nuevos turnos. Conservarán el color de esta pasarela para que puedas distinguirlas; su nombre no se conserva."
+            "value" : "Los chats de esta pasarela pasan a ser de solo lectura y conservan sus insignias. El nombre se conserva en Uso.\n\nConduck borra la URL y el token de la pasarela y, si los hay, la dirección y la contraseña del servidor de archivos aquí y en los dispositivos sincronizados con iCloud. Las huellas de certificado fijadas solo se borran aquí."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このゲートウェイと、保存したURL、キー、固定したフィンガープリント、およびファイル転送設定（サーバーアドレスと生成したパスワード）を削除します。URLとキーはiCloudにサインインしたすべてのデバイスから削除され、フィンガープリントはこのデバイスからのみ削除されます。関連付けられた会話は読めますが、新しいメッセージを送れません。区別できるように色は保持しますが、名前は保持しません。"
+            "value" : "このゲートウェイのチャットはバッジを残したまま読み取り専用になります。ゲートウェイ名は「利用状況」に残ります。\n\nこのデバイスとiCloudで同期するデバイスから、ゲートウェイのURLとトークン、設定済みのファイルサーバーのアドレスとパスワードを削除します。固定した証明書のフィンガープリントはこのデバイスからのみ削除します。"
           }
         }
       }
@@ -43112,25 +43351,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Conduck will erase the saved API key. It's removed from all your devices signed in to iCloud, not just this one. You'll re-enter it next time."
+            "value" : "Conduck clears your saved API key and model choice here and on devices synced with iCloud. This doesn’t revoke the key on OpenRouter."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck 将清除已保存的 API 密钥。它会从所有登录 iCloud 的设备移除，而非仅此设备。下次需要重新输入。"
+            "value" : "Conduck 会清除此设备和通过 iCloud 同步的设备上保存的 API 密钥和模型选择。OpenRouter 上的密钥不会被吊销。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck borrará la clave de API guardada. Se elimina de todos tus dispositivos con sesión iniciada en iCloud, no solo de este. Tendrás que volver a introducirla."
+            "value" : "Conduck borra la clave de API y el modelo elegido aquí y en los dispositivos sincronizados con iCloud. La clave no se revoca en OpenRouter."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存したAPIキーを削除します。このデバイスだけでなく、iCloudにサインインしたすべてのデバイスから削除されます。次回は再入力が必要です。"
+            "value" : "このデバイスとiCloudで同期するデバイスから、保存したAPIキーとモデルの選択を削除します。OpenRouterのキーは失効しません。"
           }
         }
       }
@@ -43141,25 +43380,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Conduck will erase the saved URL, key, and pin, plus any file-transfer setup for this gateway (server address and generated password). The URL and key are removed from all your devices signed in to iCloud; the pin is only on this one. You'll re-enter them next time."
+            "value" : "Conduck clears the gateway URL and token, plus any file server address and password, here and on devices synced with iCloud. Certificate pins are cleared only here.\n\nSet up the gateway again to resume its chats."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck 将清除已保存的 URL、密钥和固定指纹，以及此网关的文件传输设置（服务器地址和生成的密码）。URL 和密钥会从所有登录 iCloud 的设备移除，固定指纹仅存于此设备。下次需要重新输入。"
+            "value" : "Conduck 会从此设备和通过 iCloud 同步的设备上清除网关网址、令牌及文件服务器地址和密码（如有）。仅清除此设备上固定的证书指纹。\n\n重新设置网关后即可继续对话。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck borrará la URL guardada, la clave y la huella fijada, además de la configuración de transferencia de archivos de esta pasarela (dirección del servidor y contraseña generada). La URL y la clave se eliminan de todos tus dispositivos con sesión iniciada en iCloud; la huella fijada solo está en este. Tendrás que volver a introducirlas."
+            "value" : "Conduck borra la URL y el token de la pasarela y, si los hay, la dirección y la contraseña del servidor de archivos aquí y en los dispositivos sincronizados con iCloud. Las huellas de certificado fijadas solo se borran aquí.\n\nVuelve a configurar la pasarela para retomar los chats."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存したURL、キー、固定したフィンガープリント、およびこのゲートウェイのファイル転送設定（サーバーアドレスと生成したパスワード）を削除します。URLとキーはiCloudにサインインしたすべてのデバイスから削除され、フィンガープリントはこのデバイスからのみ削除されます。次回は再入力が必要です。"
+            "value" : "このデバイスとiCloudで同期するデバイスから、ゲートウェイのURLとトークン、設定済みのファイルサーバーのアドレスとパスワードを削除します。固定した証明書のフィンガープリントはこのデバイスからのみ削除します。\n\nチャットを再開するには、ゲートウェイを再設定してください。"
           }
         }
       }
@@ -43199,25 +43438,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your free plan includes three active gateways. Upgrade to Pro for unlimited gateways, or manage your free selection. OpenRouter is always available."
+            "value" : "The free plan allows three active gateways. Choose which ones to use or get unlimited gateways with Pro. OpenRouter doesn’t count toward the limit."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "免费方案包含三个启用的网关。升级 Pro 可使用不限数量的网关，或管理免费方案的选择。OpenRouter 始终可用。"
+            "value" : "免费方案支持三个活跃网关。请选择要使用的网关，或升级到 Pro 以解除数量限制。OpenRouter 不计入上限。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu plan gratuito incluye tres pasarelas activas. Pasa a Pro para tener pasarelas ilimitadas o gestiona tu selección gratuita. OpenRouter siempre está disponible."
+            "value" : "El plan gratuito permite tres pasarelas activas. Elige cuáles usar o activa pasarelas ilimitadas con Pro. OpenRouter no cuenta para el límite."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無料プランには有効なゲートウェイ3つが含まれます。Proなら無制限に使えます。無料プランの選択を変更することもできます。OpenRouterは常に利用できます。"
+            "value" : "無料プランで有効にできるゲートウェイは3つまでです。使うゲートウェイを選ぶか、Proで上限を解除してください。OpenRouterは上限に含まれません。"
           }
         }
       }
@@ -46273,25 +46512,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Every https server shows a certificate to prove who it is before Conduck sends anything. Automatic means your device already recognizes it — right for most setups. Conduck refuses a certificate your device doesn't recognize, so a server that made its own needs a real one instead. Pinning is an optional extra: open this row to name one exact certificate and nothing else is accepted."
+            "value" : "Automatic uses your device’s standard HTTPS certificate checks. Pinning also requires a matching public key. Your device must still trust the certificate."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每个 https 服务器都会先出示证书证明身份，Conduck 才会发送内容。“自动”表示设备已识别证书，适用于大多数设置。Conduck 拒绝设备不认识的证书，因此自行签发证书的服务器需要改用受信任证书。固定指纹是可选的额外限制：打开此项指定确切证书后，其他证书均不接受。"
+            "value" : "“自动”会使用设备的标准 HTTPS 证书检查。固定公钥后，还会检查公钥是否匹配。设备仍须信任该证书。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cada servidor https presenta un certificado para demostrar su identidad antes de que Conduck envíe nada. Automática significa que tu dispositivo ya lo reconoce, lo adecuado para la mayoría de configuraciones. Conduck rechaza certificados que tu dispositivo no reconoce, así que un servidor con un certificado autofirmado necesita uno fiable. Fijar una huella es un extra opcional: abre esta fila para indicar un certificado exacto; no se aceptará ningún otro."
+            "value" : "La opción automática usa las comprobaciones de certificados HTTPS del dispositivo. Fijar una clave pública exige además que coincida. El dispositivo debe seguir confiando en el certificado."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "httpsサーバーは、Conduckが何かを送る前に証明書で身元を証明します。「自動」はデバイスがすでに認識している状態で、ほとんどの設定に適しています。デバイスが認識しない証明書は拒否するため、自己署名証明書を使うサーバーには正式な証明書が必要です。固定は任意の追加制限です。この行を開いて特定の証明書を指定すると、それ以外は受け入れません。"
+            "value" : "「自動」ではデバイスの標準のHTTPS証明書チェックを使います。公開鍵を固定すると、鍵の一致も確認します。どちらの場合も、デバイスが証明書を信頼している必要があります。"
           }
         }
       }
@@ -46360,25 +46599,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The web address of the server you run — the machine your AI actually lives on. Conduck sends your messages there and nowhere else. It must start with https, and it must be reachable from this device: a Tailscale address works anywhere this device runs Tailscale; a home-network address only at home."
+            "value" : "Conduck sends your messages directly to this server. Use HTTPS. Unencrypted HTTP is limited to local addresses such as 192.168.1.10 or studio.local."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这是你运行的服务器的网络地址，即 AI 所在的机器。Conduck 只向那里发送消息。地址必须以 https 开头且此设备能够访问：此设备运行 Tailscale 时，Tailscale 地址可在任何地方使用；家庭网络地址仅能在家使用。"
+            "value" : "Conduck 会将消息直接发送到此服务器。请使用 HTTPS。未加密的 HTTP 仅限本地地址，如 192.168.1.10 或 studio.local。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La dirección web del servidor que gestionas, la máquina donde está realmente tu IA. Conduck envía tus mensajes únicamente allí. Debe empezar por https y ser accesible desde este dispositivo: una dirección de Tailscale funciona donde este dispositivo ejecute Tailscale; una dirección de la red doméstica, solo en casa."
+            "value" : "Conduck envía tus mensajes directamente a este servidor. Usa HTTPS. HTTP sin cifrar solo funciona con direcciones locales como 192.168.1.10 o studio.local."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AIが実際に稼働する、自分のサーバーのWebアドレスです。Conduckはここだけにメッセージを送信します。httpsで始まり、このデバイスから接続できる必要があります。TailscaleアドレスはこのデバイスでTailscaleを使う場所なら接続でき、自宅ネットワークのアドレスは自宅でのみ接続できます。"
+            "value" : "Conduckはこのサーバーにメッセージを直接送信します。HTTPSを使ってください。暗号化されていないHTTPは、192.168.1.10やstudio.localなどのローカルアドレスでのみ使えます。"
           }
         }
       }
@@ -56157,25 +56396,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Speech-to-text and text-to-speech for %@ will stop working until you add a key again. Conduck switches speech-to-text back to Apple on-device and the reply voice back to the Apple voice, on this device and on your Apple Watch."
+            "value" : "Without a key, %@ can’t transcribe or read replies aloud. Both switch to Apple here and on Apple Watch after sync."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 的语音转文字和文字转语音将停止工作，直到你重新添加密钥。Conduck 会在此设备和 Apple Watch 上将语音转文字切回 Apple 设备端服务，回复语音切回 Apple 语音。"
+            "value" : "没有密钥，%@ 就无法转写语音或朗读回复。此设备和同步后的 Apple Watch 上的这两项功能都将改用 Apple。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voz a texto y Texto a voz de %@ dejarán de funcionar hasta que añadas otra clave. Conduck vuelve a usar Apple en el dispositivo para Voz a texto y la voz de Apple para las respuestas, en este dispositivo y en tu Apple Watch."
+            "value" : "Sin clave, %@ no puede transcribir ni leer respuestas en voz alta. Ambas funciones pasarán a Apple aquí y, tras la sincronización, en el Apple Watch."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キーを再追加するまで、%@の音声からテキストとテキストから音声は使えなくなります。このデバイスとApple Watchの文字起こしはAppleのデバイス内認識に、返信の音声はAppleの音声に戻ります。"
+            "value" : "キーがないと、%@で文字起こしも返信の読み上げもできません。このデバイスと同期後のApple Watchでは両方ともAppleに切り替わります。"
           }
         }
       }
@@ -56186,25 +56425,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Speech-to-text and text-to-speech for %@ will stop working until you add a key again. Conduck switches speech-to-text back to Apple on-device, on this device and on your Apple Watch."
+            "value" : "Without a key, %@ can’t transcribe or read replies aloud. Only transcription switches to Apple here and on Apple Watch after sync."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 的语音转文字和文字转语音将停止工作，直到你重新添加密钥。Conduck 会在此设备和 Apple Watch 上将语音转文字切回 Apple 设备端服务。"
+            "value" : "没有密钥，%@ 就无法转写语音或朗读回复。此设备和同步后的 Apple Watch 上只有语音转写会改用 Apple。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voz a texto y Texto a voz de %@ dejarán de funcionar hasta que añadas otra clave. Conduck vuelve a usar Apple en el dispositivo para Voz a texto, en este dispositivo y en tu Apple Watch."
+            "value" : "Sin clave, %@ no puede transcribir ni leer respuestas en voz alta. Solo la transcripción pasará a Apple aquí y, tras la sincronización, en el Apple Watch."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キーを再追加するまで、%@の音声からテキストとテキストから音声は使えなくなります。このデバイスとApple Watchの文字起こしはAppleのデバイス内認識に戻ります。"
+            "value" : "キーがないと、%@で文字起こしも返信の読み上げもできません。このデバイスと同期後のApple Watchでは文字起こしだけがAppleに切り替わります。"
           }
         }
       }
@@ -56215,25 +56454,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Speech-to-text and text-to-speech for %@ will stop working until you add a key again. Conduck reads replies in the Apple voice instead, on this device and on your Apple Watch."
+            "value" : "Without a key, %@ can’t transcribe or read replies aloud. Only spoken replies switch to Apple here and on Apple Watch after sync."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 的语音转文字和文字转语音将停止工作，直到你重新添加密钥。Conduck 会在此设备和 Apple Watch 上改用 Apple 语音朗读回复。"
+            "value" : "没有密钥，%@ 就无法转写语音或朗读回复。此设备和同步后的 Apple Watch 上只有回复朗读会改用 Apple。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voz a texto y Texto a voz de %@ dejarán de funcionar hasta que añadas otra clave. Conduck leerá las respuestas con la voz de Apple en este dispositivo y en tu Apple Watch."
+            "value" : "Sin clave, %@ no puede transcribir ni leer respuestas en voz alta. Solo la lectura de respuestas pasará a Apple aquí y, tras la sincronización, en el Apple Watch."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キーを再追加するまで、%@の音声からテキストとテキストから音声は使えなくなります。このデバイスとApple Watchでは、代わりにAppleの音声で返信を読み上げます。"
+            "value" : "キーがないと、%@で文字起こしも返信の読み上げもできません。このデバイスと同期後のApple Watchでは返信の読み上げだけがAppleに切り替わります。"
           }
         }
       }
@@ -60101,25 +60340,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "No API key for this provider is available on this device yet — paste it in the key field, or wait for iCloud Keychain to finish syncing."
+            "value" : "Enter your API key. If you added it on another device, wait for iCloud Keychain to sync."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此设备尚无可用的服务商 API 密钥。请在密钥字段粘贴，或等待 iCloud 钥匙串完成同步。"
+            "value" : "请输入 API 密钥。如果已在其他设备上添加，请等待 iCloud 钥匙串同步。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aún no hay una clave de API de este proveedor disponible en este dispositivo: pégala en el campo de clave o espera a que el llavero de iCloud termine de sincronizar."
+            "value" : "Introduce tu clave de API. Si la añadiste en otro dispositivo, espera a que se sincronice el llavero de iCloud."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このプロバイダーのAPIキーはこのデバイスでまだ利用できません。キー欄に貼り付けるか、iCloudキーチェーンの同期が終わるまで待ってください。"
+            "value" : "APIキーを入力してください。別のデバイスで追加済みなら、iCloudキーチェーンの同期をお待ちください。"
           }
         }
       }
@@ -62995,60 +63234,31 @@
         }
       }
     },
-    "sync.icloud.settings.statusOff" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Off"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desactivado"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無効"
-          }
-        }
-      }
-    },
     "sync.icloud.settings.title" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "iCloud Sync"
+            "value" : "iCloud sync unavailable"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud 同步"
+            "value" : "iCloud 同步不可用"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sincronización de iCloud"
+            "value" : "Sincronización con iCloud no disponible"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud同期"
+            "value" : "iCloudと同期できません"
           }
         }
       }
@@ -63494,25 +63704,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Gateway '%@' is no longer available. This conversation stays readable; clone it to keep going on another gateway."
+            "value" : "%@ is unavailable. You can still read this chat."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "网关“%@”已不可用。此对话仍可阅读，复制到另一网关即可继续。"
+            "value" : "%@ 不可用，你仍可阅读此对话。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La pasarela '%@' ya no está disponible. Esta conversación sigue siendo legible; clónala para continuar en otra pasarela."
+            "value" : "%@ no está disponible. Puedes seguir leyendo este chat."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ゲートウェイ「%@」は利用できなくなりました。この会話は引き続き読めます。別のゲートウェイで続けるには複製してください。"
+            "value" : "%@は利用できません。このチャットは引き続き読めます。"
           }
         }
       }
@@ -63552,25 +63762,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This chat stays on %@ to keep context consistent. To use another gateway, clone it — the original stays here unchanged, and your history reaches the new gateway only when you continue there."
+            "value" : "This chat stays with %@."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此对话保持使用 %@，确保上下文一致。要使用另一网关，请复制对话。原对话保持不变，仅在新网关继续时才会将历史发送给它。"
+            "value" : "此对话仍使用 %@。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este chat permanece en %@ para mantener el contexto coherente. Para usar otra pasarela, clónalo: el original queda aquí sin cambios y tu historial solo llega a la nueva pasarela cuando continúas allí."
+            "value" : "Este chat sigue vinculado a %@."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会話の文脈を保つため、このチャットは%@を使い続けます。別のゲートウェイを使うには複製してください。元の会話はそのまま残り、新しいゲートウェイで続けたときに初めて履歴が送られます。"
+            "value" : "このチャットは引き続き%@を使います。"
           }
         }
       }
@@ -63687,6 +63897,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完了"
+          }
+        }
+      }
+    },
+    "thread.gatewayLock.history" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloning keeps the original chat. Your history goes to the new gateway only when you send from the copy."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al clonar, conservas el chat original. La nueva pasarela solo recibe el historial cuando envías un mensaje desde la copia."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制后会保留原对话。只有在副本中发送消息时，才会将对话记录发给新网关。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製しても元のチャットは残ります。新しいゲートウェイに履歴が送られるのは、複製先からメッセージを送るときだけです。"
           }
         }
       }
@@ -63900,25 +64139,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Conduck couldn't check whether this reply returned any files. It only ever reads that folder, so anything your agent put there is untouched."
+            "value" : "Conduck only reads the reply folder. This check didn't change or delete any files."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck 无法检查此回复是否返回了文件。它仅会读取该文件夹，智能体放入的内容不受影响。"
+            "value" : "Conduck 仅读取回复文件夹。本次检查未更改或删除任何文件。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck no pudo comprobar si esta respuesta devolvió archivos. Solo lee esa carpeta, así que cualquier archivo que tu agente pusiera allí queda intacto."
+            "value" : "Conduck solo lee la carpeta de la respuesta. La comprobación no modificó ni eliminó ningún archivo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この返信でファイルが返却されたか確認できませんでした。Conduckはそのフォルダを読み取るだけなので、エージェントが置いた内容はそのままです。"
+            "value" : "Conduckは返信用フォルダを読み取るだけです。この確認でファイルを変更したり削除したりすることはありません。"
           }
         }
       }
@@ -64142,13 +64381,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld more file stayed in the folder. Conduck brings back a batch at a time and picks up more each time it checks this reply."
+                  "value" : "%lld more file stayed in the folder. Checking again picks up more."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld more files stayed in the folder. Conduck brings back a batch at a time and picks up more each time it checks this reply."
+                  "value" : "%lld more files stayed in the folder. Checking again picks up more."
                 }
               }
             }
@@ -64160,7 +64399,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "还有 %lld 个文件留在文件夹中。Conduck 每次取回一批，每次检查此回复时会取回更多。"
+                  "value" : "文件夹中还有 %lld 个文件。再次检查可取回更多文件。"
                 }
               }
             }
@@ -64172,13 +64411,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld archivo más quedó en la carpeta. Conduck recupera un grupo cada vez y recoge más cada vez que comprueba esta respuesta."
+                  "value" : "Quedó %lld archivo más en la carpeta. Vuelve a comprobar para recuperarlo."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld archivos más quedaron en la carpeta. Conduck recupera un grupo cada vez y recoge más cada vez que comprueba esta respuesta."
+                  "value" : "Quedaron %lld archivos más en la carpeta. Cada comprobación recupera más."
                 }
               }
             }
@@ -64190,7 +64429,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "ほか%lld件のファイルはフォルダに残りました。Conduckは一度にまとめて取得し、この返信を確認するたびに追加のファイルを取得します。"
+                  "value" : "フォルダにあと%lld件のファイルがあります。再確認すると追加で取得できます。"
                 }
               }
             }
@@ -64207,13 +64446,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld more file stayed in the folder. Conduck can't tell whether checking again brings it back; it's still on your file server either way."
+                  "value" : "%lld more file stayed on your file server. Checking again may help."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld more files stayed in the folder. Conduck can't tell whether checking again brings it back; it's still on your file server either way."
+                  "value" : "%lld more files stayed on your file server. Checking again may help."
                 }
               }
             }
@@ -64225,7 +64464,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "还有 %lld 个文件留在文件夹中。Conduck 无法判断再次检查能否取回，但文件仍在文件服务器上。"
+                  "value" : "文件服务器上还有 %lld 个文件。再次检查或许能取回。"
                 }
               }
             }
@@ -64237,13 +64476,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld archivo más quedó en la carpeta. Conduck no puede saber si volver a comprobar lo recuperará; en cualquier caso, sigue en tu servidor de archivos."
+                  "value" : "Quedó %lld archivo más en tu servidor de archivos. Quizá puedas recuperarlo si vuelves a comprobar."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld archivos más quedaron en la carpeta. Conduck no puede saber si volver a comprobar los recuperará; en cualquier caso, siguen en tu servidor de archivos."
+                  "value" : "Quedaron %lld archivos más en tu servidor de archivos. Quizá puedas recuperarlos si vuelves a comprobar."
                 }
               }
             }
@@ -64255,7 +64494,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "ほか%lld件のファイルはフォルダに残りました。再確認で取得できるかは判断できませんが、どちらの場合もファイルサーバー上に残っています。"
+                  "value" : "ファイルサーバーにあと%lld件のファイルが残っています。再確認で取得できる場合があります。"
                 }
               }
             }
@@ -64272,13 +64511,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck left %lld file alone because the name is longer than it can address. A shorter name comes back normally."
+                  "value" : "Ask your agent to shorten %lld long filename."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck left %lld files alone because the name is longer than it can address. A shorter name comes back normally."
+                  "value" : "Ask your agent to shorten %lld long filenames."
                 }
               }
             }
@@ -64290,7 +64529,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld 个文件的名称过长，超出 Conduck 可访问的范围，因此保持原样。缩短名称后即可正常取回。"
+                  "value" : "请让智能体缩短 %lld 个过长的文件名。"
                 }
               }
             }
@@ -64302,13 +64541,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck dejó intacto %lld archivo porque su nombre es más largo de lo que puede gestionar. Un nombre más corto se recupera normalmente."
+                  "value" : "Pide a tu agente que acorte %lld nombre de archivo demasiado largo."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck dejó intactos %lld archivos porque sus nombres son más largos de lo que puede gestionar. Un nombre más corto se recupera normalmente."
+                  "value" : "Pide a tu agente que acorte %lld nombres de archivo demasiado largos."
                 }
               }
             }
@@ -64320,7 +64559,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "名前が扱える長さを超えているため、%lld件のファイルをそのまま残しました。短い名前にすると通常どおり返却されます。"
+                  "value" : "長すぎるファイル名が%lld件あります。エージェントに短くするよう頼んでください。"
                 }
               }
             }
@@ -64337,13 +64576,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck left %lld file alone because the name starts or ends with a space. Ask your agent for the same name without it."
+                  "value" : "%lld filename had a space at the start or end. Ask your agent to remove it."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck left %lld files alone because the name starts or ends with a space. Ask your agent for the same name without it."
+                  "value" : "%lld filenames had spaces at the start or end. Ask your agent to remove them."
                 }
               }
             }
@@ -64355,7 +64594,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld 个文件的名称以空格开头或结尾，Conduck 将它们保持原样。请让智能体使用去掉这些空格的名称。"
+                  "value" : "%lld 个文件名开头或结尾有空格。请让智能体去掉这些空格。"
                 }
               }
             }
@@ -64367,13 +64606,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck dejó intacto %lld archivo porque su nombre empieza o termina con un espacio. Pide a tu agente el mismo nombre sin ese espacio."
+                  "value" : "%lld nombre de archivo empieza o termina con un espacio. Pide a tu agente que lo quite."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck dejó intactos %lld archivos porque sus nombres empiezan o terminan con un espacio. Pide a tu agente los mismos nombres sin ese espacio."
+                  "value" : "%lld nombres de archivo empiezan o terminan con un espacio. Pide a tu agente que lo quite."
                 }
               }
             }
@@ -64385,7 +64624,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "名前の先頭か末尾に空白があるため、%lld件のファイルをそのまま残しました。空白を除いた同じ名前にするようエージェントに頼んでください。"
+                  "value" : "%lld件のファイル名の先頭か末尾に空白があります。エージェントに空白を取り除くよう頼んでください。"
                 }
               }
             }
@@ -64402,13 +64641,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck left %lld file alone because of how the name is written — a name other software could read as an instruction, or one that hides itself from a listing. There's nothing to review."
+                  "value" : "Conduck skipped %lld file. Other apps may hide it or read its name as an instruction."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck left %lld files alone because of how the name is written — a name other software could read as an instruction, or one that hides itself from a listing. There's nothing to review."
+                  "value" : "Conduck skipped %lld files. Other apps may hide them or read their names as instructions."
                 }
               }
             }
@@ -64420,7 +64659,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld 个文件的名称可能被其他软件解读为指令，或导致它们在列表中隐藏，Conduck 将它们保持原样。没有可检查的内容。"
+                  "value" : "Conduck 无法显示 %lld 个文件。其他应用可能会隐藏这些文件，或将文件名解读为指令。"
                 }
               }
             }
@@ -64432,13 +64671,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck dejó intacto %lld archivo por la forma de su nombre: otro programa podría interpretarlo como una instrucción, o el nombre lo oculta en un listado. No hay nada que revisar."
+                  "value" : "Conduck no puede mostrar %lld archivo. Otras apps podrían ocultarlo o interpretar su nombre como una instrucción."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Conduck dejó intactos %lld archivos por la forma de sus nombres: otro programa podría interpretarlos como instrucciones, o los nombres los ocultan en un listado. No hay nada que revisar."
+                  "value" : "Conduck no puede mostrar %lld archivos. Otras apps podrían ocultarlos o interpretar sus nombres como instrucciones."
                 }
               }
             }
@@ -64450,7 +64689,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "名前がほかのソフトウェアで命令として解釈されたり、一覧で非表示になったりする形式のため、%lld件のファイルをそのまま残しました。確認できるものはありません。"
+                  "value" : "%lld件のファイルを表示できません。他のアプリで非表示になったり、名前を命令として解釈されたりする可能性があります。"
                 }
               }
             }
@@ -64464,25 +64703,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Not everything came back"
+            "value" : "Files left on the server"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "部分内容未取回"
+            "value" : "留在服务器上的文件"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No volvió todo"
+            "value" : "Archivos que quedaron en el servidor"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "すべては返却されませんでした"
+            "value" : "サーバーに残ったファイル"
           }
         }
       }
@@ -64623,25 +64862,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "There's nothing here to review — Conduck doesn't have the names for what it left in the folder. It's all still on your file server."
+            "value" : "Conduck has no filenames to review. Check your file server."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此处没有可检查的内容，Conduck 没有留在文件夹中文件的名称。它们仍在文件服务器上。"
+            "value" : "Conduck 没有可供查看的文件名。请到文件服务器上查找。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay nada que revisar aquí: Conduck no tiene los nombres de lo que dejó en la carpeta. Todo sigue en tu servidor de archivos."
+            "value" : "Conduck no tiene nombres de archivo para revisar. Consulta tu servidor de archivos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "フォルダに残したファイルの名前を取得していないため、ここで確認できるものはありません。すべてファイルサーバー上に残っています。"
+            "value" : "確認できるファイル名がありません。ファイルサーバーを確認してください。"
           }
         }
       }
@@ -64652,25 +64891,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Conduck couldn't confirm a fresh folder on your file server for this message, so it never told the agent where to put files and nothing could come back with the reply. Anything the agent wrote went to its own working folder — if the reply names a file, you can search for it. Check your file server, then send again."
+            "value" : "Conduck couldn't confirm a folder on your file server, so nothing could come back with this reply. Files may be in the agent's working folder."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck 无法为此消息确认文件服务器上的新文件夹，因此没有告知智能体保存位置，回复无法带回文件。智能体写入的内容在它自己的工作文件夹中；如果回复提到文件名，你可以搜索它。请检查文件服务器后重新发送。"
+            "value" : "Conduck 无法确认文件服务器上的文件夹，因此回复无法带回文件。文件可能在智能体的工作文件夹中。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck no pudo confirmar una carpeta nueva en tu servidor de archivos para este mensaje, así que no indicó al agente dónde poner los archivos y ninguno pudo volver con la respuesta. Lo que escribiera el agente quedó en su propia carpeta de trabajo: si la respuesta menciona un archivo, puedes buscarlo. Revisa tu servidor de archivos y vuelve a enviar."
+            "value" : "Conduck no pudo confirmar una carpeta en tu servidor de archivos ni recibir archivos con la respuesta. Puede que estén en la carpeta de trabajo del agente."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このメッセージ用の新しいフォルダをファイルサーバー上で確認できなかったため、エージェントに保存先を伝えておらず、返信にファイルを追加できませんでした。エージェントが書いたファイルは自身の作業フォルダにあります。返信にファイル名がある場合は検索できます。ファイルサーバーを確認して再送してください。"
+            "value" : "ファイルサーバー上のフォルダを確認できず、返信と一緒にファイルを受け取れませんでした。エージェントの作業フォルダにある可能性があります。"
           }
         }
       }
@@ -66087,25 +66326,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "From the menu bar, Conduck sends to this Mac's default AI — and this Mac can't reach that one. Your other AIs still work; pick one of them as the default."
+            "value" : "Choose a default AI for this Mac. You can still chat in the main window."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduck 从菜单栏发送到此 Mac 的默认 AI，但此 Mac 无法连接它。其他 AI 仍可用，请将其中一个设为默认。"
+            "value" : "请为这台 Mac 选择默认 AI。你仍可在主窗口中聊天。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desde la barra de menús, Conduck envía a la IA predeterminada de este Mac, pero este Mac no puede acceder a ella. Tus otras IA siguen funcionando; elige una como predeterminada."
+            "value" : "Elige la IA predeterminada de este Mac. Puedes seguir chateando en la ventana principal."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "メニューバーからは、このMacのデフォルトAIに送信しますが、現在接続できません。ほかのAIは使えるので、そのいずれかをデフォルトに選んでください。"
+            "value" : "このMacで使うデフォルトのAIを選んでください。メインウインドウでは引き続きチャットできます。"
           }
         }
       }
@@ -66145,25 +66384,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your default AI isn't available here"
+            "value" : "Can't send from the menu bar"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "默认 AI 在此处不可用"
+            "value" : "无法从菜单栏发送消息"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu IA predeterminada no está disponible aquí"
+            "value" : "No se puede enviar desde la barra de menús"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デフォルトのAIはここでは利用できません"
+            "value" : "メニューバーから送信できません"
           }
         }
       }
@@ -69295,6 +69534,35 @@
         }
       }
     },
+    "workboard.material.notes.changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This material changed while you were editing."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este material cambió mientras lo editabas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你编辑时，此素材已被更改。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集中にこの素材が変更されました。"
+          }
+        }
+      }
+    },
     "workboard.material.notes.continue" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -69324,31 +69592,60 @@
         }
       }
     },
+    "workboard.material.notes.copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy text"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar texto"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制文本"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストをコピー"
+          }
+        }
+      }
+    },
     "workboard.material.notes.draftKept" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your changes are still here. Try saving again, or load the saved text to replace your changes."
+            "value" : "Copy any edits you want to keep before loading the saved text."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更改仍在此处。请再次保存，或载入已保存文本以替换更改。"
+            "value" : "载入已保存的文本前，请先复制想保留的修改内容。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus cambios siguen aquí. Prueba a guardar de nuevo o carga el texto guardado para reemplazar tus cambios."
+            "value" : "Copia los cambios que quieras conservar antes de cargar el texto guardado."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "変更はまだここにあります。再保存するか、保存済みのテキストを読み込んで変更を置き換えてください。"
+            "value" : "保存済みのテキストを読み込む前に、残したい変更内容をコピーしてください。"
           }
         }
       }
@@ -69407,6 +69704,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "この素材に補足を残せます。新しい会話に素材を追加すると、このメモも含まれます。"
+          }
+        }
+      }
+    },
+    "workboard.material.notes.loadFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load the saved text."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo cargar el texto guardado."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法载入已保存的文本。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したテキストを読み込めませんでした。"
           }
         }
       }
@@ -69523,6 +69849,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "変更を保存済みのテキストで置き換えますか？"
+          }
+        }
+      }
+    },
+    "workboard.material.notes.saveFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save your changes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron guardar tus cambios."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存更改。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更を保存できませんでした。"
           }
         }
       }
@@ -71302,25 +71657,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your recording stays on this device while it becomes words, and the words go to your private desk. The audio goes only to the speech provider you chose, and only to be turned into words — never into a conversation, and never through a server of ours."
+            "value" : "Work saves the text. Audio can stay here for retry until you save or discard the note. It goes only to your chosen speech provider for transcription, never into a conversation."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "录音转成文字期间保留在此设备上，文字将进入私人工作台。音频仅发送给你所选的语音服务商，只用于转写，不会进入对话，也不会经过我们的服务器。"
+            "value" : "工作台保存的是文字。保存或丢弃笔记前，录音可能会留在此设备上以便重试。音频仅交给你选择的语音服务商转写，不会加入对话。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu grabación permanece en este dispositivo mientras se convierte en texto y el texto va a tu escritorio privado. El audio solo va al proveedor de voz que elegiste y solo para convertirse en texto: nunca a una conversación ni a través de un servidor nuestro."
+            "value" : "Trabajo guarda el texto. El audio puede quedar aquí para reintentar hasta que guardes o descartes la nota. Solo se envía al proveedor de voz que elegiste para transcribirlo, nunca a una conversación."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "録音は文字起こしの間このデバイスに保持され、テキストは非公開のワークスペースに保存されます。音声は選んだ音声認識プロバイダーに、文字起こしのためだけに送信されます。会話には含まれず、私たちのサーバーを通ることもありません。"
+            "value" : "ワークスペースにはテキストを保存します。保存または破棄するまで、再試行用の録音がこのデバイスに残る場合があります。音声は文字起こしのために選択した音声認識プロバイダーだけに渡され、会話には含まれません。"
           }
         }
       }
@@ -77186,25 +77541,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Background, goals and preferences to include when starting conversations in this project. Give each conversation its own task."
+            "value" : "New conversations include the goals and preferences you enter here. Add each task separately."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此项目对话开始时包含的背景、目标和偏好。每个对话再填写独立任务。"
+            "value" : "新对话会包含你在这里填写的目标和偏好。请在每次对话中单独填写任务。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Información de fondo, objetivos y preferencias para incluir al iniciar conversaciones en este proyecto. Asigna a cada conversación su propia tarea."
+            "value" : "Las conversaciones nuevas incluyen los objetivos y preferencias que indiques aquí. Añade cada tarea por separado."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このプロジェクトで会話を始める際に含める背景、目標、希望です。各会話には個別のタスクを指定してください。"
+            "value" : "新しい会話には、ここで入力した目標や希望が含まれます。タスクは会話ごとに入力してください。"
           }
         }
       }
@@ -77215,25 +77570,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Changes apply to new requests. Existing conversations keep the context they received."
+            "value" : "Existing conversations won’t change."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更改适用于新请求，现有对话保留已收到的上下文。"
+            "value" : "已有对话不会改变。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los cambios se aplican a las solicitudes nuevas. Las conversaciones existentes conservan el contexto que recibieron."
+            "value" : "Las conversaciones anteriores no cambiarán."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "変更は新しいリクエストに適用されます。既存の会話は受信済みの文脈を保持します。"
+            "value" : "既存の会話は変わりません。"
           }
         }
       }
@@ -78307,6 +78662,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "関連するアイデアをまとめましょう。カードを選択して最初のプロジェクトを作成できます。"
+          }
+        }
+      }
+    },
+    "workdesk.projects.first" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use + to create your first project. You can add materials later."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa + para crear tu primer proyecto. Puedes añadir materiales después."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按 + 创建第一个项目，稍后再添加素材。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "＋で最初のプロジェクトを作成できます。素材は後から追加できます。"
           }
         }
       }

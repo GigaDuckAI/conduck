@@ -186,6 +186,63 @@ final class MenuBarCoordinatorQuickTypedTests: XCTestCase {
         }
     }
 
+    func testDiscardingFailedMessageLeavesBothNewDraftsAndTheirScreenshotsAlone() async {
+        for target in MenuBarComposeTarget.allCases {
+            let (coordinator, _) = makeTextModeCoordinator()
+            aimAtDeletedThread(coordinator)
+            coordinator.quickDraft = "failed message"
+            coordinator.sendQuickTypedDraft()
+            await waitUntil("failed handoff") { coordinator.hasPendingFailedTurn }
+            XCTAssertTrue(coordinator.quickDestinationLatched)
+
+            coordinator.quickDraft = "new question"
+            coordinator.setPendingCaptureImage(Data([1]))
+            coordinator.openComposeForWorkOnly()
+            coordinator.quickWorkDraft = "private note"
+            coordinator.setPendingWorkCaptureImage(Data([2]))
+            if target == .chat { coordinator.closeWorkOnlyCompose() }
+
+            coordinator.dismissQuickError()
+
+            XCTAssertEqual(coordinator.dictationService.state, .idle)
+            XCTAssertFalse(coordinator.hasPendingFailedTurn)
+            XCTAssertFalse(coordinator.quickDestinationLatched)
+            XCTAssertNil(coordinator.quickDestination, "Discard releases the failed message's one-shot route.")
+            XCTAssertEqual(coordinator.composeTarget, target)
+            XCTAssertEqual(coordinator.quickDraft, "new question")
+            XCTAssertEqual(coordinator.pendingCaptureImage, Data([1]))
+            XCTAssertEqual(coordinator.quickWorkDraft, "private note")
+            XCTAssertEqual(coordinator.pendingWorkCaptureImage, Data([2]))
+        }
+    }
+
+    func testFreshScreenshotReleasesOnlyAFailedTurnsDestination() async {
+        let (coordinator, _) = makeCoordinator()
+        aimAtDeletedThread(coordinator)
+        coordinator.armQuickCapture()
+        await coordinator.handleTranscript("earlier question", sendGeneration: coordinator.quickSendGeneration)
+        XCTAssertTrue(coordinator.hasPendingFailedTurn)
+        XCTAssertEqual(coordinator.quickDestination?.destination, .explicitNew(nil))
+
+        // Same order as a fresh Screenshot & Ask press in voice mode.
+        coordinator.discardPendingFailedTurn()
+        coordinator.setPendingCaptureImage(Data([2]))
+        coordinator.armQuickCapture()
+        XCTAssertFalse(coordinator.hasPendingFailedTurn)
+        XCTAssertNotEqual(coordinator.quickDestination?.destination, .explicitNew(nil))
+        XCTAssertTrue(coordinator.quickDestinationLatched)
+        XCTAssertEqual(coordinator.pendingCaptureImage, Data([2]))
+
+        // Without a failed turn, a deliberate destination remains in force.
+        coordinator.cancelActiveCapture()
+        let chosen = QuickDestination.explicitConversation(UUID())
+        coordinator.selectQuickDestination(chosen)
+        coordinator.discardPendingFailedTurn()
+        coordinator.setPendingCaptureImage(Data([3]))
+        coordinator.armQuickCapture()
+        XCTAssertEqual(coordinator.quickDestination?.destination, chosen)
+    }
+
     func testAttachmentOnlyHandoffFailureDegradesToDismissOnly() async {
         let (coordinator, _) = makeCoordinator()
         aimAtDeletedThread(coordinator)
@@ -244,6 +301,51 @@ final class MenuBarCoordinatorQuickTypedTests: XCTestCase {
             XCTAssertEqual(id, record.id, "The replay consumed the kept-latched snapshot.")
         } else {
             XCTFail("The kept snapshot must survive the replay cycle.")
+        }
+    }
+
+    /// The busy thread lets us inspect attachments before dispatch without
+    /// sending anything. The second picture belongs to a different question.
+    func testRetryingFailedWordsDoesNotAttachOrClearANewerScreenshot() async throws {
+        for modality in [TurnModality.text, .voice] {
+            let (coordinator, store) = makeTextModeCoordinator()
+            let record = try await store.createConversation(backend: "openclaw")
+            coordinator.viewModel(for: record.id).isAwaitingReply = true
+            coordinator.selectQuickDestination(.explicitConversation(record.id))
+            var counts: [Int] = []
+            coordinator.onQuickTurnAttachments = { counts.append($0.count) }
+            coordinator.setPendingCaptureImage(Data([1]))
+            switch modality {
+            case .text:
+                coordinator.quickDraft = "first question"
+                coordinator.sendQuickTypedDraft()
+            case .voice:
+                coordinator.armQuickCapture()
+                await coordinator.handleTranscript("first question", sendGeneration: coordinator.quickSendGeneration)
+            }
+            await waitUntil("busy handoff") { coordinator.hasPendingFailedTurn }
+            XCTAssertEqual(counts, [1])
+            XCTAssertNil(coordinator.pendingCaptureImage)
+
+            coordinator.quickDraft = "new question"
+            coordinator.setPendingCaptureImage(Data([2]))
+            coordinator.retryPendingFailedTurn()
+            await waitUntil("second busy handoff") { coordinator.hasPendingFailedTurn }
+
+            XCTAssertEqual(counts, [1, 0], "Retry can only send the original words.")
+            XCTAssertEqual(coordinator.quickDestination?.destination, .explicitConversation(record.id))
+            XCTAssertTrue(coordinator.quickDestinationLatched)
+            XCTAssertEqual(coordinator.quickDraft, "new question")
+            XCTAssertEqual(coordinator.pendingCaptureImage, Data([2]))
+
+            // Cancelling before the replay task's first suspension must not
+            // clear the image belonging to the next composition either.
+            coordinator.retryPendingFailedTurn()
+            coordinator.cancelActiveCapture()
+            await Task.yield()
+            XCTAssertEqual(coordinator.pendingCaptureImage, Data([2]))
+            XCTAssertEqual(coordinator.quickDraft, "new question")
+            XCTAssertEqual(counts, [1, 0])
         }
     }
 
@@ -379,8 +481,8 @@ final class MenuBarCoordinatorQuickTypedTests: XCTestCase {
 
     // MARK: - Explicit cancel clears compose state (Esc / cancel buttons)
 
-    /// Esc and every on-screen Cancel/Dismiss/Discard route through
-    /// `cancelActiveCapture` — the universal explicit-bail teardown. Unlike a
+    /// Esc and the capture HUD's Cancel route through `cancelActiveCapture`.
+    /// Unlike the failed message's separate discard action or a
     /// click-away (`popoverDidCloseHook`, which PRESERVES compose state), this
     /// must wipe BOTH the staged ⌘⇧2 screenshot and the typed draft and release
     /// the armed destination, in every mode/state — a clean slate, so nothing

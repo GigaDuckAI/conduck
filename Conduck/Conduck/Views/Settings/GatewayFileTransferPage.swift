@@ -96,7 +96,7 @@ extension GatewayFileLaneStatus {
         case .readyUploadsOnly:
             return LocalizedStringResource(
                 "fileTransfer.status.uploadOnly.meaning",
-                defaultValue: "Conduck uploaded a test file and read it back. This server can't list folders, so files the agent creates won't come back on their own — you'll still find them on the server."
+                defaultValue: "Conduck uploaded and read back a test file. Your server can't list folders for automatic delivery. Get the agent’s files from the server."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .needsAttention:
             return LocalizedStringResource(

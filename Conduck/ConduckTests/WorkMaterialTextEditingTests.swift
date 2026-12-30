@@ -63,6 +63,9 @@ final class WorkMaterialTextEditingTests: XCTestCase {
         XCTAssertFalse(saved)
         XCTAssertNotNil(session.errorMessage)
         XCTAssertEqual(session.text, "My unsaved comment")
+        XCTAssertFalse(session.canSave, "Retrying the rejected revision cannot resolve the conflict")
+        let retried = await session.save()
+        XCTAssertFalse(retried)
         XCTAssertEqual(session.saved.revision, 3)
         await session.loadLatest()
         XCTAssertEqual(session.text, "My unsaved comment", "Opening a retained editor must not discard its draft")
@@ -72,6 +75,8 @@ final class WorkMaterialTextEditingTests: XCTestCase {
         XCTAssertEqual(session.text, "Changed on another device")
         XCTAssertEqual(session.saved.revision, 9)
         XCTAssertFalse(session.isDirty)
+        session.text = "My comment on the newer version"
+        XCTAssertTrue(session.canSave)
     }
 
     func testDeletingMaterialWhileEditingRetainsTheDraft() async {
@@ -85,6 +90,8 @@ final class WorkMaterialTextEditingTests: XCTestCase {
         XCTAssertFalse(saved)
         XCTAssertEqual(session.text, "Keep these words")
         XCTAssertTrue(session.isDirty)
+        XCTAssertTrue(session.materialMissing)
+        XCTAssertFalse(session.canSave, "Deleted cards have no destination for a retry")
         await session.loadLatest(discardDraft: true)
         XCTAssertEqual(session.text, "Keep these words", "A failed reload must not discard the only surviving text")
     }

@@ -54,7 +54,7 @@ final class UnnamedFolderRowCopyTests: XCTestCase {
     private var body: String {
         String(localized: LocalizedStringResource(
             "thread.outputs.noFolder.body",
-            defaultValue: "Conduck couldn't confirm a fresh folder on your file server for this message, so it never told the agent where to put files and nothing could come back with the reply. Anything the agent wrote went to its own working folder — if the reply names a file, you can search for it. Check your file server, then send again."))
+            defaultValue: "Conduck couldn't confirm a folder on your file server, so nothing could come back with this reply. Files may be in the agent's working folder."))
     }
 
     /// The read-FAULT row's body, which sits one branch away in the same view and
@@ -65,7 +65,7 @@ final class UnnamedFolderRowCopyTests: XCTestCase {
     private var faultBody: String {
         String(localized: LocalizedStringResource(
             "thread.outputs.fault.body",
-            defaultValue: "Conduck couldn't check whether this reply returned any files. It only ever reads that folder, so anything your agent put there is untouched."))
+            defaultValue: "Conduck only reads the reply folder. This check didn't change or delete any files."))
     }
 
     /// Phrases that pick ONE of the four causes. Each is false for at least one

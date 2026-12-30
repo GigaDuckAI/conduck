@@ -6,7 +6,7 @@
 // The bottom-pinned Settings row shared by Chats and Work. The host owns
 // presentation and any keyboard shortcut, so retained destinations cannot
 // register competing Settings commands. Mac keeps its edge-to-edge pointer
-// target; touch platforms retain the conversation sidebar's existing inset.
+// target. The iPad row includes its inset in the tap target as well.
 
 import SwiftUI
 
@@ -26,6 +26,7 @@ struct SidebarSettingsFooter: View {
                         .resizable()
                         .interpolation(.high)
                         .frame(width: 32, height: 32)
+                        .accessibilityHidden(true)
                     Text(LocalizedStringResource("menu.settings.short", defaultValue: "Settings", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppColors.textPrimary)
@@ -33,8 +34,10 @@ struct SidebarSettingsFooter: View {
                     Image(systemName: "chevron.right")
                         .font(.caption2)
                         .foregroundStyle(AppColors.textTertiary)
+                        .accessibilityHidden(true)
                 }
                 #if !os(macOS)
+                .padding(12)
                 .contentShape(Rectangle())
                 #endif
             }
@@ -44,7 +47,6 @@ struct SidebarSettingsFooter: View {
             .settingsRowButton(minHeight: 56, horizontalPadding: 12, washCornerRadius: 0)
             #else
             .buttonStyle(.plain)
-            .padding(12)
             #endif
             .accessibilityIdentifier("toolbar.settings")
         }
