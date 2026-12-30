@@ -213,6 +213,7 @@
 		63E4A0010000000000000001 /* Exceptions for "Conduck" folder in "ConduckWatch Watch App" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Intents/CoordinatorIntent.swift,
 				Models/AdapterWireCode.swift,
 				Models/AppError.swift,
 				Models/AttachmentRecord.swift,
@@ -242,6 +243,12 @@
 				Services/DataURIBuilder.swift,
 				Services/ProAccess.swift,
 				Services/ProSubscriptionStore.swift,
+				Services/RemoteAgent/CoordinatorConsultation.swift,
+				Services/RemoteAgent/CoordinatorPendingStore.swift,
+				Services/RemoteAgent/CoordinatorTask.swift,
+				Services/RemoteAgent/CoordinatorTasks.swift,
+				Services/RemoteAgent/CoordinatorVoiceOption.swift,
+				Services/RemoteAgent/CoordinatorVoiceSession.swift,
 				Services/RemoteAgent/CustomGateway.swift,
 				Services/RemoteAgent/ConverseEventStream.swift,
 				Services/RemoteAgent/StreamingRefusal.swift,
@@ -283,6 +290,8 @@
 				Services/STT/STTResponseDecoder.swift,
 				Services/STT/STTStatusMap.swift,
 				Services/STT/STTTranscript.swift,
+				Services/TTS/CoordinatorVoicePrompt.swift,
+				Services/TTS/CoordinatorVoiceStamp.swift,
 				Services/TTS/SpeakEngine.swift,
 				Services/TTS/ReplySpeechStream.swift,
 				Services/TTS/SpeechChunkQueue.swift,
@@ -296,6 +305,7 @@
 				Utilities/Constants.swift,
 				Utilities/OpenRouterAttribution.swift,
 				Utilities/ReplyMath.swift,
+				Views/Conversation/ConversationLibraryRow.swift,
 				Views/Conversation/MessageRowFormatters.swift,
 			);
 			target = 630432CD2FB759DB00994EC0 /* ConduckWatch Watch App */;

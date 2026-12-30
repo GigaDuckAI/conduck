@@ -63,6 +63,11 @@
 // `stampsQuickPointer: true` — the hotkey quick-capture lane). Same id across
 // lanes shares ONE registry VM, so opening the quick thread here shows the
 // popover's live spinner, not a duplicate dead one.
+//
+// The optional Coordinator is a Chat destination. Its timeline borrows
+// gateway-bound VMs from this same registry while the ordinary window draft
+// stays parked. Neither its task selection nor its topic ID is a gateway or
+// a reason to redirect a menu-bar capture.
 
 import KeyboardShortcuts
 import SwiftUI
@@ -80,6 +85,13 @@ struct MainWindowView: View {
     @State private var projectContext = ConversationProjectContext()
 
     @State private var selectedConversationID: UUID?
+    @State private var coordinatorNavigation = CoordinatorNavigation()
+    @State private var coordinatorVisibilityOwnerID = UUID()
+    @State private var coordinatorScreenshot: Data?
+    /// Only the first window appearance can honor the launch preference.
+    /// A deep link, a hand-picked destination or an engaged composer wins
+    /// even if the Pro entitlement check is still suspended.
+    @State private var mayOpenCoordinatorOnLaunch = true
     /// Session-local gateway-picker selection for the NEXT new macOS
     /// conversation. Seeded by `NewChatGatewaySeed` (the gateway the last chat was
     /// started on, else the persisted default); the picker drives it AND writes
@@ -94,8 +106,8 @@ struct MainWindowView: View {
     /// which is both the title-bar flicker and a re-aim of the ref the next send
     /// seals (`MessageComposerBar`'s new-chat dispatch reads `selectedRef`).
     @State private var userPickedRefForNewChat = false
-    /// Raised by the VM-less composer while attachment staging/dispatch owns
-    /// `selectedRef`; the title-bar pill becomes read-only for that interval.
+    /// Raised by either composer while staging or dispatch owns its target.
+    /// Opening Coordinator then would destroy a mount with live file tiles.
     @State private var newChatGatewaySelectionLocked = false
     /// The fully-configured gateway refs (token + url): built-ins first, then
     /// customs. The gateway picker renders only when this has ≥2 entries AND no
@@ -307,7 +319,7 @@ struct MainWindowView: View {
     /// a send still settling in the conversation you just left says nothing
     /// about whether the one you are looking at can take a file.
     private var canAcceptDropNow: Bool {
-        ComposerDropRouting.canAcceptDrop(
+        chatDestinationIsActive && !showingSettings && !coordinatorNavigation.isOpen && ComposerDropRouting.canAcceptDrop(
             hasActiveSession: dropSession != nil,
             hasParkedBatch: pendingDropBatch != nil,
             isDispatching: composerDispatching == currentMountIdentity
@@ -427,11 +439,12 @@ struct MainWindowView: View {
                         if sidebarHasConversations && effectiveColumnVisibility != .detailOnly {
                             ToolbarItem(placement: .primaryAction) {
                                 Button(role: .destructive) {
-                                    guard chatDestinationIsActive else { return }
+                                    guard chatDestinationIsActive, !coordinatorNavigation.isLocked else { return }
                                     showDeleteAllConfirmation = true
                                 } label: {
                                     Label(String(localized: "Delete All", bundle: AppLocalization.bundle, locale: AppLocalization.locale), systemImage: "trash")
                                 }
+                                .disabled(coordinatorNavigation.isLocked)
                                 .help(String(localized: LocalizedStringResource(
                                     "conversations.deleteAll.help",
                                     defaultValue: "Delete all conversations"
@@ -763,6 +776,7 @@ struct MainWindowView: View {
                 // would claim a drop is gone; discard rather than strand.
                 cancelDropWork()
             } else {
+                Task { await refreshConfiguredBackends() }
                 if settingsClosedForConversationAction {
                     settingsClosedForConversationAction = false
                 } else {
@@ -804,8 +818,9 @@ struct MainWindowView: View {
         // back into a window you left a moment ago does not flicker the dot. A
         // real absence, or a gateway the user edited, does re-probe.
         .onChange(of: appearsActive) { _, isActive in
-            guard isActive, let ref = presenceRef else { return }
-            GatewayPresenceMonitor.shared.observe(ref)
+            guard isActive else { return }
+            if let ref = presenceRef { GatewayPresenceMonitor.shared.observe(ref) }
+            Task { await coordinatorNavigation.refresh() }
         }
         .onAppear { onAppear() }
         // The coordinator's seed can land AFTER this view appears — its first
@@ -819,6 +834,8 @@ struct MainWindowView: View {
         .onDisappear {
             // Window closing — stop any in-flight capture so it can't outlive the
             // UI that owns it.
+            mayOpenCoordinatorOnLaunch = false
+            coordinatorScreenshot = nil
             cancelWindowCapture()
             cancelDropWork()
         }
@@ -831,7 +848,7 @@ struct MainWindowView: View {
             conversationID: coordinator.windowViewModel?.conversationID,
             sendError: coordinator.windowViewModel?.sendError
         )
-        .appReviewBusy(showingSettings || guidedHost.presentation != nil
+        .appReviewBusy(showingSettings || guidedHost.presentation != nil || coordinatorScreenshot != nil
             || showDeleteAllConfirmation || !sidebarSearch.isEmpty
             || coordinator.dictationService.state == .recording
             || coordinator.dictationService.state == .processing)
@@ -864,6 +881,24 @@ struct MainWindowView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .settingsDidChangeRemotely)) { _ in
             Task { await refreshConfiguredBackends() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .coordinatorSettingsDidChange)) { _ in
+            Task { await coordinatorNavigation.refresh() }
+        }
+        .onChange(of: ProSubscriptionStore.shared.hasProAccess) { _, _ in
+            Task { await refreshConfiguredBackends() }
+        }
+        .onChange(of: coordinator.pendingComposerImage != nil) { _, pending in
+            guard pending, coordinatorNavigation.isOpen else { return }
+            // Staging may upload the original before Send. Never let a
+            // hidden direct composer or the next deep link take this image.
+            mayOpenCoordinatorOnLaunch = false
+            coordinatorScreenshot = coordinator.pendingComposerImage
+            coordinator.pendingComposerImage = nil
+            activateChatsForToolbarAction()
+        }
+        .onChange(of: coordinatorNavigation.isOpen) { _, open in
+            if !open { coordinatorScreenshot = nil }
         }
     }
 
@@ -913,6 +948,11 @@ struct MainWindowView: View {
 
     // MARK: - Sidebar
 
+    private var coordinatorAction: ((UUID) -> Void)? {
+        guard coordinatorNavigation.available else { return nil }
+        return { id in openCoordinator(id) }
+    }
+
     private var sidebar: some View {
         VStack(spacing: 0) {
             // 1. Custom search field — the sidebar's top element. Compose is a
@@ -932,18 +972,22 @@ struct MainWindowView: View {
             // toolbar owns New AND the Delete-All trash — see the `splitView`
             // toolbar block for why ordering forces the trash to column level).
             ConversationListView(
-                onSelect: { id in selectedConversationID = id },
+                onSelect: openDirectConversation,
                 showsToolbarActions: false,
                 externalSearchText: $sidebarSearch,
                 customGateways: customGateways,
                 configuredRefs: configuredRefs,
                 // Persistent window sidebar: highlight the active thread's row.
-                selectedConversationID: selectedConversationID,
+                selectedConversationID: coordinatorNavigation.isOpen ? nil : selectedConversationID,
                 onDeleted: { id in handleConversationDeleted(id) },
                 onDeletedAll: { handleAllConversationsDeleted() },
                 externalDeleteAllConfirmation: $showDeleteAllConfirmation,
-                onConversationsEmptyChanged: { sidebarHasConversations = !$0 }
+                onConversationsEmptyChanged: { sidebarHasConversations = !$0 },
+                selectedCoordinatorID: coordinatorNavigation.selectedID,
+                onOpenCoordinator: coordinatorAction,
+                allowsOpeningCoordinator: canChangeChatMode
             )
+            .disabled(coordinatorNavigation.isLocked)
             .padding(.top, 8)
 
             Spacer(minLength: 0)
@@ -966,21 +1010,94 @@ struct MainWindowView: View {
             release: { [coordinator] owner in coordinator.releaseWorkViewModel(ownerID: owner) })
     }
 
+    /// Work and Coordinator can both show the same underlying conversation.
+    /// A delayed disappearance in one section must not clear the other
+    /// section's visible-thread marker, even when the IDs match.
+    private var coordinatorConversationResolver: WorkDeskConversationResolver {
+        let registry = workConversationResolver
+        return WorkDeskConversationResolver(
+            resolve: registry.resolve,
+            reportVisible: { [coordinator, coordinatorVisibilityOwnerID] id, visible in
+                if visible { coordinator.setWindowVisibleConversation(id, ownerID: coordinatorVisibilityOwnerID) }
+                else { coordinator.clearWindowVisibleConversation(ifCurrent: id, ownerID: coordinatorVisibilityOwnerID) }
+            },
+            retain: registry.retain,
+            release: registry.release)
+    }
+
+    private var gatewayOptions: [GatewayPicker.Option] {
+        configuredRefs.map {
+            GatewayPicker.Option(ref: $0, name: RemoteAgentRefMetadata.displayName(for: $0, customs: customGateways))
+        }
+    }
+
+    private var canChangeChatMode: Bool {
+        guard chatDestinationIsActive, !showingSettings,
+              coordinator.pendingComposerImage == nil else { return false }
+        if coordinatorNavigation.isOpen { return !coordinatorNavigation.isLocked }
+        guard !windowRecorder.isActivelyRecording, !gatewaySelectionLocked,
+              composerDispatching != currentMountIdentity else { return false }
+        switch windowRecorder.state {
+        case .idle, .error: return true
+        case .recording, .processing, .preparingVoice: return false
+        }
+    }
+
+    /// No need to migrate a direct draft to a different trust boundary.
+    /// Its own window lane remains parked until the user returns to it.
+    private func openCoordinator(_ id: UUID) {
+        guard canChangeChatMode, coordinatorNavigation.available else { return }
+        mayOpenCoordinatorOnLaunch = false
+        coordinatorNavigation.open(id)
+    }
+
+    private func openDirectConversation(_ id: UUID) {
+        guard chatDestinationIsActive, !coordinatorNavigation.isLocked else { return }
+        mayOpenCoordinatorOnLaunch = false
+        if coordinatorNavigation.isOpen { coordinatorNavigation.leave() }
+        selectedConversationID = id
+    }
+
+    /// Choosing a direct gateway starts a fresh direct chat. An unsent
+    /// new-chat draft survives a trip through Coordinator only for the same
+    /// recipient. A bound chat is never re-aimed by this control.
+    private func chooseDirectGateway(_ ref: RemoteAgentRef) {
+        guard canChangeChatMode, configuredRefs.contains(ref) else { return }
+        mayOpenCoordinatorOnLaunch = false
+        let leavingCoordinator = coordinatorNavigation.isOpen
+        if leavingCoordinator {
+            coordinatorNavigation.leave()
+            if !composerDraft.isEmpty, coordinator.windowViewModel?.boundRef == ref { return }
+        }
+        if coordinator.windowViewModel != nil || selectedConversationID != nil
+            || (leavingCoordinator && selectedRef != ref) {
+            resetDirectConversation()
+        }
+        selectedRef = ref
+        userPickedRefForNewChat = true
+        coordinator.pendingNewConversationRef = ref
+    }
+
+    private var cloneAction: (() -> Void)? {
+        guard !coordinatorNavigation.isOpen, let vm = coordinator.windowViewModel,
+              vm.canSwitchGateway, vm.hasTurns, vm.boundGatewayAvailable else { return nil }
+        return {
+            guard canChangeChatMode, !coordinatorNavigation.isOpen,
+                  coordinator.windowViewModel === vm else { return }
+            mayOpenCoordinatorOnLaunch = false
+            vm.showingGatewaySheet = true
+        }
+    }
+
     /// Shared gateway chooser; the window keeps its dot outside every
     /// picker/clone/read-only state so the title-bar mark never jumps.
     private var gatewayPickerMenu: some View {
         GatewayPicker(
-            options: configuredRefs.map {
-                GatewayPicker.Option(ref: $0, name: RemoteAgentRefMetadata.displayName(for: $0, customs: customGateways))
-            },
+            options: gatewayOptions,
             selectedRef: selectedRef,
-            showsPresence: false
-        ) { ref in
-            activateChatsForToolbarAction()
-            selectedRef = ref
-            userPickedRefForNewChat = true
-            coordinator.pendingNewConversationRef = ref
-        }
+            showsPresence: false,
+            onPick: chooseDirectGateway
+        )
     }
 
     /// The ref whose presence the title-bar dot reports: inside a thread the
@@ -996,6 +1113,7 @@ struct MainWindowView: View {
     /// The three must not drift, the same way `refreshConfiguredBackends()` and
     /// `ContentView.refreshGatewayRoster()` must not.
     private var presenceRef: RemoteAgentRef? {
+        guard !coordinatorNavigation.isOpen else { return nil }
         if let vm = coordinator.windowViewModel {
             return vm.boundGatewayAvailable ? vm.boundRef : nil
         }
@@ -1003,10 +1121,9 @@ struct MainWindowView: View {
     }
 
     /// Centered principal-toolbar content showing the gateway identity. Always
-    /// present once ANY gateway is configured. INTERACTIVE picker only on a NEW
-    /// chat with ≥2 configured backends (a conversation is permanently bound to
-    /// its gateway once it has a turn); a READ-ONLY label everywhere else —
-    /// existing chat (its bound backend) or a single-gateway setup.
+    /// present once ANY gateway is configured. When Coordinator is set up,
+    /// its menu offers both direct chats and Coordinator topics. Moving
+    /// existing history to another gateway still requires Clone & continue.
     ///
     /// `hasAnyConfiguredGateway`, never the quick lane's default-scoped flag: the
     /// picker below seeds itself to a gateway that can actually send, so the
@@ -1038,6 +1155,21 @@ struct MainWindowView: View {
         if workDestinationIsActive, let personalWorkbenchModel {
             WorkDeskToolbarTitle(workspace: personalWorkbenchModel.workboardViewModel.deskWorkspace)
                 .environment(\.workDeskConversationResolver, workConversationResolver)
+        } else if coordinatorNavigation.isOpen || coordinatorNavigation.available {
+            HStack(spacing: 6) {
+                GatewayPresenceDot(ref: presenceRef, diameter: 6)
+                CoordinatorGatewayMenu(
+                    navigation: coordinatorNavigation,
+                    options: gatewayOptions,
+                    selectedRef: presenceRef,
+                    onOpen: openCoordinator,
+                    onDirect: chooseDirectGateway,
+                    onClone: cloneAction,
+                    directTitle: coordinatorNavigation.isOpen ? nil : coordinator.windowViewModel?.backendDisplayName
+                )
+                .disabled(!canChangeChatMode)
+                .fixedSize()
+            }
         } else if !coordinator.hasAnyConfiguredGateway {
             Color.clear
                 .frame(width: 1, height: 1)
@@ -1064,11 +1196,8 @@ struct MainWindowView: View {
                 // `hasTurns`, not `!messages.isEmpty` — a freshly minted VM has
                 // no messages for a beat after a sidebar switch, which popped
                 // the chevron affordance in a frame late.
-                if vm.canSwitchGateway, vm.hasTurns, vm.boundGatewayAvailable {
-                    Button {
-                        activateChatsForToolbarAction()
-                        vm.showingGatewaySheet = true
-                    } label: {
+                if canChangeChatMode, let cloneAction {
+                    Button(action: cloneAction) {
                         gatewayPillBackground(
                             HStack(spacing: 4) {
                                 Text(vm.backendDisplayName)
@@ -1091,7 +1220,7 @@ struct MainWindowView: View {
                 } else {
                     gatewayReadOnlyLabel(vm.backendDisplayName)
                 }
-            } else if configuredRefs.count >= 2 && !gatewaySelectionLocked {
+            } else if configuredRefs.count >= 2 && canChangeChatMode {
                 gatewayPickerMenu
                     .fixedSize()
             } else {
@@ -1153,6 +1282,18 @@ struct MainWindowView: View {
     /// only — the quick-capture pointer and the popover's quick lane are not
     /// touched by this explicit window action.
     private func startNewConversation() {
+        mayOpenCoordinatorOnLaunch = false
+        if coordinatorNavigation.isOpen {
+            guard !coordinatorNavigation.isLocked else { return }
+            coordinatorNavigation.newChat()
+            return
+        }
+        resetDirectConversation()
+    }
+
+    /// Also used when a parked direct conversation gets deleted via the
+    /// sidebar. Its removal must not create or switch a Coordinator topic.
+    private func resetDirectConversation() {
         // Belt-and-braces: setting `selectedConversationID = nil` below fires the
         // onChange cancel+clear only when it was non-nil; do it explicitly so a
         // new-chat→new-chat tap also stops any capture and drops the draft.
@@ -1173,7 +1314,7 @@ struct MainWindowView: View {
     /// detail pane is showing — via the sidebar selection OR the window lane a
     /// first-turn mint bound WITHOUT touching `selectedConversationID` (see
     /// `currentMountIdentity`) — fall back to the new-chat empty state.
-    /// `startNewConversation()` is deliberately the entire reaction: it clears
+    /// `resetDirectConversation()` is deliberately the entire reaction: it clears
     /// the window lane, the selection, the draft and any in-flight capture
     /// through the same path ⌘N takes, so deletion cannot invent a second
     /// teardown ordering. A mid-turn VM stays alive in the coordinator's
@@ -1182,14 +1323,14 @@ struct MainWindowView: View {
     private func handleConversationDeleted(_ id: UUID) {
         guard selectedConversationID == id
             || coordinator.windowViewModel?.conversationID == id else { return }
-        startNewConversation()
+        resetDirectConversation()
     }
 
     /// Delete-All destroyed whatever the detail pane was showing; same reset,
     /// guarded so an already-empty new-chat window is not needlessly reshuffled.
     private func handleAllConversationsDeleted() {
         guard selectedConversationID != nil || coordinator.windowViewModel != nil else { return }
-        startNewConversation()
+        resetDirectConversation()
     }
 
     /// Take the coordinator's already-resolved new-chat seed, synchronously.
@@ -1206,7 +1347,7 @@ struct MainWindowView: View {
     /// Guarded exactly like the refresh: a hand-pick and a staging lock outrank
     /// the seed, and an existing conversation owns its own bound gateway.
     private func adoptCoordinatorNewChatSeed() {
-        guard !newChatGatewaySelectionLocked,
+        guard !gatewaySelectionLocked, !hasParkedDirectDraft,
               !userPickedRefForNewChat,
               coordinator.windowViewModel == nil else { return }
         selectedRef = coordinator.newChatSeedRef
@@ -1222,6 +1363,7 @@ struct MainWindowView: View {
     /// suspended — the resumed task then overwrote a gateway the user had since
     /// chosen, visibly in the title bar and in the ref the next send seals.
     private func refreshConfiguredBackends() async {
+        await coordinatorNavigation.refresh()
         // ONE actor turn for all four values — see the twin in
         // `ContentView.refreshGatewayRoster()`. Do NOT split this into separate
         // awaits or move a read below the guards: each suspension is a window in
@@ -1258,7 +1400,7 @@ struct MainWindowView: View {
             roster: snapshot.badgeRoster,
             pendingAdoption: snapshot.pendingAdoptionNotice
         )
-        guard !gatewaySelectionLocked else { return }
+        guard !gatewaySelectionLocked, !hasParkedDirectDraft else { return }
         // A hand-pick outranks the seed until this chat is minted or the user
         // starts another one. It yields only when the picked gateway is no longer
         // configured at all — and then to the seed ladder, never to another
@@ -1277,6 +1419,12 @@ struct MainWindowView: View {
         if coordinator.windowViewModel == nil {
             coordinator.pendingNewConversationRef = selectedRef
         }
+    }
+
+    /// A roster sync, even one that removed the original gateway, cannot
+    /// redirect the parked draft while the window displays Coordinator.
+    private var hasParkedDirectDraft: Bool {
+        coordinatorNavigation.isOpen && !composerDraft.isEmpty
     }
 
     // MARK: - Default-gateway notice
@@ -1368,6 +1516,8 @@ struct MainWindowView: View {
     /// Shared mint-on-first-turn send path. Both composer instances (active +
     /// new-chat branch) use the SAME closure so behavior is identical.
     private func sendTypedText(_ dispatch: ComposerTurnDispatch) async -> Bool {
+        guard chatDestinationIsActive, !coordinatorNavigation.isOpen else { return false }
+        mayOpenCoordinatorOnLaunch = false
         // A project thread that cannot take a new turn refuses here, with the
         // lock notice's own sentence and the draft + staging untouched — the
         // composer stays live so an unsent file survives an archive arriving
@@ -1480,6 +1630,41 @@ struct MainWindowView: View {
         )
     }
 
+    /// Coordinator takes text only. Screenshot & Ask → Type Instead still
+    /// reaches the regular staging pipeline, with an explicit destination.
+    /// `presenting` holds the image across the dialog's dismissal.
+    private var coordinatorDetail: some View {
+        CoordinatorChatView(navigation: coordinatorNavigation, onOpenTask: openDirectConversation)
+            .environment(\.workDeskConversationResolver, coordinatorConversationResolver)
+            .confirmationDialog(
+                Text(LocalizedStringResource(
+                    "coordinator.chat.screenshotTitle", defaultValue: "Choose a gateway for your screenshot",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)),
+                isPresented: Binding(
+                    get: { coordinatorScreenshot != nil && canChangeChatMode },
+                    set: { if !$0 { coordinatorScreenshot = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: coordinatorScreenshot
+            ) { image in
+                ForEach(gatewayOptions) { option in
+                    Button {
+                        guard coordinatorNavigation.isOpen, canChangeChatMode,
+                              configuredRefs.contains(option.ref) else { return }
+                        chooseDirectGateway(option.ref)
+                        coordinator.pendingComposerImage = image
+                    } label: { Text(verbatim: option.name) }
+                }
+                Button(String(localized: "Cancel", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
+                       role: .cancel) {}
+            } message: { _ in
+                Text(LocalizedStringResource(
+                    "coordinator.chat.screenshotDetail",
+                    defaultValue: "This opens a direct chat. If the gateway has a file server, attaching the screenshot uploads a copy.",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            }
+    }
+
     @ViewBuilder
     private var detailColumn: some View {
         Group {
@@ -1487,7 +1672,9 @@ struct MainWindowView: View {
             // with NO usable gateway, not for one whose stored default happens not
             // to be usable. `refreshConfiguredBackends()` seeds `selectedRef` from
             // the configured roster, so this column can always send.
-            if !coordinator.hasAnyConfiguredGateway {
+            if coordinatorNavigation.isOpen {
+                coordinatorDetail
+            } else if !coordinator.hasAnyConfiguredGateway {
                 // No composer mounts here, so a "Type Instead" screenshot parked on
                 // the bridge has nowhere to drain — discard it rather than let it
                 // strand and surface in a future unrelated composer. For the same
@@ -1797,6 +1984,7 @@ struct MainWindowView: View {
                 onVoiceResult: handleWindowVoiceResult,
                 settingsVM: settingsVM,
                 selectedRef: selectedRef,
+                newChatGatewaySelectionLocked: $newChatGatewaySelectionLocked,
                 pendingStagedImage: composerImageBridge,
                 mountIdentity: .conversation(vm.conversationID),
                 pendingDropBatch: $pendingDropBatch,
@@ -1894,6 +2082,13 @@ struct MainWindowView: View {
         // open shows the hotkey conversation (continuity from popover to
         // window), and it also covers the "Open window…" hand-off race where
         // the deep-link bound the window lane before this view existed.
+        // A notification can bind the window lane before SwiftUI mounts.
+        // Preserve that explicit target. The passive fallback to a quick
+        // conversation below does not outrank a launch preference.
+        if selectedConversationID != nil || coordinator.windowViewModel != nil
+            || coordinator.pendingComposerImage != nil {
+            mayOpenCoordinatorOnLaunch = false
+        }
         if selectedConversationID == nil {
             selectedConversationID = coordinator.windowViewModel?.conversationID
                 ?? coordinator.quickViewModel?.conversationID
@@ -1925,7 +2120,19 @@ struct MainWindowView: View {
         consumeGatewayFixRoute(settingsJustOpened: settingsJustOpened)
         adoptCoordinatorNewChatSeed()
         // Seed the gateway-picker list + selection.
-        Task { await refreshConfiguredBackends() }
+        Task {
+            await refreshConfiguredBackends()
+            guard mayOpenCoordinatorOnLaunch else { return }
+            if await SettingsManager.shared.coordinatorStartsHere() {
+                await ProSubscriptionStore.shared.awaitInitialAccess(maximumWait: .seconds(3))
+                await coordinatorNavigation.refresh()
+            }
+            guard mayOpenCoordinatorOnLaunch else { return }
+            mayOpenCoordinatorOnLaunch = false
+            guard coordinatorNavigation.startsHere,
+                  composerDraft.isEmpty, !userPickedRefForNewChat else { return }
+            openCoordinator(ConversationRecord.coordinatorHomeID)
+        }
         // Warm the Apple on-device model state so the pre-mic gate has a
         // ready cache (no hot-path latency). Cheap no-op for a cloud STT; the
         // gate re-checks the active provider itself before presenting anything.
@@ -1935,6 +2142,8 @@ struct MainWindowView: View {
     private func handleDeepLink(_ note: Notification) {
         guard let idString = note.userInfo?[NotificationDeepLink.conversationIDKey] as? String,
               let id = UUID(uuidString: idString) else { return }
+        mayOpenCoordinatorOnLaunch = false
+        if coordinatorNavigation.isOpen { coordinatorNavigation.leave() }
         coordinator.openConversation(id)
         selectedConversationID = id
     }

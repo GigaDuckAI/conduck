@@ -120,6 +120,10 @@ private final class NotificationDelegate: NSObject, UNUserNotificationCenterDele
         let userInfo = response.notification.request.content.userInfo
         if let idString = userInfo[NotificationDeepLink.conversationIDKey] as? String {
             let requestIdentifier = response.notification.request.identifier
+            #if os(iOS)
+            let replyID = (userInfo[NotificationDeepLink.agentMessageIDKey] as? String)
+                .flatMap(UUID.init(uuidString:))
+            #endif
             // Retire the WHOLE conversation's banners, not just the tapped one.
             // The OS removes only the notification actually tapped, so a failure
             // banner sitting beside the reply banner for the same thread would
@@ -139,9 +143,10 @@ private final class NotificationDelegate: NSObject, UNUserNotificationCenterDele
                 // closure runs on the main queue, and both the CarPlay flag and
                 // the coordinator are `@MainActor`.
                 MainActor.assumeIsolated {
-                    if let target = ReplyAutoSpeakDecider.conversationIDForAutoSpeak(
+                    let alreadySpoken = CoordinatorReplyReadout.shared.openedNotification(replyID: replyID)
+                    if !alreadySpoken, let target = ReplyAutoSpeakDecider.conversationIDForAutoSpeak(
                         requestIdentifier: requestIdentifier,
-                        userInfo: userInfo,
+                        userInfo: [NotificationDeepLink.conversationIDKey: idString],
                         toggleOn: SettingsManager.speakReplyOnNotificationOpenAtTap(),
                         carPlayActive: CarPlayRecordingService.anySessionActive
                     ) {
@@ -492,6 +497,7 @@ struct ConduckApp: App {
             await AgentDownloadScratch.shared.sweep()
         }
         TempScratchSweeper.sweepInBackground()
+        CoordinatorVoiceSession.shared.sweep()
 
         // 3. WatchConnectivity iPhone → Watch broadcast (identity + STT settings).
         #if canImport(WatchConnectivity)

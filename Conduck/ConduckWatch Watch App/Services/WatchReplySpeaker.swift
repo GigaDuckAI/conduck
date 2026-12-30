@@ -210,6 +210,14 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     /// seam. Production: `liveSynthesize` (the live client + forensic log).
     private let synthesize: CloudSynthesize
 
+    // Only a Coordinator prompt carries the paired phone's approval. Replies
+    // keep their usual frozen voice even if settings change during playback.
+    private let coordinatorVoiceStamp: Data?
+    private var voicePermitted: Bool {
+        guard let coordinatorVoiceStamp else { return true }
+        return CoordinatorVoiceStamp.matches(coordinatorVoiceStamp)
+    }
+
     /// TEST-ONLY Apple-leg override; nil in production (`speakApple` speaks
     /// through the real synthesizer, whose delegates fire the funnels via the
     /// utterance-identity guard).
@@ -321,13 +329,29 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
         firstAudioTimeout: Duration = .seconds(20),
         appleLeg: AppleLeg? = nil,
         appleInactivityTimeout: Duration = .seconds(10),
-        sessionCoordinator: WatchAudioSessionCoordinator = .shared
+        sessionCoordinator: WatchAudioSessionCoordinator? = nil,
+        coordinatorVoiceStamp: Data? = nil
     ) {
-        self.synthesize = synthesize ?? Self.liveSynthesize
+        self.coordinatorVoiceStamp = coordinatorVoiceStamp
+        let fetch = synthesize ?? Self.liveSynthesize
+        if let coordinatorVoiceStamp {
+            // Activation and chunking can both suspend. Revalidate each
+            // cloud request at the fetch boundary, including the frozen
+            // arguments, so an old provider never hears a new prompt.
+            self.synthesize = { text, provider, voice, model, key in
+                guard !Task.isCancelled, CoordinatorVoiceStamp.matches(coordinatorVoiceStamp),
+                      CoordinatorVoiceStamp.make(providerID: provider.id, voice: voice,
+                                                 customModel: model, apiKey: key) == coordinatorVoiceStamp
+                else { throw CancellationError() }
+                return try await fetch(text, provider, voice, model, key)
+            }
+        } else {
+            self.synthesize = fetch
+        }
         self.firstAudioTimeout = firstAudioTimeout
         self.appleLegOverride = appleLeg
         self.appleInactivityTimeout = appleInactivityTimeout
-        self.sessionCoordinator = sessionCoordinator
+        self.sessionCoordinator = sessionCoordinator ?? .shared
         super.init()
         synthesizer.delegate = self
         // Ride the app audio session. `usesApplicationAudioSession` is
@@ -352,7 +376,7 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     ) {
         cancel()
         let spoken = sanitize ? ReplySanitizer.spoken(text) : text
-        guard !spoken.isEmpty else {
+        guard !spoken.isEmpty, voicePermitted else {
             completion(.incomplete)
             return
         }
@@ -418,6 +442,10 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
         // speaks never bounce the session through setActive(false).
         let claim = sessionCoordinator.claim(.playback)
         sessionClaim = claim
+        // A user tapping an existing answer while a Shortcut is asking a
+        // question takes the audio route. The new claim is already live, so
+        // retiring that prompt cannot deactivate this turn's session.
+        CoordinatorWatchAction.stopSpeakingIfReplaced(by: self)
 
         // Resolve the active TTS engine from the iPhone-broadcast settings —
         // cheap main-actor reads, no IPC. Cloud-active + key present → fetch +
@@ -708,6 +736,7 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
             // The fetch may have resolved after a supersede / cancel — bail
             // before touching the player so a stale turn can't restart playback.
             if Task.isCancelled || turn != generation || completion == nil { return }
+            guard voicePermitted else { fireCompletion(.incomplete); return }
             let player = try AVAudioPlayer(data: data)
             player.delegate = self
             audioPlayer = player
@@ -808,6 +837,7 @@ final class WatchReplySpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesi
     /// every leg (dead-leg settlement), and a FALLBACK leg latches
     /// `fallbackPending` so `.fallbackStarted` fires when its audio truly begins.
     private func speakApple(_ text: String, language: String?, reason: TTSFallbackReason?) {
+        guard voicePermitted else { fireCompletion(.incomplete); return }
         // Load-bearing: disarm the first-audio watchdog BEFORE arming the
         // inactivity one so the two never overlap near a deadline.
         disarmFirstAudioWatchdog()

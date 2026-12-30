@@ -356,7 +356,7 @@ struct ConversationActivityLine: View {
                 projectName: projectName, projectIsArchived: projectIsArchived, lastActivityAt: lastActivityAt
             ))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AppColors.textSecondary)
                 .lineLimit(1)
 
         case .working(let confidence, let since):

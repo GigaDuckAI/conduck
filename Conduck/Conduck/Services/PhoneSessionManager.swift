@@ -79,6 +79,11 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
         ) { [weak self] _ in
             self?.broadcastToWatchDebounced()
         }
+        NotificationCenter.default.addObserver(
+            forName: .coordinatorSettingsDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.broadcastToWatchDebounced()
+        }
 
         // Agent-file courier. `ConversationStore` posts this the moment THIS
         // device's retroactive output scan attaches a file to a turn — which is
@@ -166,6 +171,16 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
         _ = await sendSettingsToWatch()
     }
 
+    // Discovery only. Roles and spoken names stay off the settings channels.
+    // Each request still needs an interactive phone consultation.
+    private func offersCoordinatorOnWatch() async -> Bool {
+        guard await SettingsManager.shared.coordinatorEnabled() else { return false }
+        let roster = await SettingsManager.shared.coordinatorRoster()
+        return await MainActor.run {
+            roster.issue == nil && CoordinatorVoiceSession.canUse(roster.eligible.map(\.voiceName))
+        }
+    }
+
     /// The SINGLE send core shared by the automatic broadcast and the explicit
     /// re-send. Pushes the non-secret applicationContext metadata, then enqueues
     /// the settings envelope via `transferUserInfo`. **Precondition:**
@@ -180,11 +195,13 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
     private func sendSettingsToWatch() async -> WCSessionUserInfoTransfer {
         let userID = await UserIdentityManager.shared.getUserID()
         let preferredLanguage = await SettingsManager.shared.getPreferredLanguage()
+        let coordinatorAvailable = await offersCoordinatorOnWatch()
 
         // applicationContext: non-secret metadata, repeatedly re-delivered
         // by the OS. NO `sttActivePresetIDKVSKey` (envelope owns it now).
         var context: [String: Any] = [
-            Constants.iCloudKVSUserIDKey: userID
+            Constants.iCloudKVSUserIDKey: userID,
+            CoordinatorVoiceWire.watchAvailabilityFlag: coordinatorAvailable
         ]
         if let preference = ContentSyncWatchWire.encodedPreference(
             ContentSyncPreferenceStore.shared.currentPreference()
@@ -502,6 +519,13 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                  replyHandler: @escaping ([String: Any]) -> Void) {
+        if message["kind"] as? String == CoordinatorVoiceWire.kind {
+            guard let packet = CoordinatorVoiceWire.decode(message) else { replyHandler([:]); return }
+            Task { @MainActor in
+                replyHandler(await CoordinatorConsultation.respond(to: packet))
+            }
+            return
+        }
         if message[WatchWorkTextCaptureWire.kindKey] as? String == WatchWorkTextCaptureWire.requestKind {
             guard let capture = WatchWorkTextCaptureWire.decode(message) else {
                 replyHandler([:])
@@ -595,6 +619,7 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
         if message[RelayWire.kindKey] as? String == Constants.settingsPullMessageKind {
             Task {
                 var payload = await assembleSettingsPayload()
+                payload[CoordinatorVoiceWire.watchAvailabilityFlag] = await offersCoordinatorOnWatch()
                 if let lang = await SettingsManager.shared.getPreferredLanguage() {
                     payload[Constants.sttPreferredLanguageKVSKey] = lang
                 }

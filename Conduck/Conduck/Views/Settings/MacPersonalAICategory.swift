@@ -153,6 +153,7 @@ struct MacPersonalAICategory: View {
         if let footer = defaultSelectorFooter {
             SettingsCard {
                 defaultSelectorRow
+                coordinatorEntry
             } header: {
                 defaultSelectorHeader
             } footer: {
@@ -161,10 +162,15 @@ struct MacPersonalAICategory: View {
         } else {
             SettingsCard {
                 defaultSelectorRow
+                coordinatorEntry
             } header: {
                 defaultSelectorHeader
             }
         }
+    }
+
+    private var coordinatorEntry: some View {
+        CoordinatorSettingsEntry { route = .configure(.builtin(.openrouter)) }
     }
 
     private var defaultSelectorRow: some View {

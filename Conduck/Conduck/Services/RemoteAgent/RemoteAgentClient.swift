@@ -254,6 +254,9 @@ actor RemoteAgentClient {
         // lane-capable dispatch surface passes a key, and one that does not is a
         // bug.
         outboxKey: String? = nil,
+        // Optional per-turn review. Ordinary direct sends have no decision
+        // to revalidate and follow the existing transport path.
+        validateReviewedDestination: (@Sendable () async -> Bool)? = nil,
         transport: Transport,
         onReplyDelta: ReplyDelta? = nil
     ) async throws -> RemoteAgentReply {
@@ -305,6 +308,12 @@ actor RemoteAgentClient {
         let diagStart = Date()
 #endif
 
+        // Both the ledger save and the access check can suspend after a
+        // Coordinator decision. Treat a withdrawal as an unsent cancellation
+        // so the caller closes its exact attempt and never retries elsewhere.
+        if let validateReviewedDestination {
+            guard await validateReviewedDestination(), !Task.isCancelled else { throw CancellationError() }
+        }
         let data: Data
         let response: URLResponse
         do {

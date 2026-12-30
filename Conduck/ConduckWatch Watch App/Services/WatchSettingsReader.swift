@@ -31,12 +31,17 @@ final class WatchSettingsReader {
         self.secrets = dependencies.secrets
         self.appGroupDefaults = dependencies.defaults
         self.changes = dependencies.changes
+        self.offersCoordinator = dependencies.defaults.bool(forKey: CoordinatorVoiceWire.watchAvailabilityFlag)
 
         loadFromiCloudKVS()
         observeChanges()
     }
 
     // MARK: - Cached settings
+
+    /// What to offer in the Ask chooser when this Watch also has Pro.
+    /// This hint never authorizes delivery, even when the phone is offline.
+    private(set) var offersCoordinator: Bool
 
     /// Active STT preset ID. Updated ONLY via
     /// `updateActiveSTT(presetID:apiKey:timestamp:)` — the WCSession
@@ -363,6 +368,15 @@ final class WatchSettingsReader {
 
     // MARK: - Public API
 
+    /// On activation the latest context may already be available. The
+    /// settings pull also carries this display hint, never a dispatch grant.
+    func updateCoordinatorOffer(from context: [String: Any]) {
+        guard let available = context[CoordinatorVoiceWire.watchAvailabilityFlag] as? Bool,
+              available != offersCoordinator else { return }
+        appGroupDefaults.set(available, forKey: CoordinatorVoiceWire.watchAvailabilityFlag)
+        offersCoordinator = available
+    }
+
     /// Update settings from WCSession application context.
     /// Tolerant decoder — unknown keys ignored, missing keys leave
     /// existing cached value untouched.
@@ -374,6 +388,7 @@ final class WatchSettingsReader {
     /// `preferredLanguage` and the "Enable on Watch" master switch (both
     /// non-secret, idempotent).
     func updateFromContext(_ context: [String: Any]) {
+        updateCoordinatorOffer(from: context)
         if let lang = context[Constants.sttPreferredLanguageKVSKey] as? String, !lang.isEmpty {
             preferredLanguage = lang
         }
@@ -1104,6 +1119,34 @@ final class WatchSettingsReader {
             return nil
         }
         return (url, storedToken ?? "", scheme, cert, remoteAgentModels[ref])
+    }
+
+    /// Opening a task directly must not bypass the destination check in
+    /// Ask Coordinator. A gateway slot may have been reused since the task
+    /// was created. Only the exact original destination may see that history.
+    func directConfig(for row: ConversationRecord)
+        -> (url: URL, token: String, authScheme: RemoteAgentAuthScheme, cert: String?, model: String?)? {
+        guard let config = remoteAgentConfig(for: row.backend) else { return nil }
+        if row.coordinatorID == nil && row.coordinatorSeal == nil { return config }
+        guard row.coordinatorID != nil, row.projectID == nil, let seal = row.coordinatorSeal,
+              let destination = CoordinatorVoiceOption.stamp(
+                ref: row.backend, url: config.url, token: config.token, authScheme: config.authScheme,
+                model: config.model, cert: config.cert
+              ), CoordinatorTasks.seal(id: row.id, destination: destination) == seal else { return nil }
+        return config
+    }
+
+    /// A phone consultation is never an entitlement or a source of credentials.
+    /// Resolve the reviewed destination against this wrist's current settings
+    /// before creating a thread, and again after any asynchronous preparation.
+    func coordinatorConfig(for recipient: CoordinatorVoiceOption)
+        -> (url: URL, token: String, authScheme: RemoteAgentAuthScheme, cert: String?, model: String?)? {
+        guard isWatchEnabled(), proAccess().hasProAccess,
+              let config = remoteAgentConfig(for: recipient.ref),
+              recipient.matches(ref: recipient.ref, url: config.url, token: config.token,
+                                authScheme: config.authScheme, model: config.model, cert: config.cert)
+        else { return nil }
+        return config
     }
 
     /// The phone's inventory includes saved connections that cannot currently

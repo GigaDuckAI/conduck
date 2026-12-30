@@ -565,9 +565,11 @@ final class WatchAudioUploader: NSObject, @preconcurrency URLSessionDataDelegate
         userMessageID: UUID,
         inputMode: GatewayInputMode,
         stampsActiveConversation: Bool,
-        stream: WatchReplyStream? = nil
+        stream: WatchReplyStream? = nil,
+        coordinatorGate: (@MainActor () async -> Bool)? = nil
     ) async throws {
         await ProSubscriptionStore.shared.awaitInitialAccess()
+        guard await coordinatorGate?() != false else { throw AppError.remoteAgentNotConfigured }
         if let stream, stream.cancelled {
             await ConversationStore.shared.markPendingUserTurn(messageID: userMessageID, to: "failed")
             stream.endRecovery()
@@ -732,16 +734,23 @@ final class WatchAudioUploader: NSObject, @preconcurrency URLSessionDataDelegate
             metadataString = attemptFreeString
         }
 
-        if let stream, stream.cancelled {
+        // The attempt write suspends. Recheck the task's tail as well as
+        // paired settings and cancellation. The caller owns the failed
+        // user-turn transition if anything changed before POST.
+        let reviewExpired = await coordinatorGate?() == false
+        if stream?.cancelled == true || reviewExpired {
             try? FileManager.default.removeItem(at: bodyURL)
-            await ConversationStore.shared.markPendingUserTurn(messageID: userMessageID, to: "failed")
+            if !reviewExpired {
+                await ConversationStore.shared.markPendingUserTurn(messageID: userMessageID, to: "failed")
+            }
             if attemptContext != nil,
                let cancelled = Self.terminalObservation(
                    for: .cleanupOnly, attemptID: attemptID, completedAt: Date(), reported: nil
                ) {
                 await ConversationStore.shared.terminalizeGatewayAttempt(cancelled)
             }
-            stream.endRecovery()
+            if reviewExpired { throw AppError.remoteAgentNotConfigured }
+            stream?.endRecovery()
             return
         }
         let session = stream == nil ? converseSession : makeLiveSession()

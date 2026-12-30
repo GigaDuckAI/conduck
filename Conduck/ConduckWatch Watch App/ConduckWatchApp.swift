@@ -149,6 +149,7 @@ struct ConduckWatchApp: App {
         // inherits that); safe to race a rehydrated upload because the 24 h age
         // floor sits orders of magnitude above any resource timeout.
         TempScratchSweeper.sweepInBackground()
+        CoordinatorVoiceSession.shared.sweep()
 
         // Synchronous Keychain check (~<1ms) to pick the right initial view
         _hasIdentity = State(initialValue: WatchIdentityResolver.hasKeychainIdentity())
@@ -215,6 +216,7 @@ struct ConduckWatchApp: App {
                 }
             }
             .environment(\.locale, AppLanguageStore.shared.language.locale)
+            .modifier(CoordinatorWatchResultHost())
             .task { ProSubscriptionStore.shared.start() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await ProSubscriptionStore.shared.refresh() } }
@@ -238,7 +240,8 @@ struct ConduckWatchApp: App {
                 // recording flow is active.
                 try? await Task.sleep(for: .seconds(2))
                 let coordinator = WatchRecordingCoordinator.shared
-                guard !coordinator.pendingStart, !coordinator.isRecordingFlowActive else { return }
+                guard !coordinator.pendingStart, !coordinator.isRecordingFlowActive,
+                      CoordinatorWatchResult.shared.card == nil else { return }
                 let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
                 guard status == .notDetermined else { return }
                 try? await UNUserNotificationCenter.current().requestAuthorization(

@@ -11,8 +11,8 @@
 //
 // The text/voice composer + Settings access live in the detail column so the
 // iPad split keeps a single capture surface. The host (ContentView) owns the
-// recorder + the send-turn forward + the selected conversation binding. This
-// view is iOS-only (the `iOSMessageComposerBar` it mounts is `#if os(iOS)`).
+// recorder, direct draft, staging, destination and send path at both widths.
+// The split view retains its own VM for the visible thread's clone sheet.
 
 import SwiftUI
 import PhotosUI
@@ -21,7 +21,7 @@ import UniformTypeIdentifiers
 import UIKit
 #endif
 
-struct ConversationLibraryView: View {
+struct ConversationLibraryView<GatewayTitle: View>: View {
     @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
     /// The section router, when a shell that HAS one put it here. Presence is
     /// the whole contract: the wide iPad shell injects the model into both of
@@ -30,6 +30,12 @@ struct ConversationLibraryView: View {
     /// and compact iPad its tab bar. See `sectionControlHost`.
     @Environment(\.personalWorkbenchModel) private var personalWorkbenchModel
     @Binding var selectedConversationID: UUID?
+    let coordinatorNavigation: CoordinatorNavigation
+    let onOpenTask: (UUID) -> Void
+    let onOpenCoordinator: (UUID) -> Void
+    let allowsOpeningCoordinator: Bool
+    @Binding var composerDraft: String
+    let attachmentCoordinator: ComposerAttachmentCoordinator
     var recorder: InAppAudioRecorder
     /// The host's project context — the open thread's Work project standing.
     /// Borrowed from `ContentView`, never minted here: one context per shell,
@@ -41,14 +47,7 @@ struct ConversationLibraryView: View {
     /// the bubble footer chip.
     let onSendTurn: (ComposerTurnDispatch, TurnModality) async -> Bool
     let isRemoteAgentConfigured: Bool
-    /// Active backend display name shown as the detail-column nav title.
-    /// Host-derived (`ContentView.backendTitle`) — the bound thread's gateway
-    /// inside a conversation, the picker selection in the empty/new state, and
-    /// the app name when nothing is configured.
-    let backendTitle: String
-    /// The fully-configured gateway refs (token + url): built-ins first, then
-    /// customs. Host-owned. The detail-column gateway picker renders only when
-    /// `canPickBackend` is true.
+    /// The fully-configured gateway refs shown in the sidebar's badge filters.
     let configuredRefs: [RemoteAgentRef]
     /// Cached custom roster, for resolving picker labels without an actor hop.
     /// Host-owned (`ContentView.customGateways`).
@@ -67,19 +66,9 @@ struct ConversationLibraryView: View {
     let defaultGatewayNotice: DefaultGatewayNotice?
     let onOpenPersonalAIFromNotice: () -> Void
     let onDismissDefaultGatewayNotice: () -> Void
-    /// Session-local gateway-picker selection for the NEXT new conversation.
-    /// Bound through to the host (`ContentView.pickerSelectedRef`), whose
-    /// `sendTurn` mint reads it. Writing the binding from the picker changes the
-    /// gateway the next new conversation uses.
-    @Binding var selectedRef: RemoteAgentRef
-    /// Host-computed gate: ≥2 configured AND no conversation selected (new/empty).
-    /// When true the detail toolbar shows the gateway dropdown instead of a
-    /// static title.
-    let canPickBackend: Bool
-    /// Notify the host that the user picked a gateway BY HAND, so the host can
-    /// stop a background roster refresh from reinstating the Settings default
-    /// over that choice. Called after the `selectedRef` binding is written.
-    let onPickBackend: () -> Void
+    /// Direct gateway chosen by the same menu used on compact widths.
+    let selectedRef: RemoteAgentRef
+    let gatewayTitle: (ConversationDetailViewModel?) -> GatewayTitle
     /// Notify the host that a NEW chat was started here, so it can retire the
     /// previous hand-pick and re-seed the picker.
     ///
@@ -109,18 +98,12 @@ struct ConversationLibraryView: View {
     /// swaps `detailVM` and thus changes the observed `isAwaitingReply`) can be
     /// told apart from a genuine send/receive on the current thread.
     @State private var lastHapticConversationID: UUID?
-    /// Draft owned here so the `⌘Return` keyboard shortcut can read + send the
-    /// current composer text without reaching into the composer's private state.
-    @State private var composerDraft: String = ""
     /// Sidebar search text. Owned here (NOT by `ConversationListView`'s native
     /// `.searchable`, which iOS forces into the nav-bar area above any pinned
     /// header) and threaded through `externalSearchText` so the custom
     /// `SidebarSearchField` in the header drives filtering — mirrors
     /// `MainWindowView.sidebarSearch`.
     @State private var sidebarSearch = ""
-    /// Shared attachment staging for the iPad composer (pickers + camera + the
-    /// staged collection + ⌘V paste).
-    @State private var attachmentCoordinator = ComposerAttachmentCoordinator()
     /// Contextual recovery offered after a GENUINE voice hard failure (language
     /// unsupported on-device / model self-heal couldn't complete). nil = none on
     /// screen. The missing-model case self-heals upstream in `InAppAudioRecorder`,
@@ -220,9 +203,7 @@ struct ConversationLibraryView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: columnVisibility) {
             ConversationListView(
-                onSelect: { id in
-                    selectedConversationID = id
-                },
+                onSelect: onOpenTask,
                 // The pinned header (safeAreaInset below) owns the custom search
                 // field, so suppress the toolbar New item and drive the list's
                 // filter via `externalSearchText` (no native `.searchable`). New
@@ -280,8 +261,12 @@ struct ConversationLibraryView: View {
                 // does not reach it.
                 usesInsetListStyle: true,
                 // Persistent split-view sidebar: highlight the active thread's row.
-                selectedConversationID: selectedConversationID
+                selectedConversationID: coordinatorNavigation.isOpen ? nil : selectedConversationID,
+                selectedCoordinatorID: coordinatorNavigation.selectedID,
+                onOpenCoordinator: coordinatorNavigation.available ? onOpenCoordinator : nil,
+                allowsOpeningCoordinator: allowsOpeningCoordinator
             )
+            .disabled(coordinatorNavigation.isLocked)
             // Pinned header: the same `SidebarSearchField` component the macOS
             // window uses. The list's native `.searchable` is suppressed (we
             // pass `externalSearchText`), so this band — not the nav bar — owns
@@ -361,8 +346,11 @@ struct ConversationLibraryView: View {
         }
         .onChange(of: selectedConversationID) { oldID, newID in
             attachmentCoordinator.discardForNavigation(from: oldID, to: newID)
-            composerDraft = ""   // don't carry a half-typed draft into another thread
+            voiceRecovery = nil
             syncDetailVM()
+        }
+        .onChange(of: coordinatorNavigation.isOpen) { _, open in
+            if open { voiceRecovery = nil }
         }
         .onChange(of: detailVM?.isAwaitingReply) { old, new in
             handleInFlightHaptic(from: old, to: new)
@@ -387,6 +375,7 @@ struct ConversationLibraryView: View {
     /// reply lands (true→false). Optionals because `detailVM` is nil before the
     /// first conversation is minted.
     private func handleInFlightHaptic(from old: Bool?, to new: Bool?) {
+        guard !coordinatorNavigation.isOpen else { return }
         // A coinciding conversation switch = VM swap, not a real transition —
         // resync and skip so it doesn't fire a stray buzz. (nil → first-minted
         // id is NOT a switch, so the first send of a new thread still buzzes.)
@@ -399,6 +388,59 @@ struct ConversationLibraryView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } else if old == true, new == false {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
+    }
+
+    private var directComposer: some View {
+        VStack(spacing: 0) {
+            if !isRemoteAgentConfigured {
+                // No gateway yet → the composer is a gated CTA, not a live
+                // field that errors on send. Deep-links straight into guided
+                // setup (same as the unconfigured empty-state hero).
+                LockedComposerBar {
+                    onOpenGuidedSetup()
+                }
+            } else {
+                // A refused project thread says so ABOVE the composer, which
+                // stays mounted (see `ContentView.phoneLayout`); the host's
+                // send path and ⌘Return refuse with the same sentence.
+                if let refusal = projectContext.refusal(for: selectedConversationID) {
+                    ProjectActivityLockNotice(
+                        refusal: refusal,
+                        onShowInWork: showWorkForRefusalAction(refusal)
+                    )
+                    .transition(.opacity)
+                }
+                // Contextual voice hard-failure recovery — sits just above the
+                // composer (whose inline `.error` banner names the failure), a
+                // single user-tapped button. Never an automatic teleport.
+                if let option = voiceRecovery {
+                    VoiceRecoveryButton(option: option) {
+                        applyVoiceRecovery(option)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .transition(.opacity)
+                }
+                AttachmentComposerContainer(
+                    viewModel: detailVM,
+                    recorder: recorder,
+                    draft: $composerDraft,
+                    coordinator: attachmentCoordinator,
+                    onSend: { dispatch in
+                        await onSendTurn(dispatch, .text)
+                    },
+                    onVoiceResult: handleVoiceResult,
+                    settingsVM: settingsVM,
+                    pendingNewConversationRef: selectedRef,
+                    onComposerEngaged: {
+                        // Resolved when it runs, never captured — see the
+                        // iPhone host's twin.
+                        guard let ref = presenceRef else { return }
+                        GatewayPresenceMonitor.shared.observe(ref)
+                    }
+                )
+            }
         }
     }
 
@@ -417,7 +459,7 @@ struct ConversationLibraryView: View {
                 // conversations that already exist, and this sentence is about the
                 // NEXT one. Same padding + transition as the iPhone placement in
                 // `ContentView.phoneLayout`, so the two shells read as one app.
-                if let notice = defaultGatewayNotice {
+                if !coordinatorNavigation.isOpen, let notice = defaultGatewayNotice {
                     DefaultGatewayNoticeBanner(
                         notice: notice,
                         onOpenPersonalAI: onOpenPersonalAIFromNotice,
@@ -430,7 +472,7 @@ struct ConversationLibraryView: View {
 
                 // A project conversation says whose it is, under the bar and
                 // above the thread (see `ContentView.phoneLayout`).
-                if let mark = projectContext.liveProject(for: selectedConversationID) {
+                if !coordinatorNavigation.isOpen, let mark = projectContext.liveProject(for: selectedConversationID) {
                     ConversationProjectHeaderLine(
                         mark: mark,
                         onShowInWork: showInWorkAction(for: selectedConversationID)
@@ -450,57 +492,8 @@ struct ConversationLibraryView: View {
             // LAST sibling in this ZStack, and nothing may be added after it.
             sectionControlHost
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                if !isRemoteAgentConfigured {
-                    // No gateway yet → the composer is a gated CTA, not a live
-                    // field that errors on send. Deep-links straight into guided
-                    // setup (same as the unconfigured empty-state hero).
-                    LockedComposerBar {
-                        onOpenGuidedSetup()
-                    }
-                } else {
-                    // A refused project thread says so ABOVE the composer, which
-                    // stays mounted (see `ContentView.phoneLayout`); the host's
-                    // send path and ⌘Return refuse with the same sentence.
-                    if let refusal = projectContext.refusal(for: selectedConversationID) {
-                        ProjectActivityLockNotice(
-                            refusal: refusal,
-                            onShowInWork: showWorkForRefusalAction(refusal)
-                        )
-                        .transition(.opacity)
-                    }
-                    // Contextual voice hard-failure recovery — sits just above the
-                    // composer (whose inline `.error` banner names the failure), a
-                    // single user-tapped button. Never an automatic teleport.
-                    if let option = voiceRecovery {
-                        VoiceRecoveryButton(option: option) {
-                            applyVoiceRecovery(option)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .transition(.opacity)
-                    }
-                    AttachmentComposerContainer(
-                        viewModel: detailVM,
-                        recorder: recorder,
-                        draft: $composerDraft,
-                        coordinator: attachmentCoordinator,
-                        onSend: { dispatch in
-                            await onSendTurn(dispatch, .text)
-                        },
-                        onVoiceResult: handleVoiceResult,
-                        settingsVM: settingsVM,
-                        pendingNewConversationRef: selectedRef,
-                        onComposerEngaged: {
-                            // Resolved when it runs, never captured — see the
-                            // iPhone host's twin.
-                            guard let ref = presenceRef else { return }
-                            GatewayPresenceMonitor.shared.observe(ref)
-                        }
-                    )
-                }
-            }
+        .safeAreaInset(edge: .bottom, spacing: coordinatorNavigation.isOpen ? 0 : nil) {
+            if !coordinatorNavigation.isOpen { directComposer }
         }
         // The principal toolbar item always owns the centered title control
         // (`gatewayTitleControl`: picker / clone-tappable title / static title),
@@ -528,7 +521,7 @@ struct ConversationLibraryView: View {
             }
             if workbenchDestinationIsActive {
                 ToolbarItem(placement: .principal) {
-                    gatewayTitleControl
+                    gatewayTitle(detailVM)
                 }
             }
         }
@@ -568,19 +561,6 @@ struct ConversationLibraryView: View {
         }
     }
 
-    /// Shared gateway chooser; the wide host owns selection and probe triggers.
-    private var gatewayPickerMenu: some View {
-        GatewayPicker(
-            options: configuredRefs.map {
-                GatewayPicker.Option(ref: $0, name: RemoteAgentRefMetadata.displayName(for: $0, customs: customGateways))
-            },
-            selectedRef: selectedRef
-        ) { ref in
-            selectedRef = ref
-            onPickBackend()
-        }
-    }
-
     /// The ref whose presence the toolbar dot reports: inside a thread the bound
     /// gateway (ONLY while this device can still send on it), on the empty/new
     /// state the picker selection (ONLY while it is configured here). Everything
@@ -597,79 +577,43 @@ struct ConversationLibraryView: View {
     /// TWIN of `ContentView.presenceRef` and `MainWindowView.presenceRef` — the
     /// three must not drift.
     private var presenceRef: RemoteAgentRef? {
+        guard !coordinatorNavigation.isOpen else { return nil }
         if let vm = detailVM, vm.conversationID == selectedConversationID {
             return vm.boundGatewayAvailable ? vm.boundRef : nil
         }
         return configuredRefs.contains(selectedRef) ? selectedRef : nil
     }
 
-    /// The centered principal-toolbar control. Three-way: the gateway picker
-    /// when a new/empty chat with ≥2 backends can pick; else a tappable title
-    /// that folds in "Clone & continue" when the bound thread is clone-eligible
-    /// (has turns, gateway available, somewhere to switch to); else a plain
-    /// static title.
-    @ViewBuilder
-    private var gatewayTitleControl: some View {
-        if canPickBackend && !attachmentCoordinator.gatewaySelectionLocked {
-            gatewayPickerMenu
-        } else if let vm = detailVM, vm.canSwitchGateway, vm.hasTurns, vm.boundGatewayAvailable {
-            Button { vm.showingGatewaySheet = true } label: {
-                HStack(spacing: 6) {
-                    // Muted here for the same reason as the picker Menu above —
-                    // the Button's own label would discard it.
-                    GatewayPresenceDot(ref: presenceRef, standaloneAccessibility: false)
-                    HStack(spacing: 4) {
-                        Text(backendTitle)
-                            .font(.headline)
-                            .foregroundStyle(AppColors.textPrimary)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2)
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
-                }
-            }
-            .accessibilityLabel(Text(LocalizedStringResource("conversations.switchGateway", defaultValue: "Clone & continue on another gateway", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
-            .accessibilityIdentifier("toolbar.cloneGateway")
-            .gatewayPresenceAccessibilityValue(for: presenceRef)   // the muted dot's state, as this element's value
-        } else {
-            // Wrapped so the static branch carries the dot too: the read-only
-            // title is where a bound thread spends most of its life, and it is
-            // the branch a single-gateway setup never leaves.
-            HStack(spacing: 6) {
-                GatewayPresenceDot(ref: presenceRef)
-                Text(backendTitle)
-                    .font(.headline)
-                    .foregroundStyle(AppColors.textPrimary)
-            }
-        }
-    }
-
     @ViewBuilder
     private var keyboardShortcuts: some View {
-        Button {
-            sendCurrentDraft()
-        } label: { EmptyView() }
-        .keyboardShortcut(.return, modifiers: .command)
-        .disabled(!workbenchDestinationIsActive)
-        .frame(width: 0, height: 0)
-        .opacity(0)
-        .accessibilityHidden(true)
+        // Coordinator owns its own Return handling. An invisible direct
+        // composer must not swallow a paste into the active field either.
+        if !coordinatorNavigation.isOpen {
+            Button {
+                sendCurrentDraft()
+            } label: { EmptyView() }
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(!workbenchDestinationIsActive)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
+
+            // ⌘V — stage a pasteboard image or file (iPad polish, key UX decision #8).
+            Button {
+                pasteFromClipboard()
+            } label: { EmptyView() }
+            .keyboardShortcut("v", modifiers: .command)
+            .disabled(!workbenchDestinationIsActive)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
 
         Button {
             startNewConversation()
         } label: { EmptyView() }
         .keyboardShortcut("n", modifiers: .command)
-        .disabled(!workbenchDestinationIsActive)
-        .frame(width: 0, height: 0)
-        .opacity(0)
-        .accessibilityHidden(true)
-
-        // ⌘V — stage a pasteboard image or file (iPad polish, key UX decision #8).
-        Button {
-            pasteFromClipboard()
-        } label: { EmptyView() }
-        .keyboardShortcut("v", modifiers: .command)
-        .disabled(!workbenchDestinationIsActive)
+        .disabled(!workbenchDestinationIsActive || coordinatorNavigation.isLocked)
         .frame(width: 0, height: 0)
         .opacity(0)
         .accessibilityHidden(true)
@@ -688,7 +632,7 @@ struct ConversationLibraryView: View {
     private func pasteFromClipboard() {
         // No gateway → the composer is the locked CTA, not a live field. Don't let
         // a hardware ⌘V stage attachments into a composer the user can't send from.
-        guard workbenchDestinationIsActive, isRemoteAgentConfigured else { return }
+        guard workbenchDestinationIsActive, isRemoteAgentConfigured, !coordinatorNavigation.isOpen else { return }
         #if canImport(UIKit)
         let pb = UIPasteboard.general
         if pb.hasImages, let image = pb.image, let data = image.jpegData(compressionQuality: 0.95) {
@@ -728,7 +672,7 @@ struct ConversationLibraryView: View {
         // No gateway → the composer is the locked CTA, not a live field. A
         // hardware ⌘Return must NOT hit the `remoteAgentNotConfigured` send path;
         // the user reaches setup via the locked bar / empty-state CTA instead.
-        guard workbenchDestinationIsActive, isRemoteAgentConfigured else { return }
+        guard workbenchDestinationIsActive, isRemoteAgentConfigured, !coordinatorNavigation.isOpen else { return }
         // Same for a project thread that cannot take a new turn: ⌘Return is
         // not a way around the locked bar. The host's send path refuses too;
         // this keeps the draft where it is without a notice for a key press
@@ -786,6 +730,7 @@ struct ConversationLibraryView: View {
     /// conversation pair is immutable and must be sealed unchanged after any
     /// later preferred-upload join.
     private func authoritativeComposerRoute() async -> ComposerDispatchRoute? {
+        guard !coordinatorNavigation.isOpen else { return nil }
         if let vm = detailVM {
             let conversationID = vm.conversationID
             guard selectedConversationID == conversationID else {
@@ -819,6 +764,10 @@ struct ConversationLibraryView: View {
     /// a new store call.
     private func startNewConversation() {
         guard workbenchDestinationIsActive else { return }
+        if coordinatorNavigation.isOpen {
+            if !coordinatorNavigation.isLocked { coordinatorNavigation.newChat() }
+            return
+        }
         // Stop any in-flight capture FIRST, mirroring the macOS window's
         // `cancelWindowCapture()`. Without this a mic held in the outgoing
         // thread keeps running, and `handleVoiceResult` lands the OLD thread's
@@ -898,7 +847,9 @@ struct ConversationLibraryView: View {
 
     @ViewBuilder
     private var threadContent: some View {
-        if !isRemoteAgentConfigured {
+        if coordinatorNavigation.isOpen {
+            CoordinatorChatView(navigation: coordinatorNavigation, onOpenTask: onOpenTask)
+        } else if !isRemoteAgentConfigured {
             unconfiguredEmptyState
         } else if let vm = detailVM {
             // Cap + center bubbles on the same 720pt axis as the composer card.

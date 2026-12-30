@@ -78,6 +78,16 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
     let backend: String
     /// Organizational membership only; never adds project content to a request.
     let projectID: UUID?
+    /// Presentation group for a Coordinator task. Each member still
+    /// owns its own history and gateway. Older and ordinary chats have none.
+    let coordinatorID: UUID?
+    /// A task-specific, one-way destination stamp. The credential and
+    /// endpoint themselves never enter the conversation store.
+    let coordinatorSeal: String?
+    /// All installations derive the same home in the user's private store.
+    /// No singleton row is created, even if two devices both start offline.
+    nonisolated static let coordinatorHomeID =
+        UUID(uuidString: "C00D0000-0000-4000-A000-000000000001")!
     /// Denormalized first-user-line snippet, written once on the first user
     /// turn (`ConversationStore.snippet(from:)`). Lets the Watch list show a
     /// meaningful row title without a per-row message fetch (no gateway gives
@@ -173,7 +183,9 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
         tailProjection: String? = nil,
         newestSendingAt: Date? = nil,
         newestFailed: FailedTurnProjection? = nil,
-        projectID: UUID? = nil
+        projectID: UUID? = nil,
+        coordinatorID: UUID? = nil,
+        coordinatorSeal: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -182,6 +194,8 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
         self.sessionID = sessionID
         self.backend = backend
         self.projectID = projectID
+        self.coordinatorID = coordinatorID
+        self.coordinatorSeal = coordinatorSeal
         self.titleSnippet = titleSnippet
         self.hideEarlierPhotos = hideEarlierPhotos
         self.lastViewedAt = lastViewedAt
@@ -204,6 +218,8 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
         self.sessionID = (managedObject.value(forKey: "sessionID") as? String) ?? ""
         self.backend = (managedObject.value(forKey: "backend") as? String) ?? ""
         self.projectID = managedObject.entity.attributesByName["projectID"] == nil ? nil : managedObject.value(forKey: "projectID") as? UUID
+        self.coordinatorID = managedObject.entity.attributesByName["coordinatorID"] == nil ? nil : managedObject.value(forKey: "coordinatorID") as? UUID
+        self.coordinatorSeal = managedObject.entity.attributesByName["coordinatorSeal"] == nil ? nil : managedObject.value(forKey: "coordinatorSeal") as? String
         self.titleSnippet = managedObject.value(forKey: "titleSnippet") as? String
         // Compat flag (v4 model): nil (v3 row / partial sync) == false.
         self.hideEarlierPhotos = ((managedObject.value(forKey: "hideEarlierPhotos") as? NSNumber)?.boolValue) ?? false
@@ -254,7 +270,9 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
             tailProjection: tailProjection,
             newestSendingAt: newestSendingAt,
             newestFailed: newestFailed,
-            projectID: projectID
+            projectID: projectID,
+            coordinatorID: coordinatorID,
+            coordinatorSeal: coordinatorSeal
         )
     }
 

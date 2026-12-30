@@ -31,13 +31,13 @@ enum RemoteAgentRef: Hashable, Sendable, Codable {
     /// The custom-ref serialization prefix. A UUID string can never collide
     /// with the two reserved built-in raw values, so the namespaces are
     /// provably disjoint. LOCKED — it is part of every persisted custom key.
-    static let customPrefix = "custom_"
+    nonisolated static let customPrefix = "custom_"
 
     /// The string persisted in `Conversation.backend`, the default-backend
     /// pointer, and the broadcast envelopes, and used to derive per-ref
     /// storage-key suffixes. Built-ins serialize to their EXISTING locked raw
     /// values (back-compat); customs to `"custom_<uuid-lowercased>"`.
-    var rawString: String {
+    nonisolated var rawString: String {
         switch self {
         case .builtin(let backend): return backend.rawValue
         case .custom(let id): return Self.customPrefix + id.uuidString.lowercased()

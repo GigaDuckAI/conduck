@@ -34,6 +34,13 @@ struct WatchAppShortcuts: AppShortcutsProvider {
             shortTitle: LocalizedStringResource("Add to Work", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
             systemImageName: "tray.and.arrow.down.fill"
         )
+
+        AppShortcut(
+            intent: CoordinatorIntent(),
+            phrases: ["Find a gateway with \(.applicationName)"],
+            shortTitle: LocalizedStringResource("coordinator.voice.action", defaultValue: "Ask Coordinator", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+            systemImageName: "arrow.triangle.branch"
+        )
     }
 
     static var shortcutTileColor: ShortcutTileColor {

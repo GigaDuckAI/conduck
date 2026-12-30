@@ -69,6 +69,8 @@
 // syncs via KVS faster than the row) — mint a fresh `Conversation` bound to the
 // configured backend. The user turn is appended BEFORE the converse hop so the
 // store is the source of truth even if the reply never lands.
+// The Coordinator action shares only the final append and dispatch. Its
+// already reviewed, explicit route never follows or writes that pointer.
 //
 // PRE-FLIGHT, and its honest limit. This intent receives
 // `audioFile: IntentFile` — the recording has ALREADY happened, inside the
@@ -741,7 +743,7 @@ struct ConverseIntent: AppIntent {
                 userText: transcript,
                 imageDataURIs: screenshotDataURIs,
                 screenshotDraft: screenshotDraft,
-                retryGuardToken: guardToken
+                capture: .recorded(retryGuardToken: guardToken)
             )
             // Return the transcript (what was captured) as the intent result —
             // unused by the bundled Shortcut today, but meaningful if a
@@ -947,6 +949,15 @@ struct ConverseIntent: AppIntent {
 
     // MARK: - Terminal step — agent converse hop
 
+    /// Only GigaAction owns an audio reservation. Coordinator has an explicit
+    /// task destination and no recording to disarm.
+    enum Capture: Sendable {
+        case recorded(retryGuardToken: PendingRetryGuard.Token)
+        #if os(iOS)
+        case coordinator(CoordinatorPhoneAction.Review)
+        #endif
+    }
+
     /// Resolve (or mint) the active conversation, append the user turn, load the
     /// conversation's prior turns, and FIRE-AND-FORGET the converse hop over the
     /// background session — returning as soon as the request is dispatched (the
@@ -983,12 +994,13 @@ struct ConverseIntent: AppIntent {
     /// (default `nil`) is persisted on the appended user turn so the screenshot
     /// renders as a thumbnail bubble in history. BOTH defaulted → the Voice-Only
     /// path stays BYTE-IDENTICAL to today (empty array, no attachment).
-    private static func runConverseHop(
+    @discardableResult
+    static func runConverseHop(
         userText: String,
         imageDataURIs: [String] = [],
         screenshotDraft: AttachmentDraft? = nil,
-        retryGuardToken: PendingRetryGuard.Token
-    ) async throws {
+        capture: Capture
+    ) async throws -> UUID {
         // REORDER (per-conversation routing): resolve-or-mint the conversation
         // FIRST, then route by ITS bound backend (not the global default). An
         // existing thread keeps talking to the gateway it was created with; a
@@ -997,17 +1009,35 @@ struct ConverseIntent: AppIntent {
         // is the SHARED helper both this intent and the Share-Extension drainer
         // call, so the routing rule can never drift between them.
         let routed: SharedInboxRouting.Resolved
-        do {
-            routed = try await SharedInboxRouting.resolveOrMint()
-        } catch let error as AppError {
-            // A default that broke between the pre-flight and here. There is no
-            // conversation to notify against, so the fix-route push carries it —
-            // same fixed identifier as the pre-flight's, so the two can never
-            // stack. Every other error rethrows untouched.
-            if case .remoteAgentDefaultNeedsSetup = error {
-                await BackgroundRemoteAgent.postDefaultNeedsSetupNotification(error: error)
+        let coordinatorGuard: ConversationStore.CoordinatorGuard?
+        let coordinatorReplyID: UUID?
+        switch capture {
+        case .recorded:
+            coordinatorGuard = nil
+            coordinatorReplyID = nil
+            do {
+                routed = try await SharedInboxRouting.resolveOrMint()
+            } catch let error as AppError {
+                // A default that broke between the pre-flight and here. There is
+                // no conversation to notify against, so the fix-route push
+                // carries it, with the same identifier as the pre-flight's.
+                if case .remoteAgentDefaultNeedsSetup = error {
+                    await BackgroundRemoteAgent.postDefaultNeedsSetupNotification(error: error)
+                }
+                throw error
             }
-            throw error
+        #if os(iOS)
+        case .coordinator(let review):
+            guard userText == review.text, imageDataURIs.isEmpty, screenshotDraft == nil else {
+                throw CoordinatorClientError.invalidInput
+            }
+            routed = review.route
+            coordinatorReplyID = review.replyID
+            coordinatorGuard = .init(
+                id: ConversationRecord.coordinatorHomeID, backend: routed.ref.rawString,
+                tailID: review.task?.tailID, seal: review.seal
+            )
+        #endif
         }
         let conversationID = routed.conversationID
         let snapshot = routed.snapshot
@@ -1018,6 +1048,11 @@ struct ConverseIntent: AppIntent {
         // revalidates this immutable snapshot immediately before enqueue.
         let dispatchFileLane = await SettingsManager.shared
             .fileTransferReadySnapshot(for: routed.ref)
+        #if os(iOS)
+        if case .coordinator(let review) = capture, !(await review.isCurrent()) {
+            throw CoordinatorVoiceProblem.changed
+        }
+        #endif
 
         // Append the user turn FIRST so the store is authoritative even if the
         // reply never lands. `sourceDevice` is the local device. When a
@@ -1042,7 +1077,8 @@ struct ConverseIntent: AppIntent {
             conversationID: conversationID,
             sourceDevice: SourceDevice.current,
             status: "sending",
-            attachments: attachments
+            attachments: attachments,
+            coordinatorGuard: coordinatorGuard
         )
 
         // THE DISARM. The spoken words are now a durable row, so the preserved
@@ -1060,18 +1096,23 @@ struct ConverseIntent: AppIntent {
         // becomes a silent 30-minute `sending` spinner — the recording deleted,
         // no chip, no notification, and nothing but the launch-time
         // `sweepStaleSendingUserTurns` to end it.
-        await PendingRetryGuard.disarm(retryGuardToken)
-
-        // Stamp the active-conversation pointer NOW — before the (possibly
-        // minutes-long) converse hop — so a process kill mid-converse still
-        // leaves this freshly-minted conversation recorded as active. Without
-        // this, a kill before `recordReply` runs would orphan the conversation
-        // and the next headless capture would mint yet another one instead of
-        // continuing. A reply refreshes activity only if this is still the target.
-        // This pre-dispatch stamp is ALLOWED under the implicit-only pointer
-        // rule: the intent IS the headless quick-capture lane the per-device
-        // pointer exists for (explicit surfaces never stamp).
-        await SettingsManager.shared.recordActiveConversation(conversationID)
+        let stampsActiveConversation: Bool
+        let validateReviewedDestination: (@Sendable () async -> Bool)?
+        switch capture {
+        case .recorded(let retryGuardToken):
+            validateReviewedDestination = nil
+            await PendingRetryGuard.disarm(retryGuardToken)
+            // Stamp before the potentially long reply so a kill cannot orphan
+            // the next quick capture. Only an implicit capture may do this.
+            await SettingsManager.shared.recordActiveConversation(conversationID)
+            stampsActiveConversation = true
+        #if os(iOS)
+        case .coordinator(let review):
+            stampsActiveConversation = false
+            let id = userTurn.id
+            validateReviewedDestination = { await review.isCurrent(afterAppending: id) }
+        #endif
+        }
 
         // Assemble the history, then converse over the background session.
         // FIRE-AND-FORGET: dispatch over the background session and return. The
@@ -1106,6 +1147,15 @@ struct ConverseIntent: AppIntent {
                 dispatchFileLaneID: dispatchFileLane?.durableLaneID
             )
             let priorTurns = assembledHistory.turns
+            // A new task has no history. A follow-up must actually carry
+            // the answer it refers to, even across a sync or store change.
+            #if os(iOS)
+            if case .coordinator(let review) = capture {
+                let expectedHistory = review.task == nil ? priorTurns.isEmpty : priorTurns.last?.role == "assistant"
+                guard expectedHistory, await review.isCurrent(afterAppending: userTurn.id)
+                else { throw AppError.remoteAgentNotConfigured }
+            }
+            #endif
             try await BackgroundRemoteAgent.shared.send(
                 backend: snapshot.backend,
                 ref: snapshot.ref,
@@ -1134,11 +1184,16 @@ struct ConverseIntent: AppIntent {
                 // conversation-wide flip would alias a concurrent in-app
                 // sibling turn's status).
                 userMessageID: userTurn.id,
-                // Headless implicit lane: the delegate's success path stamps
-                // the per-device quick-capture pointer for this turn.
-                stampsActiveConversation: true,
+                coordinatorReplyID: coordinatorReplyID,
+                stampsActiveConversation: stampsActiveConversation,
+                validateReviewedDestination: validateReviewedDestination,
                 awaitReply: false
             )
+            return conversationID
+        } catch is BackgroundRemoteAgent.ReviewedDispatchRefused {
+            // The serial dispatch gate already marked this turn failed and
+            // closed its attempt. A second write could hit a rapid retry.
+            throw CancellationError()
         } catch {
             // Exact flip — only THIS turn failed to dispatch; a concurrent
             // sibling in the same conversation must keep its own lifecycle.

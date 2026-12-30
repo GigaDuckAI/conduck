@@ -80,6 +80,14 @@ struct ConduckShortcuts: AppShortcutsProvider {
             shortTitle: LocalizedStringResource("Record a Note to Work", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),              // xcstrings
             systemImageName: "mic.badge.plus"
         )
+        #if os(iOS)
+        AppShortcut(
+            intent: CoordinatorIntent(),
+            phrases: ["Route my request with \(.applicationName)"],
+            shortTitle: LocalizedStringResource("coordinator.voice.action", defaultValue: "Ask Coordinator", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+            systemImageName: "arrow.triangle.branch"
+        )
+        #endif
     }
 
     static var shortcutTileColor: ShortcutTileColor {

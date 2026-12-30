@@ -574,6 +574,10 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         // Present for a live in-app send or retry. Never serialized or
         // needed to finish a background task after process death.
         turn: ConverseTurnHandle? = nil,
+        // A live Coordinator shortcut can wait briefly for one exact saved
+        // answer. Only its ordinary message ID travels in task metadata.
+        // Speech never takes ownership of the background transfer.
+        coordinatorReplyID: UUID? = nil,
         // Headless replies may refresh the per-device quick-capture
         // pointer only while it still names their conversation.
         // Explicit surfaces (in-app VM, share drain, CarPlay) keep the
@@ -581,6 +585,10 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         // Threaded via the recovery metadata so a cross-launch resume keeps
         // the same provenance.
         stampsActiveConversation: Bool = false,
+        // A reviewed connection can change during the outbox probe or ledger
+        // save. Check at both boundaries. Neither the check nor the credentials
+        // it compares are serialized into task metadata.
+        validateReviewedDestination: (@Sendable () async -> Bool)? = nil,
         // Headless callers (the Action-Button intent) pass `false` to
         // FIRE-AND-FORGET: enqueue the upload and return immediately instead of
         // awaiting the reply. The background delegate still records the reply +
@@ -659,7 +667,7 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         // The reply's `Message.id`, shared with any live speaker and BOTH metadata
         // variants below. Reply-insertion idempotency has to hold when the
         // ledger is absent, so it can never be derived from the attempt id.
-        let agentMessageID = turn?.replyMessageID ?? UUID()
+        let agentMessageID = turn?.replyMessageID ?? coordinatorReplyID ?? UUID()
         // The CANDIDATE attempt id. Minted before the insert because the task
         // metadata has to be encoded before it, and only ever used if the insert
         // actually opens a row.
@@ -758,13 +766,18 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             try? FileManager.default.removeItem(at: bodyURL)
             throw AppError.invalidRequest(message: GatewayActivationState.inactiveMessage)
         }
+        if let validateReviewedDestination, !(await validateReviewedDestination()) {
+            try? FileManager.default.removeItem(at: bodyURL)
+            throw AppError.remoteAgentNotConfigured
+        }
 
         // --- THE FINAL PRE-TRANSPORT BOUNDARY ---
         //
         // Everything above can still fail, and a failure above is LOCAL
         // PREPARATION — a lane that moved, a body that would not encode. None of
         // it is gateway usage, so none of it may leave a recorded attempt behind.
-        // Everything below is either infallible or the dispatch itself.
+        // From here a Stop or withdrawn review cancels the attempt through
+        // the same terminal path. It must never leave an open ledger row.
         //
         // Arm the Stop claim BEFORE the awaited insert, because that await is a
         // window in which a Stop can find no task at all. Disarmed on every exit
@@ -827,8 +840,26 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             ? unmeasuredMetadataString
             : (measuredMetadataString ?? unmeasuredMetadataString)
 
+        #if os(iOS)
+        // Acquire the brief streaming allowance before the final review.
+        // Its MainActor hop must not outlive the destination check.
+        let allowance = streaming && awaitReply ? await ReplyExecutionAllowance() : nil
+        defer { if let allowance { Task { @MainActor in allowance.end() } } }
+        #endif
+
+        // Opening an attempt suspends even a headless dispatch. A withdrawn
+        // review now owns an attempt, so it must go through the Stop path
+        // below instead of throwing a preparation error and stranding it.
+        let reviewCurrent: Bool
+        if let validateReviewedDestination {
+            let current = await validateReviewedDestination()
+            reviewCurrent = current && !Task.isCancelled
+        } else {
+            reviewCurrent = true
+        }
+
         // Fire-and-forget (headless): enqueue + return immediately, registering
-        // NO continuation. The background URLSession is owned by the system, so
+        // NO reply continuation. The background URLSession is owned by the system, so
         // the upload completes — and the delegate delivers the reply +
         // notification — regardless of this process exiting right after. Returns
         // an empty string; headless callers ignore the value (the reply arrives
@@ -836,10 +867,10 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         if !awaitReply {
             // AWAITED even though nothing is awaited downstream: the decision
             // has to land before `send` returns, or the `defer` above would
-            // disarm the Stop claim ahead of the recheck that reads it. A
-            // refusal needs no signal back — this caller has no continuation,
-            // and the user turn was already flipped for it.
-            await withCheckedContinuation { (gate: CheckedContinuation<Void, Never>) in
+            // disarm the Stop claim ahead of the recheck that reads it. Only
+            // Coordinator reports whether the turn was actually enqueued.
+            let requiresReceipt = validateReviewedDestination != nil
+            let enqueued = await withCheckedContinuation { (gate: CheckedContinuation<Bool, Never>) in
                 queue.async {
                     self.resumeOrRefuse(
                         request: request,
@@ -850,20 +881,17 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
                         turn: turn,
                         photoBodyBytes: photoBodyBytes,
                         attemptContext: attemptContext,
+                        reviewCurrent: reviewCurrent,
+                        reviewReceipt: requiresReceipt ? gate : nil,
                         continuation: nil
                     )
-                    gate.resume()
+                    if !requiresReceipt { gate.resume(returning: true) }
                 }
             }
+            guard enqueued else { throw ReviewedDispatchRefused() }
             return ""
         }
 
-        #if os(iOS)
-        // A brief app switch can finish on the same connection. Expiration
-        // relinquishes the allowance and never reissues or cancels the POST.
-        let allowance = streaming ? await ReplyExecutionAllowance() : nil
-        defer { if let allowance { Task { @MainActor in allowance.end() } } }
-        #endif
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
             queue.async {
                 // ONE CRITICAL SECTION: read the Stop claim, create the task,
@@ -879,11 +907,16 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
                     turn: turn,
                     photoBodyBytes: photoBodyBytes,
                     attemptContext: attemptContext,
+                    reviewCurrent: reviewCurrent,
                     continuation: continuation
                 )
             }
         }
     }
+
+    /// The refusal already settled the exact turn. The Shortcut must neither
+    /// claim success nor report a second, unrelated network failure.
+    struct ReviewedDispatchRefused: Error {}
 
     /// The atomic tail of `send`: decide whether the Stop claim has been marked
     /// and, if not, create + register + resume exactly one task. MUST be called
@@ -901,34 +934,25 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
         turn: ConverseTurnHandle?,
         photoBodyBytes: Int64?,
         attemptContext: GatewayAttemptContext?,
+        reviewCurrent: Bool,
+        reviewReceipt: CheckedContinuation<Bool, Never>? = nil,
         continuation: CheckedContinuation<String, Error>?
     ) {
         let stopped = userMessageID.map { pendingDispatchCancels.contains($0) } ?? false
-        guard !stopped else {
+        guard !stopped, reviewCurrent else {
             // No task is created and none is resumed — the request never leaves
             // the device. The row (if one opened) is the cancel's, and the user
             // turn flips `failed` so the Retry chip is the way back, matching
             // what a live Stop on a dispatched turn does.
-            let observation = attemptContext.map {
-                TerminalAttemptObservation(
-                    attemptID: $0.attemptID,
-                    completedAt: Date(),
-                    outcome: .cancelled
-                )
-            }
+            let completedAt = Date()
             try? FileManager.default.removeItem(at: bodyURL)
             beginPersistenceWork()
             Task {
                 defer { self.endPersistenceWork() }
-                if let observation {
-                    await ConversationStore.shared.terminalizeGatewayAttempt(observation)
-                }
-                if let userMessageID {
-                    await ConversationStore.shared.markPendingUserTurn(
-                        messageID: userMessageID, to: "failed"
-                    )
-                }
+                await Self.settleUnsentTurn(userMessageID: userMessageID, attempt: attemptContext,
+                                            completedAt: completedAt)
                 continuation?.resume(throwing: CancellationError())
+                reviewReceipt?.resume(returning: false)
             }
             return
         }
@@ -945,6 +969,19 @@ nonisolated final class BackgroundRemoteAgent: NSObject, @unchecked Sendable {
             bodyFileURL: bodyURL
         )
         task.resume()
+        reviewReceipt?.resume(returning: true)
+    }
+
+    static func settleUnsentTurn(userMessageID: UUID?, attempt: GatewayAttemptContext?,
+                                 completedAt: Date, store: ConversationStore = .shared) async {
+        if let attempt {
+            await store.terminalizeGatewayAttempt(TerminalAttemptObservation(
+                attemptID: attempt.attemptID, completedAt: completedAt, outcome: .cancelled
+            ))
+        }
+        if let userMessageID {
+            await store.markPendingUserTurn(messageID: userMessageID, to: "failed")
+        }
     }
 
     /// Arm the pending-dispatch Stop claim for one exact user turn. Clears any
@@ -2146,6 +2183,13 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
         // The durable reply + success transition now exist together. Release
         // an awaiting foreground caller here, before optional output probes.
         didPersist?()
+        #if os(iOS)
+        if userMessageID != nil {
+            Task { @MainActor in
+                CoordinatorReplyReadout.shared.landed(replyID: agentMessageID, conversationID: conversationID)
+            }
+        }
+        #endif
         if stampsActiveConversation {
             await SettingsManager.shared.refreshActiveConversationIfCurrent(conversationID)
         }
@@ -2177,7 +2221,8 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
         await Self.finishRecordedReply(
             reply,
             conversationID: conversationID,
-            backendRawValue: refRawString
+            backendRawValue: refRawString,
+            agentMessageID: userMessageID == nil ? nil : agentMessageID
         )
 
         // NO OUTPUT DISCOVERY HERE, and no preview download. The reply's row now
@@ -2204,12 +2249,14 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
     private static func finishRecordedReply(
         _ reply: String,
         conversationID: UUID,
-        backendRawValue: String?
+        backendRawValue: String?,
+        agentMessageID: UUID?
     ) async {
         await Self.postReplyNotification(
             reply,
             conversationID: conversationID,
-            backendRawValue: backendRawValue
+            backendRawValue: backendRawValue,
+            agentMessageID: agentMessageID
         )
         await Self.postTurnCompleted(conversationID: conversationID)
     }
@@ -2253,7 +2300,8 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
     /// cutting FIRST can drop a bidi terminator and leave its opener governing
     /// everything the banner still shows. The stored reply is untouched — this
     /// is a derived string for one banner.
-    static func postReplyNotification(_ reply: String, conversationID: UUID, backendRawValue: String?) async {
+    static func postReplyNotification(_ reply: String, conversationID: UUID, backendRawValue: String?,
+                                      agentMessageID: UUID? = nil) async {
         let content = UNMutableNotificationContent()
         content.title = await Self.replyNotificationTitle(backendRawValue: backendRawValue)
         content.body = ReplySanitizer.notificationPreview(
@@ -2285,6 +2333,9 @@ extension BackgroundRemoteAgent: URLSessionDataDelegate {
         // time-sensitive, and does not earn a Focus-mode break-through.
         content.interruptionLevel = .active
         content.userInfo = [NotificationDeepLink.conversationIDKey: conversationID.uuidString]
+        if let agentMessageID {
+            content.userInfo[NotificationDeepLink.agentMessageIDKey] = agentMessageID.uuidString
+        }
 
         // Identifier is DETERMINISTIC per conversation: Apple replaces a
         // pending/delivered request that reuses one, so a second reply in the
@@ -2656,6 +2707,8 @@ extension Notification.Name {
 enum NotificationDeepLink {
     /// userInfo key carrying the target conversation UUID string.
     nonisolated static let conversationIDKey = "conversationID"
+    /// Only a notification for this reply can match prior shortcut playback.
+    nonisolated static let agentMessageIDKey = "agentMessageID"
     /// userInfo key carrying a private Workboard card UUID string.
     nonisolated static let workItemIDKey = "workItemID"
     /// userInfo key carrying an `AppError.errorCode` Int (turn-failed bus).

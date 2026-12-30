@@ -45,6 +45,19 @@
 
 import Foundation
 
+extension CoordinatorTasks {
+    /// A task remains bound even when opened directly from search, a
+    /// notification, the share sheet or CarPlay. A newly configured server
+    /// can have the same ref. Never send that server the previous history.
+    nonisolated static func permits(_ row: ConversationRecord?, snapshot: SettingsManager.RemoteAgentSnapshot) -> Bool {
+        guard let row else { return false }
+        if row.coordinatorID == nil && row.coordinatorSeal == nil { return true }
+        guard row.coordinatorID != nil, row.projectID == nil,
+              row.backend == snapshot.ref.rawString, let stamp = row.coordinatorSeal else { return false }
+        return stamp == seal(id: row.id, snapshot: snapshot)
+    }
+}
+
 /// Stateless namespace for the shared resolve-or-mint routing decision. Every
 /// member is `static` (no instances) — it holds no state, just the branch.
 enum SharedInboxRouting {
@@ -356,7 +369,8 @@ enum SharedInboxRouting {
         _ record: ConversationRecord,
         settings: SettingsManager
     ) async throws -> Resolved {
-        guard let snapshot = await settings.remoteAgentSnapshot(forConversationBackend: record.backend) else {
+        guard let snapshot = await settings.remoteAgentSnapshot(forConversationBackend: record.backend),
+              CoordinatorTasks.permits(record, snapshot: snapshot) else {
             throw AppError.remoteAgentNotConfigured
         }
         // Keyless (`.none`) routes with no token; `.bearer` requires a non-empty

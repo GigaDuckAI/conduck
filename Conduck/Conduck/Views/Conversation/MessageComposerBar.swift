@@ -151,9 +151,8 @@ struct MessageComposerBar: View {
     /// file-transfer resolution to the gateway the next mint binds to, not the
     /// compile-time default.
     let selectedRef: RemoteAgentRef
-    /// VM-less host-owned lock for the title-bar gateway picker. Raised while
-    /// attachment work owns the selected gateway; active conversations omit it
-    /// because their gateway is already permanently bound.
+    /// Keep a trip to Coordinator from abandoning an attachment in either
+    /// a blank composer or a bound conversation.
     var newChatGatewaySelectionLocked: Binding<Bool>? = nil
     /// "Type Instead" bridge (⌘⇧2 Screenshot & Ask → typed composer): the host
     /// (`MainWindowView`) parks a screenshot's PNG bytes here; the composer drains
@@ -280,13 +279,12 @@ struct MessageComposerBar: View {
     @State private var pendingConversationID = UUID()
 
     private var shouldLockNewChatGateway: Bool {
-        viewModel == nil
-            && (showingPhotosPicker
-                || showingFileImporter
-                || activeGatewayStages > 0
-                || attachmentDispatchInProgress
-                || !attachments.isEmpty
-                || !pendingLargeFiles.isEmpty)
+        showingPhotosPicker || showingFileImporter || showingSetupGuide
+            || activeGatewayStages > 0 || !preparationTasks.isEmpty
+            || attachmentDispatchInProgress || !attachments.isEmpty
+            || !pendingLargeFiles.isEmpty || !pickerSelection.isEmpty
+            || pendingStagedImage?.wrappedValue != nil
+            || pendingDropBatch?.wrappedValue != nil || isDropResolving
     }
     private var isRecording: Bool {
         if case .recording = recorder.state { return true }

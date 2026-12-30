@@ -430,6 +430,198 @@ actor SettingsManager {
         postSettingsDidChangeRemotely()
     }
 
+    // MARK: - Coordinator (device-local, never mirrored to KVS or Watch)
+
+    // The earlier single-draft preference did not include routing with past
+    // task openings. Keep the roles, but require a new opt-in for this scope.
+    nonisolated static let coordinatorEnabledKey = "coordinator.chat.enabled"
+    nonisolated static let coordinatorSpeakKey = "coordinator.chat.speakPrompts"
+    #if os(iOS)
+    nonisolated static let coordinatorShortRepliesKey = "coordinator.chat.speakShortReplies"
+    #endif
+    nonisolated static let coordinatorAutomaticKey = "coordinator.chat.automatic"
+    nonisolated static let coordinatorStartsHereKey = "coordinator.chat.startsHere"
+    nonisolated static let coordinatorProfilePrefix = "remoteAgent.coordinatorProfile."
+
+    /// A named slot can be repointed at a different server or account. Bind
+    /// descriptions to the configuration the user actually edited. Persist only
+    /// a one-way stamp, never another copy of a URL, bearer token or pin.
+    private struct StoredCoordinatorProfile: Codable, Sendable {
+        let destination: Data
+        let profile: CoordinatorProfile
+
+        static func stamp(_ snapshot: RemoteAgentSnapshot) -> Data? {
+            CoordinatorVoiceOption.stamp(
+                ref: snapshot.ref.rawString, url: snapshot.url, token: snapshot.token,
+                authScheme: snapshot.authScheme, model: snapshot.model, cert: snapshot.certFingerprintHex
+            )
+        }
+    }
+
+    func coordinatorEnabled() -> Bool {
+        defaults.bool(forKey: Self.coordinatorEnabledKey)
+    }
+
+    /// This is a preference, never an entitlement. The current verified
+    /// entitlement travels separately in every roster used for a decision.
+    func setCoordinatorEnabled(_ enabled: Bool) {
+        guard !enabled || proAccess().hasProAccess, coordinatorEnabled() != enabled else { return }
+        defaults.set(enabled, forKey: Self.coordinatorEnabledKey)
+        if !enabled {
+            defaults.removeObject(forKey: Self.coordinatorAutomaticKey)
+            defaults.removeObject(forKey: Self.coordinatorStartsHereKey)
+            defaults.removeObject(forKey: Self.coordinatorSpeakKey)
+            #if os(iOS)
+            defaults.removeObject(forKey: Self.coordinatorShortRepliesKey)
+            Task { @MainActor in CoordinatorVoiceSession.shared.cancel() }
+            #endif
+        }
+        coordinatorDidChange()
+    }
+
+    /// Keep a deliberate switch to automatic delivery separate from enabling
+    /// the feature itself. Every in-flight decision also checks the live mode.
+    func coordinatorAutomatic() -> Bool {
+        coordinatorEnabled() && defaults.bool(forKey: Self.coordinatorAutomaticKey)
+    }
+
+    func setCoordinatorAutomatic(_ enabled: Bool) {
+        setCoordinatorOption(enabled, key: Self.coordinatorAutomaticKey)
+    }
+
+    /// A launch preference only. The person's direct-chat default and every
+    /// ordinary capture pointer keep their original destinations.
+    func coordinatorStartsHere() -> Bool {
+        coordinatorEnabled() && defaults.bool(forKey: Self.coordinatorStartsHereKey)
+    }
+
+    func setCoordinatorStartsHere(_ enabled: Bool) {
+        setCoordinatorOption(enabled, key: Self.coordinatorStartsHereKey)
+    }
+
+    /// Separate from reading a gateway reply. Enabling this can disclose the
+    /// short names the user chose to the configured cloud voice provider.
+    func coordinatorSpeaksPrompts() -> Bool {
+        coordinatorEnabled() && defaults.bool(forKey: Self.coordinatorSpeakKey)
+    }
+
+    func setCoordinatorSpeaksPrompts(_ enabled: Bool) {
+        setCoordinatorOption(enabled, key: Self.coordinatorSpeakKey)
+    }
+
+    #if os(iOS)
+    /// A cloud voice gets the actual answer. Permission to read a fixed
+    /// question cannot grant this, or change the Watch's own reply settings.
+    func coordinatorSpeaksShortReplies() -> Bool {
+        coordinatorEnabled() && defaults.bool(forKey: Self.coordinatorShortRepliesKey)
+            && proAccess().hasProAccess
+    }
+
+    func setCoordinatorSpeaksShortReplies(_ enabled: Bool) {
+        setCoordinatorOption(enabled, key: Self.coordinatorShortRepliesKey)
+    }
+    #endif
+
+    private func setCoordinatorOption(_ enabled: Bool, key: String) {
+        guard !enabled || (coordinatorEnabled() && proAccess().hasProAccess),
+              defaults.bool(forKey: key) != enabled else { return }
+        defaults.set(enabled, forKey: key)
+        coordinatorDidChange()
+    }
+
+    private func coordinatorDidChange() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .coordinatorSettingsDidChange, object: self)
+        }
+    }
+
+    private func clearCoordinatorProfile(for ref: RemoteAgentRef) {
+        let key = Self.coordinatorProfilePrefix + ref.storageKeySuffix
+        guard defaults.object(forKey: key) != nil else { return }
+        defaults.removeObject(forKey: key)
+        coordinatorDidChange()
+    }
+
+    /// Check the exact snapshot too. Keychain access can change between the
+    /// configured-ref projection and this read. Never erase a profile merely
+    /// because its credential or synced configuration is temporarily absent.
+    private func coordinatorSnapshot(for ref: RemoteAgentRef) -> RemoteAgentSnapshot? {
+        guard let snapshot = remoteAgentSnapshot(for: ref) else { return nil }
+        if snapshot.authScheme.requiresToken,
+           snapshot.token?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false { return nil }
+        if case .builtin(let backend) = ref {
+            let descriptor = RemoteAgentBackendRegistry.lookup(id: backend)
+            if let required = descriptor.lockedAuthScheme, snapshot.authScheme != required { return nil }
+            if descriptor.requiresModel,
+               snapshot.model?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false { return nil }
+        }
+        return snapshot
+    }
+
+    private func coordinatorProfile(for snapshot: RemoteAgentSnapshot) -> CoordinatorProfile {
+        let key = Self.coordinatorProfilePrefix + snapshot.ref.storageKeySuffix
+        guard let data = defaults.data(forKey: key),
+              let stored = try? JSONDecoder().decode(StoredCoordinatorProfile.self, from: data),
+              stored.destination == StoredCoordinatorProfile.stamp(snapshot) else { return CoordinatorProfile() }
+        return stored.profile.normalized(for: snapshot.ref)
+    }
+
+    func coordinatorProfile(for ref: RemoteAgentRef) -> CoordinatorProfile {
+        guard let snapshot = coordinatorSnapshot(for: ref) else { return CoordinatorProfile() }
+        return coordinatorProfile(for: snapshot)
+    }
+
+    func setCoordinatorProfile(_ profile: CoordinatorProfile, for ref: RemoteAgentRef) {
+        guard let snapshot = coordinatorSnapshot(for: ref) else { return }
+        _ = saveCoordinatorProfile(profile, for: snapshot)
+    }
+
+    /// Reject a stale editor without overwriting a different window's work.
+    func setCoordinatorProfile(_ profile: CoordinatorProfile, reviewing snapshot: RemoteAgentSnapshot,
+                               replacing original: CoordinatorProfile? = nil) -> Bool {
+        guard let current = coordinatorSnapshot(for: snapshot.ref),
+              snapshot.hasSameDispatchDestination(as: current),
+              original.map({ coordinatorProfile(for: current) == $0 }) ?? true else { return false }
+        return saveCoordinatorProfile(profile, for: current)
+    }
+
+    private func saveCoordinatorProfile(_ profile: CoordinatorProfile, for snapshot: RemoteAgentSnapshot) -> Bool {
+        let value = profile.normalized(for: snapshot.ref)
+        if let alias = value.voiceAlias, !CoordinatorVoiceSession.canUse([alias]) { return false }
+        if value == CoordinatorProfile() {
+            clearCoordinatorProfile(for: snapshot.ref)
+            return true
+        }
+        guard let stamp = StoredCoordinatorProfile.stamp(snapshot),
+              let data = try? JSONEncoder().encode(StoredCoordinatorProfile(destination: stamp, profile: value))
+        else { return false }
+        defaults.set(data, forKey: Self.coordinatorProfilePrefix + snapshot.ref.storageKeySuffix)
+        coordinatorDidChange()
+        return true
+    }
+
+    /// Resolve labels, usage limits, local purposes and actual destinations
+    /// together in one actor turn. The Decisions key is independent of whether
+    /// OpenRouter also has a selected chat model. Never borrow a speech key.
+    func coordinatorRoster() -> CoordinatorRoster {
+        let refs = configuredRemoteAgentRefs()
+        let customs = customGateways()
+        var seen = Set<RemoteAgentRef>()
+        let candidates = refs.compactMap { ref -> CoordinatorCandidate? in
+            guard seen.insert(ref).inserted, let snapshot = coordinatorSnapshot(for: ref) else { return nil }
+            return CoordinatorCandidate(
+                snapshot: snapshot, name: RemoteAgentRefMetadata.displayName(for: ref, customs: customs),
+                profile: coordinatorProfile(for: snapshot)
+            )
+        }
+        let hosted = RemoteAgentRef.builtin(.openrouter)
+        let key = getRemoteAgentAuthScheme(for: hosted) == .bearer
+            ? getRemoteAgentToken(for: hosted)?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        return CoordinatorRoster(enabled: coordinatorEnabled(), hasPro: proAccess().hasProAccess,
+                                 token: key?.isEmpty == false ? key : nil, candidates: candidates,
+                                 automatic: coordinatorAutomatic())
+    }
+
     // MARK: - Streaming replies (device-local)
 
     nonisolated static let streamRepliesKey = "streamReplies"
@@ -2405,9 +2597,13 @@ actor SettingsManager {
         let key = Constants.remoteAgentURLKey(for: ref)
         if let url {
             guard EndpointURLPolicy.isAdmissible(url) else { return false }
+            if let previous = getRemoteAgentURL(for: ref), previous != url {
+                clearCoordinatorProfile(for: ref)
+            }
             defaults.set(url.absoluteString, forKey: key)
             iCloudStore.set(url.absoluteString, forKey: key)
         } else {
+            clearCoordinatorProfile(for: ref)
             defaults.removeObject(forKey: key)
             iCloudStore.removeObject(forKey: key)
         }
@@ -5148,6 +5344,9 @@ actor SettingsManager {
     /// already uses. The other three are App-Group-only by design (see their
     /// `Constants` docs), so removing them from KVS would be meaningless.
     func clearAuxiliaryRemoteAgentSlots(for ref: RemoteAgentRef) {
+        // Forget is explicit. Never re-arm the coordinator just because a
+        // replacement key arrives later, even if a Keychain deletion failed.
+        if case .builtin(.openrouter) = ref { setCoordinatorEnabled(false) }
         let policyKey = Constants.imageHistoryPolicyKey(for: ref)
         defaults.removeObject(forKey: policyKey)
         iCloudStore.removeObject(forKey: policyKey)
@@ -5155,6 +5354,7 @@ actor SettingsManager {
         defaults.removeObject(forKey: Constants.remoteAgentTransportHintKey(for: ref))
         defaults.removeObject(forKey: Constants.remoteAgentLastChatSuccessKey(for: ref))
         defaults.removeObject(forKey: Self.streamOverridePrefix + ref.storageKeySuffix)
+        clearCoordinatorProfile(for: ref)
 
         // The retired single-config slot. A built-in Forget that leaves it
         // behind lets `migrateRemoteAgentToPerBackend` (or the legacy read
@@ -7166,7 +7366,7 @@ actor SettingsManager {
     static let gatewayOwnedKeyPrefixes = [
         "remoteAgent.url.", "remoteAgent.authScheme.", "remoteAgent.model.",
         "remoteAgent.certFingerprint.", "remoteAgent.transportHint.",
-        "remoteAgent.lastChatSuccess.", streamOverridePrefix,
+        "remoteAgent.lastChatSuccess.", streamOverridePrefix, coordinatorProfilePrefix,
         "fileServer.url.", "fileServer.available.", "fileServer.folderCapable.",
         "fileServer.certFingerprint.", "fileServer.testedLocally.",
         // A SEPARATE entry, not covered by the line above: the stamp key is
@@ -7208,7 +7408,7 @@ actor SettingsManager {
     static let gatewayUserStateKeyPrefixes = [
         "remoteAgent.url.", "remoteAgent.authScheme.", "remoteAgent.model.",
         "remoteAgent.certFingerprint.", "remoteAgent.transportHint.",
-        "remoteAgent.lastChatSuccess.", streamOverridePrefix,
+        "remoteAgent.lastChatSuccess.", streamOverridePrefix, coordinatorProfilePrefix,
         "fileServer.url.", "fileServer.certFingerprint.",
         Constants.imageHistoryPolicyKeyPrefix
     ]
@@ -7324,6 +7524,16 @@ actor SettingsManager {
         var lastUsedBuiltInHadEvidence: RemoteAgentRef?
         var defaultBuiltInWasDefined: RemoteAgentRef?
         if case .serverChange = change.reason {
+            // A confirmed peer replacement/Forget retires the device-local
+            // role too. Initial hydration can be incomplete, so an unconfirmed
+            // change only hides the role via its destination stamp.
+            let prefix = "remoteAgent.url."
+            for key in changedKeys where key.hasPrefix(prefix) {
+                guard let ref = RemoteAgentRef(rawString: String(key.dropFirst(prefix.count))),
+                      let old = defaults.string(forKey: key), old != iCloudStore.string(forKey: key)
+                else { continue }
+                clearCoordinatorProfile(for: ref)
+            }
             lastUsedBuiltInHadEvidence = storedLastUsedRefIfEvidenced().flatMap { $0.isBuiltin ? $0 : nil }
             // Same capture, for the DEFAULT pointer — see the consumption site
             // near the end of this method for why the default needs its own and
@@ -7724,6 +7934,9 @@ actor SettingsManager {
             // so an undecodable delivery clears nothing.
             if case .serverChange = change.reason, adoptedAuthoritativeRoster {
                 let surviving = Set(currentRoster.map(\.id))
+                for gateway in previousRoster where !surviving.contains(gateway.id) {
+                    clearCoordinatorProfile(for: gateway.ref)
+                }
                 if let raw = defaults.string(forKey: Constants.remoteAgentLastUsedBackendKey),
                    let pointed = RemoteAgentRef(rawString: raw),
                    let pointedID = pointed.customID,

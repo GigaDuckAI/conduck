@@ -647,6 +647,64 @@ final class WatchWorkCaptureUITests: XCTestCase {
 
 final class WatchAskDestinationRowsTests: XCTestCase {
 
+    func testCoordinatorIsAnExplicitChoiceBeforeDirectGatewaysAndNeverDisplacesWork() {
+        XCTAssertEqual(
+            WatchAskDestinationRows.rows(configured: ["hermes", "openclaw"], coordinator: true),
+            [.coordinator, .gateway("hermes"), .gateway("openclaw"), .work]
+        )
+        XCTAssertEqual(WatchAskDestinationRows.rows(configured: [], coordinator: true), [.work])
+        XCTAssertNotEqual(WatchRoute.coordinator, WatchRoute.thread(ConversationRecord.coordinatorHomeID))
+    }
+
+    @MainActor
+    func testCoordinatorOfferIsAWatchLocalDisplayHintWithoutCredentialsOrPermission() {
+        let stores = SettingsDependencies.inMemory()
+        let reader = WatchSettingsReader(dependencies: stores)
+        XCTAssertFalse(reader.offersCoordinator)
+        reader.updateFromContext([CoordinatorVoiceWire.watchAvailabilityFlag: true])
+        reader.updateFromContext([Constants.watchEnabledKey: false])
+        XCTAssertFalse(reader.isWatchEnabled())
+        XCTAssertTrue(reader.offersCoordinator)
+        XCTAssertTrue(reader.configuredBackendRefs().isEmpty)
+        let restored = WatchSettingsReader(dependencies: stores)
+        XCTAssertTrue(restored.offersCoordinator)
+        restored.updateFromContext([CoordinatorVoiceWire.watchAvailabilityFlag: false])
+        XCTAssertFalse(WatchSettingsReader(dependencies: stores).offersCoordinator)
+    }
+
+    @MainActor
+    func testOnlyCurrentCoordinatorDeliveryCanOpenMainChatOnce() {
+        let result = CoordinatorWatchResult()
+        let stale = result.begin()
+        let live = result.begin()
+        result.sent(to: UUID(), for: stale)
+        XCTAssertNil(result.takeDelivery())
+        let task = UUID()
+        result.sent(to: task, for: live)
+        XCTAssertNil(result.card)
+        XCTAssertEqual(result.takeDelivery(), task)
+        XCTAssertNil(result.takeDelivery())
+        result.sent(to: task, for: live)
+        XCTAssertNil(result.takeDelivery())
+    }
+
+    @MainActor
+    func testInterruptedCoordinatorLookupReleasesEditorWithoutClosingNextPromptOrAcceptedSend() {
+        let display = CoordinatorWatchResult()
+        let interrupted = display.begin()
+        display.close(ifCurrent: interrupted)
+        XCTAssertNil(display.invocation)
+        let current = display.begin()
+        let prompt = CoordinatorShortcutCard(.confirm("Office"))
+        XCTAssertTrue(display.show(prompt, for: current))
+        display.close(ifCurrent: interrupted)
+        XCTAssertEqual(display.card?.title, prompt.title)
+        let sent = UUID()
+        display.sent(to: sent, for: current)
+        display.close(ifCurrent: current)
+        XCTAssertEqual(display.takeDelivery(), sent)
+    }
+
     /// Every roster shape the wrist can be in, including the empty one.
     func testWorkIsAlwaysOfferedAndAlwaysLast() {
         let rosters: [[String]] = [

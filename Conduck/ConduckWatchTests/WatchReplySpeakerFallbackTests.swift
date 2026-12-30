@@ -189,6 +189,131 @@ final class WatchReplySpeakerFallbackTests: XCTestCase {
 
     // MARK: - 1. Thrown cloud synth → Apple leg, exactly-once completion
 
+    func testCoordinatorQuestionUsesConfiguredVoiceAndReportsAppleFallback() async throws {
+        seedCloudTTS()
+        let expected = try XCTUnwrap(CoordinatorVoiceStamp.make(
+            providerID: "mistral-tts", voice: nil, customModel: nil, apiKey: "unit-test-key"
+        ))
+        let question = "Which gateway?"
+        var calls = 0
+        let speaker = WatchReplySpeaker(
+            synthesize: { text, provider, _, _, _ in
+                calls += 1
+                XCTAssertEqual(text, question)
+                XCTAssertEqual(provider.id, "mistral-tts")
+                throw AppError.ttsProviderUnreachable
+            },
+            appleLeg: { text, onStart, onDone in
+                XCTAssertEqual(text, question)
+                onStart()
+                onDone()
+            },
+            coordinatorVoiceStamp: expected
+        )
+        let prompt = CoordinatorVoicePrompt(engine: speaker)
+        let completed = await prompt.play(question, timeout: .seconds(2))
+        XCTAssertTrue(completed)
+        XCTAssertEqual(calls, 1)
+        XCTAssertTrue(prompt.usedFallback)
+    }
+
+    func testCoordinatorColdVoicePullMustMatchKeyModelAndVoiceBeforeSpeaking() async throws {
+        let reader = WatchSettingsReader(dependencies: .inMemory())
+        func apply(_ key: String?, voice: String = "office", model: String = "sample") {
+            reader.updateActiveSTT(
+                presetID: reader.activePresetID, apiKey: nil, ttsProviderID: "mistral-tts",
+                ttsApiKey: key, ttsVoice: voice, ttsCustomModel: model,
+                timestamp: reader.lastEnvelopeTimestamp + 1
+            )
+        }
+        let stamp = try XCTUnwrap(CoordinatorVoiceStamp.make(
+            providerID: "mistral-tts", voice: "office", customModel: "sample", apiKey: "fixture"
+        ))
+        apply(nil)
+        var pulls = 0
+        let refreshed = await CoordinatorVoiceStamp.prepare(stamp, reader: reader) {
+            pulls += 1
+            apply("fixture")
+        }
+        XCTAssertTrue(refreshed)
+        XCTAssertEqual(pulls, 1)
+        let ready = await CoordinatorVoiceStamp.prepare(stamp, reader: reader) { pulls += 1 }
+        XCTAssertTrue(ready)
+        XCTAssertEqual(pulls, 1, "The warm matching voice needs no settings pull.")
+        apply("fixture", voice: "another")
+        XCTAssertFalse(CoordinatorVoiceStamp.matches(stamp, reader: reader))
+        apply("fixture", model: "another")
+        XCTAssertFalse(CoordinatorVoiceStamp.matches(stamp, reader: reader))
+        apply("other-key")
+        let unavailable = await CoordinatorVoiceStamp.prepare(stamp, reader: reader) { pulls += 1 }
+        XCTAssertFalse(unavailable)
+        XCTAssertEqual(pulls, 2, "A failed refresh must not keep trying.")
+    }
+
+    func testCoordinatorStaleCloudVoiceNeverSynthesizesAfterPhoneSelectsApple() async throws {
+        seedCloudTTS()
+        let apple = try XCTUnwrap(CoordinatorVoiceStamp.make(
+            providerID: "apple-tts", voice: nil, customModel: nil, apiKey: nil
+        ))
+        let ready = await CoordinatorVoiceStamp.prepare(apple) {}
+        XCTAssertFalse(ready)
+        let speaker = WatchReplySpeaker(
+            synthesize: { _, _, _, _, _ in
+                XCTFail("An old cloud voice must not hear gateway names.")
+                throw AppError.ttsProviderUnreachable
+            },
+            appleLeg: { _, _, _ in XCTFail("A mismatched prompt must remain silent.") },
+            coordinatorVoiceStamp: apple
+        )
+        let prompt = CoordinatorVoicePrompt(engine: speaker)
+        let finished = await prompt.play("Office or Home?")
+        XCTAssertFalse(finished)
+        XCTAssertFalse(prompt.usedFallback)
+    }
+
+    func testCoordinatorVoiceChangeDuringActivationStopsBeforeCloudRequest() async throws {
+        seedCloudTTS()
+        let expected = try XCTUnwrap(CoordinatorVoiceStamp.make(
+            providerID: "mistral-tts", voice: nil, customModel: nil, apiKey: "unit-test-key"
+        ))
+        let speaker = WatchReplySpeaker(
+            synthesize: { _, _, _, _, _ in
+                XCTFail("A superseded voice must not begin a request.")
+                throw AppError.ttsProviderUnreachable
+            },
+            appleLeg: { _, _, _ in XCTFail("Do not substitute a different voice on a stale review.") },
+            coordinatorVoiceStamp: expected
+        )
+        let rec = TurnRecorder()
+        speak(speaker, "Office or Home?", into: rec)
+        // The first actor turn captured the old cloud voice, but activation
+        // has not yet returned. A fresh settings courier wins this race.
+        seedTTS(providerID: "apple-tts", ttsApiKey: nil)
+        await drain(until: rec.completions == 1)
+        XCTAssertEqual(rec.completions, 1)
+        XCTAssertEqual(rec.startedPlaying, 0)
+    }
+
+    func testCoordinatorApprovedCustomVoiceReportsBuiltInWatchFallback() async throws {
+        let provider = TTSProvider.customEndpointID(for: UUID())
+        seedTTS(providerID: provider, ttsApiKey: nil)
+        let expected = try XCTUnwrap(CoordinatorVoiceStamp.make(
+            providerID: provider, voice: nil, customModel: nil, apiKey: nil
+        ))
+        let speaker = WatchReplySpeaker(
+            synthesize: { _, _, _, _, _ in
+                XCTFail("Custom TTS must not send a prompt from the wrist.")
+                throw AppError.ttsProviderUnreachable
+            },
+            appleLeg: { _, start, finish in start(); finish() },
+            coordinatorVoiceStamp: expected
+        )
+        let prompt = CoordinatorVoicePrompt(engine: speaker)
+        let finished = await prompt.play("Office or Home?", timeout: .seconds(2))
+        XCTAssertTrue(finished)
+        XCTAssertTrue(prompt.usedFallback)
+    }
+
     func testCloudSynthThrowFallsBackToAppleExactlyOnce() async {
         seedCloudTTS()
         let apple = AppleLegRecorder()

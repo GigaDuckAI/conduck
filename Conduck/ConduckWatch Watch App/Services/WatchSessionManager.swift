@@ -136,6 +136,7 @@ final class WatchSessionManager: NSObject, WCSessionDelegate, ObservableObject {
             self.isCompanionReachable = isReachable
             self.appLanguageStore.inheritFromPhone(WCSession.default.receivedApplicationContext[AppLanguageStore.watchMessageKey])
             self.applyContentSyncPreference(WCSession.default.receivedApplicationContext)
+            WatchSettingsReader.shared.updateCoordinatorOffer(from: WCSession.default.receivedApplicationContext)
 
             // Check if application context already has a user ID
             if let userID = WCSession.default.receivedApplicationContext[Constants.iCloudKVSUserIDKey] as? String,
@@ -372,6 +373,7 @@ final class WatchSessionManager: NSObject, WCSessionDelegate, ObservableObject {
         let applyStarted = Date()
         self.appLanguageStore.inheritFromPhone(payload[AppLanguageStore.watchMessageKey])
         applyContentSyncPreference(payload)
+        WatchSettingsReader.shared.updateCoordinatorOffer(from: payload)
         // STT envelope (presetID + apiKey + monotonic timestamp).
         if let envelopeDict = payload[Constants.sttActivePresetEnvelopeKey] as? [String: Any],
            let envelope = STTBroadcastEnvelope.decode(from: envelopeDict) {

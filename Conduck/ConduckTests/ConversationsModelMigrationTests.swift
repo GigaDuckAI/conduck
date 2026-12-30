@@ -1733,10 +1733,77 @@ final class ConversationsModelMigrationTests: XCTestCase {
         }
     }
 
-    /// The app must open the newest schema. A stale version pointer would
-    /// omit project colors, archive dates or material locations. Both divergent
-    /// v22 and v23 source models remain available for inferred migration.
-    func testTheCurrentModelVersionIsV24() throws {
+    func testV25AddsOnlyOptionalCoordinatorMembershipAndAcceptsEverySourceModel() throws {
+        let previous = try requiredModel(named: "Conversations 24.mom")
+        let current = try requiredModel(named: "Conversations 25.mom")
+        XCTAssertEqual(Set(current.entitiesByName.keys), Set(previous.entitiesByName.keys))
+        for configuration in ["Core", "Blobs"] {
+            let old = try XCTUnwrap(previous.entities(forConfigurationName: configuration))
+            let new = try XCTUnwrap(current.entities(forConfigurationName: configuration))
+            XCTAssertEqual(Set(new.compactMap(\.name)), Set(old.compactMap(\.name)))
+        }
+        let before = try XCTUnwrap(previous.entitiesByName["Conversation"])
+        let after = try XCTUnwrap(current.entitiesByName["Conversation"])
+        XCTAssertEqual(Set(after.propertiesByName.keys).subtracting(before.propertiesByName.keys),
+                       ["coordinatorID", "coordinatorSeal"])
+        for (name, attribute) in before.attributesByName {
+            XCTAssertEqual(attribute.versionHash, after.attributesByName[name]?.versionHash)
+        }
+        let group = try XCTUnwrap(after.attributesByName["coordinatorID"])
+        XCTAssertTrue(group.isOptional)
+        XCTAssertEqual(group.attributeType, .UUIDAttributeType)
+        XCTAssertNil(group.defaultValue, "An old direct or Work chat can never be adopted into a Coordinator group")
+        let seal = try XCTUnwrap(after.attributesByName["coordinatorSeal"])
+        XCTAssertTrue(seal.isOptional)
+        XCTAssertEqual(seal.attributeType, .stringAttributeType)
+        XCTAssertNil(seal.defaultValue)
+        let versions = ["Conversations", "Conversations 22 Pro", "Conversations 23 Pro"]
+            + (2...24).map { "Conversations \($0)" }
+        for name in versions {
+            let old = try requiredModel(named: "\(name).mom")
+            XCTAssertNoThrow(try NSMappingModel.inferredMappingModel(forSourceModel: old, destinationModel: current), name)
+        }
+    }
+
+    func testV24SQLiteMigrationPreservesDirectHistoryOutsideCoordinator() async throws {
+        let old = try requiredModel(named: "Conversations 24.mom")
+        let current = try requiredModel(named: "Conversations 25.mom")
+        let conversationID = UUID(), messageID = UUID()
+        do {
+            let container = try await loadStore(model: old)
+            let context = container.newBackgroundContext()
+            try await context.perform {
+                let chat = NSEntityDescription.insertNewObject(forEntityName: "Conversation", into: context)
+                chat.setValue(conversationID, forKey: "id")
+                chat.setValue("hermes", forKey: "backend")
+                let message = NSEntityDescription.insertNewObject(forEntityName: "Message", into: context)
+                message.setValue(messageID, forKey: "id")
+                message.setValue("user", forKey: "role")
+                message.setValue("Existing message", forKey: "text")
+                message.setValue(chat, forKey: "conversation")
+                try context.save()
+            }
+            for store in container.persistentStoreCoordinator.persistentStores {
+                try container.persistentStoreCoordinator.remove(store)
+            }
+        }
+        let container = try await loadStore(model: current)
+        let context = container.newBackgroundContext()
+        try await context.perform {
+            let message = try XCTUnwrap(context.fetch(NSFetchRequest<NSManagedObject>(entityName: "Message")).first)
+            let chat = try XCTUnwrap(message.value(forKey: "conversation") as? NSManagedObject)
+            XCTAssertEqual(message.value(forKey: "id") as? UUID, messageID)
+            XCTAssertEqual(message.value(forKey: "text") as? String, "Existing message")
+            XCTAssertEqual(chat.value(forKey: "id") as? UUID, conversationID)
+            XCTAssertEqual(chat.value(forKey: "backend") as? String, "hermes")
+            XCTAssertNil(chat.value(forKey: "coordinatorID"))
+            XCTAssertNil(chat.value(forKey: "coordinatorSeal"))
+        }
+    }
+
+    /// The app must open the newest schema, including the group identity
+    /// needed to distinguish a direct conversation from a Coordinator task.
+    func testTheCurrentModelVersionIsV25() throws {
         let bundles = [Bundle.main, Bundle(for: Self.self)]
         let momd = try XCTUnwrap(
             bundles.compactMap { $0.url(forResource: "Conversations", withExtension: "momd") }.first,
@@ -1744,7 +1811,7 @@ final class ConversationsModelMigrationTests: XCTestCase {
         let plist = try XCTUnwrap(
             NSDictionary(contentsOf: momd.appendingPathComponent("VersionInfo.plist")),
             "a compiled momd always carries VersionInfo.plist")
-        XCTAssertEqual(plist["NSManagedObjectModel_CurrentVersionName"] as? String, "Conversations 24")
+        XCTAssertEqual(plist["NSManagedObjectModel_CurrentVersionName"] as? String, "Conversations 25")
     }
 
     /// THE SOURCE MODEL MUST STAY IN THE BUNDLE. Lightweight migration infers a
@@ -1753,7 +1820,7 @@ final class ConversationsModelMigrationTests: XCTestCase {
     /// left with a file nothing can open — which on this app is the user's whole
     /// conversation history.
     func testEveryShippedModelVersionIsStillInTheBundle() throws {
-        for version in 2...23 {
+        for version in 2...24 {
             _ = try requiredModel(named: "Conversations \(version).mom")
         }
         _ = try requiredModel(named: "Conversations 22 Pro.mom")

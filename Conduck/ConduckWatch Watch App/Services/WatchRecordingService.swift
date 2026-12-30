@@ -1226,6 +1226,8 @@ final class WatchRecordingService {
         // Any TTS playing in the open thread must yield the audio session
         // before we activate the recording category (guardrail 7). Best-effort;
         // the shared speaker stops in-flight playback synchronously.
+        CoordinatorWatchResult.shared.close()
+        CoordinatorWatchAction.stopSpeaking()
         speech.stop()
 
         // Supersede token + arm timestamp, captured BEFORE the async hops:
@@ -1418,12 +1420,11 @@ final class WatchRecordingService {
     }
 
     /// Polls `WKApplication.applicationState` until `.active` or the timeout
-    /// elapses. Used at the start of recording to dodge an audio-session
-    /// activation race when the app was cold-launched by the ControlWidget
-    /// intent and `applicationState` has not yet finished transitioning.
-    private static func waitForActiveScene(maxWaitSeconds: TimeInterval, pollIntervalMs: UInt64) async {
+    /// elapses. Used by recording and Coordinator speech to dodge an audio
+    /// activation race when a cold launch is still transitioning.
+    static func waitForActiveScene(maxWaitSeconds: TimeInterval, pollIntervalMs: UInt64) async {
         let deadline = Date().addingTimeInterval(maxWaitSeconds)
-        while Date() < deadline {
+        while !Task.isCancelled, Date() < deadline {
             if WKApplication.shared().applicationState == .active { return }
             try? await Task.sleep(nanoseconds: pollIntervalMs * 1_000_000)
         }
@@ -2409,6 +2410,97 @@ final class WatchRecordingService {
 
     // MARK: - Agent Hop
 
+    /// Reserve the same busy slot as a live capture before suspending. The
+    /// reviewed task is the only permitted source of history. Never consult
+    /// the ordinary capture pointer, a default gateway or a deferred transcript.
+    func sendCoordinatorDraft(
+        _ text: String,
+        to recipient: CoordinatorVoiceOption,
+        resuming task: CoordinatorTaskRef? = nil,
+        fromComposer: Bool = false,
+        settings supplied: WatchSettingsReader? = nil,
+        enqueue: @MainActor (CoordinatorWatchAction.Delivery) async throws -> Void = { try await $0.enqueue() }
+    ) async throws -> UUID {
+        try Task.checkCancellation()
+        let settings = supplied ?? .shared
+        let draft = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !draft.isEmpty, state == .idle, !canRetry, inFlightConversationID == nil,
+              settings.peekPendingInAppNewConversationBackend() == nil,
+              loadInFlight() == nil, settings.coordinatorConfig(for: recipient) != nil
+        else { throw AppError.remoteAgentNotConfigured }
+
+        let request = UUID()
+        let group = ConversationRecord.coordinatorHomeID
+        let conversation = task?.conversationID ?? UUID()
+        let seal = CoordinatorTasks.seal(id: conversation, destination: recipient.destination)
+        let startedAt = Date()
+        AutoSpeakMailbox.shared.clear()
+        captureDestination = .chat
+        workCaptureOutcome = nil
+        captureRequestID = request
+        inFlightTurnID = request
+        pendingPinStampsQuickPointer = false
+        pendingTypedSend = fromComposer
+        captureSource = fromComposer ? .composerText : .headless
+        if task == nil { mintedConversationID = conversation }
+        else { pendingConversationID = conversation }
+        state = .waiting(startedAt: startedAt)
+        var savedID: UUID?
+        do {
+            if let task {
+                guard task.seal == seal,
+                      await CoordinatorTasks.isCurrent(task, in: group, backend: recipient.ref, store: store)
+                else { throw CoordinatorVoiceProblem.changed }
+            } else {
+                _ = try await store.createConversation(id: conversation, backend: recipient.ref,
+                                                       coordinatorID: group, coordinatorSeal: seal)
+            }
+            guard !Task.isCancelled, captureRequestID == request,
+                  settings.coordinatorConfig(for: recipient) != nil else { throw CoordinatorVoiceProblem.changed }
+            let turn = try await store.appendMessage(
+                role: "user", text: draft, conversationID: conversation,
+                sourceDevice: fromComposer ? "watch-text" : "watch-voice", status: "sending",
+                coordinatorGuard: .init(id: group, backend: recipient.ref, tailID: task?.tailID, seal: seal)
+            )
+            savedID = turn.id
+            let lane = settings.remoteAgentFileLane(for: recipient.ref)
+            let history = try await ConversationHistoryAssembler.assemble(
+                conversationID: conversation, excludingUserMessageID: turn.id,
+                excludingNewUserText: draft, boundRef: RemoteAgentRef(rawString: recipient.ref),
+                dispatchFileLaneID: lane.laneID, store: store
+            )
+            let expectedHistory = task == nil ? history.turns.isEmpty : history.turns.last?.role == "assistant"
+            guard expectedHistory else { throw AppError.remoteAgentNotConfigured }
+            let delivery = CoordinatorWatchAction.Delivery(
+                recipient: recipient, settings: settings, text: draft,
+                conversationID: conversation, messageID: turn.id, task: task,
+                history: history, fileLane: lane, inputMode: fromComposer ? .text : .voice, store: store,
+                ownsTurn: { [weak self] in self?.captureRequestID == request }
+            )
+            guard await delivery.isCurrent() else { throw AppError.remoteAgentNotConfigured }
+            persistInFlight(conversationID: conversation, startedAt: startedAt)
+            try await enqueue(delivery)
+            return conversation
+        } catch {
+            if let savedID {
+                await store.markPendingUserTurn(messageID: savedID, to: "failed")
+            } else if task == nil {
+                try? await store.discardEmptyCoordinatorTask(id: conversation)
+            }
+            if captureRequestID == request {
+                clearInFlight()
+                state = .idle
+                Task { await AppleRelayPendingQueue.shared.drain() }
+            } else {
+                forgetPersistedInFlight(forConversation: conversation)
+            }
+            if savedID == nil, case ConversationStore.CoordinatorStoreError.staleTask = error {
+                throw CoordinatorVoiceProblem.changed
+            }
+            throw error
+        }
+    }
+
     /// Resolve-or-create the active conversation, append the user turn, build
     /// the client-owned history, and start the ALWAYS-background converse hop.
     /// Transitions to `.waiting(startedAt:)` (the "thinking…" state).
@@ -2477,12 +2569,20 @@ final class WatchRecordingService {
             // Decision B — an unconfigured / deleted bound ref surfaces the
             // not-configured error; NEVER silently reroute to the default.
             await ProSubscriptionStore.shared.awaitInitialAccess()
-            let (conversationID, ref, stampsQuickPointer) = try await resolveActiveConversationAndBackend(
+            let (conversation, stampsQuickPointer) = try await resolveActiveConversationAndBackend(
                 consumeAskHint: consumeAskHint,
                 mintingInto: backendRef
             )
-
-            guard let config = WatchSettingsReader.shared.remoteAgentConfig(for: ref) else {
+            let conversationID = conversation.id
+            let ref = conversation.backend
+            let gate = CoordinatorWatchAction.directGate(for: conversation, store: store, settings: .shared)
+            guard let config = WatchSettingsReader.shared.directConfig(for: conversation) else {
+                if gate != nil {
+                    throw WatchGatewayRefusal(message: String(
+                        localized: "coordinator.voice.changed", defaultValue: "The task or settings changed. Start again.",
+                        bundle: AppLocalization.bundle, locale: AppLocalization.locale
+                    ))
+                }
                 WatchLog.error(.converse, "gateway.notConfigured", ["turn": turnTag])
                 // xcstrings
                 state = .error(message: String(localized: "setup.requiredOnPhone", defaultValue: "Set up your AI on iPhone first.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
@@ -2559,6 +2659,7 @@ final class WatchRecordingService {
             )
             let priorTurns = assembledHistory.turns
 
+            guard await gate?() != false else { throw AppError.remoteAgentNotConfigured }
             guard generation == captureGeneration else { throw CancellationError() }
             // Only a live, matching turn on an active wrist may opt out of
             // the daemon-backed session. A deferred relay has no source.
@@ -2605,7 +2706,7 @@ final class WatchRecordingService {
                 // from the composer to know that a bound recording is still voice.
                 inputMode: inputMode,
                 stampsActiveConversation: stampsQuickPointer,
-                stream: liveReply
+                stream: liveReply, coordinatorGate: gate
             )
         } catch {
             // Log the cause BEFORE `clearInFlight()` wipes the turn tag.
@@ -2724,8 +2825,8 @@ final class WatchRecordingService {
         )
     }
 
-    /// Resolve the active conversation pointer AND its bound
-    /// REF together: an EXISTING conversation routes to its persisted `.backend`
+    /// Keep the resolved row so a Coordinator task's seal and identity
+    /// come from the same read. Existing chats route to their persisted `.backend`
     /// ref STRING verbatim ("openclaw" / "hermes" / "custom_<uuid>"); a
     /// Watch-MINTED new conversation binds to the ref the capture NAMED — the
     /// live Ask hint, or `mintingInto` for the deferred replay of one — and to
@@ -2747,7 +2848,7 @@ final class WatchRecordingService {
     private func resolveActiveConversationAndBackend(
         consumeAskHint: Bool,
         mintingInto addressedRef: String? = nil
-    ) async throws -> (id: UUID, ref: String, stampsQuickPointer: Bool) {
+    ) async throws -> (conversation: ConversationRecord, stampsQuickPointer: Bool) {
         // Composer-bound path: the in-thread composer pinned a specific
         // conversation. Look it up + route to its persisted ref VERBATIM.
         // CRITICAL: do NOT consume the in-app-Ask hint here — the always-new
@@ -2766,7 +2867,7 @@ final class WatchRecordingService {
                 // IMPLICIT pin (`startCapture(boundTo: .existing)` — the
                 // headless trigger continuing the quick lane) keeps stamping
                 // so the pointer TTL extends. Each pin site sets the flag.
-                return (boundID, record.backend, pendingPinStampsQuickPointer)
+                return (record, pendingPinStampsQuickPointer)
             }
             // Bound conversation vanished (deleted on another device between
             // the composer mount and the send). Surface as not-found rather
@@ -2788,7 +2889,7 @@ final class WatchRecordingService {
             // started with a nil conversationID — publish the real id NOW so the
             // open thread binds its overlay / busy banner / reply refresh to it.
             recordMint(record.id)
-            return (record.id, ref, true)
+            return (record, true)
         }
         // Deferred turn that NAMED its gateway. The live Ask arm above is the
         // same decision one hop earlier — always-new, bound to the ref the row
@@ -2804,7 +2905,7 @@ final class WatchRecordingService {
             let record = try await store.createConversation(backend: addressedRef)
             WatchSettingsReader.shared.recordActiveConversation(record.id)
             recordMint(record.id)
-            return (record.id, addressedRef, true)
+            return (record, true)
         }
         // The pointer arm CONTINUES the thread the person is currently in, and
         // it decides that at hop time. A live capture may do that; a REPLAY may
@@ -2832,7 +2933,7 @@ final class WatchRecordingService {
                 // mismatch falls through to mint a fresh default-bound
                 // conversation below.
                 if record.backend == WatchSettingsReader.shared.defaultBackendRef {
-                    return (pointerID, record.backend, true)
+                    return (record, true)
                 }
             }
         }
@@ -2856,7 +2957,7 @@ final class WatchRecordingService {
         let record = try await store.createConversation(backend: defaultRef)
         WatchSettingsReader.shared.recordActiveConversation(record.id)
         recordMint(record.id)
-        return (record.id, defaultRef, true)
+        return (record, true)
     }
 
     /// Called by the background converse delegate when the reply lands and the

@@ -305,6 +305,11 @@ final class InAppAudioRecorder {
     /// send path.
     let retryDestination: PendingRetryDestination
 
+    /// A Coordinator draft has no direct recipient. Parking a failed
+    /// transcription in the normal Chat queue could later hand those words
+    /// to a completely unrelated gateway via its retry button.
+    let savesChatRetry: Bool
+
     /// A recorder belongs to one launch. This immutable destination follows
     /// both its direct publication and its durable retry, never live navigation.
     let workProjectID: UUID?
@@ -826,8 +831,10 @@ final class InAppAudioRecorder {
     /// desk card can start audio in the gap before `.recording` is set.
     private var isStarting = false
 
-    init(retryDestination: PendingRetryDestination = .chat, workProjectID: UUID? = nil) {
+    init(retryDestination: PendingRetryDestination = .chat, workProjectID: UUID? = nil,
+         savesChatRetry: Bool = true) {
         self.retryDestination = retryDestination
+        self.savesChatRetry = savesChatRetry
         self.workProjectID = retryDestination == .work ? workProjectID : nil
         #if os(macOS) || os(iOS)
         // The composer mic joins the speech-exclusivity bus as a mic authority
@@ -925,7 +932,7 @@ final class InAppAudioRecorder {
     /// who tapped Record Again and was refused a microphone still has the first
     /// capture's card on the desk and must still be able to finish it.
     func startRecording() async {
-        guard case .idle = state, !isStarting else { return }
+        guard case .idle = state, !isStarting, !Task.isCancelled else { return }
         // Hold a "starting" claim across the async gap below — `state` stays
         // `.idle` until `recorder.startRecording()` returns, so without this a
         // rapid double-tap would fire a second capture, and audio could start in
@@ -975,6 +982,9 @@ final class InAppAudioRecorder {
         #else
         speechStatus = await VoicePermissions.ensureSpeechRecognitionForActiveProvider()
         #endif
+        // A composer can disappear while the system permission sheet is up.
+        // Its cancelled task no longer has a surface that can stop the mic.
+        guard !Task.isCancelled else { return }
         if speechStatus == .denied || speechStatus == .restricted {
             state = .error(.speechPermissionDenied)
             return
@@ -2399,6 +2409,7 @@ final class InAppAudioRecorder {
         // so the durability reading is taken on all of them — including the two
         // that park nothing at all.
         defer { noteWorkDurability(capture) }
+        guard retryDestination == .work || savesChatRetry else { return }
         guard error.shouldPreserveForRetry else { return }
         // CLAIM-GATED, and the claim is the whole question: a reservation this
         // recorder took can lapse while a speech hop runs, and the surface that

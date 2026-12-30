@@ -8,12 +8,9 @@ import WatchKit
 /// thread model. The two quick-capture triggers differ by DESTINATION as well
 /// as by gateway.
 ///
-/// Ask opens the DESTINATION CHOOSER on every press — every configured gateway
-/// in roster order, then Add to Work — and pushes either a (possibly draft)
-/// chat THREAD via `WatchRoute.capture(...)` or the private
-/// `WatchRoute.workCapture(...)` screen, auto-starting the recorder inside it;
-/// there is no transient reply card any more (a chat reply lands as a bubble in
-/// the thread).
+/// Ask offers Coordinator when available, every configured gateway, and
+/// Add to Work. Coordinator opens the persistent Main chat and uses the
+/// system editor. The gateway and Work routes start their own recordings.
 ///
 /// The headless ControlWidget / Action-Button intent resolves the DEFAULT
 /// gateway and continues-or-news per the session-continuation policy. It never
@@ -26,14 +23,15 @@ struct WatchNoteView: View {
     @State private var conversationViewModel = WatchConversationViewModel()
     @State private var path = NavigationPath()
     /// Drives the destination chooser the in-app "Ask" button opens on EVERY
-    /// press: every configured gateway (always-new conversation + explicit
-    /// gateway binding), then Add to Work.
+    /// press: Main chat when enabled, then direct gateways and Add to Work.
     @State private var showDestinationChooser = false
     /// Snapshot of configured refs backing the Ask chooser, captured ONCE at
     /// tap time in `beginInAppAsk()`. `configuredBackendRefs()` performs a
     /// per-ref Keychain token read — inlining it as the `confirmationDialog`
     /// ForEach data expression re-ran those reads on every body evaluation.
     @State private var askGatewayRefs: [String] = []
+    @State private var latestCoordinatorTask: UUID?
+    private let coordinatorResult = CoordinatorWatchResult.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     /// Warm-resume safety net for the headless capture trigger — see the
@@ -72,7 +70,13 @@ struct WatchNoteView: View {
                 // per render pass instead of one per actual push.
                 switch route {
                 case .conversations:
-                    WatchConversationListView(viewModel: conversationViewModel)
+                    WatchConversationListView(viewModel: conversationViewModel) { topicID in
+                        path.append(WatchRoute.coordinatorHistory(topicID))
+                    }
+                case .coordinator:
+                    WatchCoordinatorChatView(shortcutTask: latestCoordinatorTask)
+                case .coordinatorHistory(let topicID):
+                    WatchCoordinatorChatView(shortcutTask: nil, topicID: topicID)
                 case .capture(let target, let nonce):
                     WatchConversationThreadView(
                         captureTarget: target,
@@ -94,8 +98,12 @@ struct WatchNoteView: View {
         }
         .onAppear {
             recordingService.restoreInFlightStateIfNeeded()
+            openCoordinatorDelivery()
             drainDeepLinkIfNeeded()
             drainCoordinatorIfNeeded()
+        }
+        .onChange(of: coordinatorResult.sentConversationID) { _, _ in
+            openCoordinatorDelivery()
         }
         .onChange(of: coordinator.pendingStart) { _, _ in
             drainCoordinatorIfNeeded()
@@ -107,7 +115,16 @@ struct WatchNoteView: View {
             // `.active` edge on resume re-drains it. `consumePending()` is
             // atomic, so this never double-fires a press already handled by
             // `.onAppear` or the `pendingStart` observer.
-            if newPhase == .active { drainCoordinatorIfNeeded() }
+            if newPhase == .active {
+                openCoordinatorDelivery()
+                drainCoordinatorIfNeeded()
+            }
+            if newPhase == .background { CoordinatorWatchAction.stopSpeaking() }
+        }
+        .onChange(of: isLuminanceReduced) { _, dimmed in
+            // Built-in audio can stop on dim without a terminal callback.
+            // Keep a connected headset playing and release a silent prompt.
+            if dimmed { CoordinatorWatchAction.wristLowered() }
         }
         .onChange(of: deepLinkCoordinator.pendingConversationID) { _, _ in
             drainDeepLinkIfNeeded()
@@ -115,6 +132,29 @@ struct WatchNoteView: View {
     }
 
     // MARK: - Trigger draining
+
+    /// The shortcut has already submitted the turn. Opening this route must
+    /// never record, dispatch again, or move the ordinary capture pointer.
+    private func openCoordinatorDelivery() {
+        guard scenePhase == .active, let child = coordinatorResult.takeDelivery(),
+              !recordingService.isCapturing, settingsReader.isWatchEnabled() else { return }
+        showDestinationChooser = false
+        latestCoordinatorTask = child
+        var target = NavigationPath()
+        target.append(WatchRoute.coordinator)
+        path = target
+    }
+
+    private var offersCoordinator: Bool {
+        settingsReader.offersCoordinator && ProSubscriptionStore.shared.hasProAccess
+            && settingsReader.isWatchEnabled() && !askGatewayRefs.isEmpty
+    }
+
+    private func openCoordinator() {
+        guard !refuseAskIfBusy(), offersCoordinator else { return }
+        latestCoordinatorTask = nil
+        path.append(WatchRoute.coordinator)
+    }
 
     /// Consume any external headless trigger (Action Button / ControlWidget
     /// intent) that arrived before this view was mounted. Safe to call from both
@@ -317,7 +357,7 @@ struct WatchNoteView: View {
     }
 
     /// In-app "Ask" entry point. Opens the destination chooser on EVERY press —
-    /// every configured gateway in roster order, then Add to Work — so the desk
+    /// Coordinator when available, gateways in roster order, then Add to Work. The desk
     /// is always offered beside the gateways and no press silently assumes one.
     /// A gateway row starts a NEW conversation bound to that gateway; the Work
     /// row starts a private capture that reaches no gateway. Headless triggers
@@ -556,8 +596,13 @@ struct WatchNoteView: View {
             isPresented: $showDestinationChooser,
             titleVisibility: .visible
         ) {
-            ForEach(WatchAskDestinationRows.rows(configured: askGatewayRefs), id: \.self) { row in
+            ForEach(WatchAskDestinationRows.rows(configured: askGatewayRefs, coordinator: offersCoordinator), id: \.self) { row in
                 switch row {
+                case .coordinator:
+                    Button(String(localized: LocalizedStringResource(
+                        "watch.coordinator.title", defaultValue: "Coordinator",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
+                    ))) { openCoordinator() }
                 case .gateway(let ref):
                     Button(displayName(forRef: ref)) {
                         pushNewCapture(ref: ref)
@@ -669,6 +714,8 @@ struct WatchCaptureMessage<Action: View>: View {
 /// Navigation routes from the Watch root.
 enum WatchRoute: Hashable {
     case conversations
+    case coordinator
+    case coordinatorHistory(UUID)
     /// A (possibly draft) capture-first thread pushed from the root. `.existing`
     /// continues a thread; `.new` is a draft shell minted lazily at the first
     /// transcript. Auto-starts recording inside `WatchConversationThreadView`.
@@ -701,6 +748,7 @@ enum WatchRoute: Hashable {
     var logLabel: String {
         switch self {
         case .conversations: return "conversations"
+        case .coordinator, .coordinatorHistory: return "coordinator"
         case .capture: return "capture"
         case .thread: return "thread"
         case .attachmentText: return "attachmentText"
@@ -710,18 +758,20 @@ enum WatchRoute: Hashable {
 }
 
 /// The rows the Ask destination chooser offers, as a pure value so the truth
-/// table is testable without a watch face: every configured gateway in roster
-/// order, then Add to Work — always present, always last. Ask is the AI
+/// table is testable without a watch face: Coordinator if offered, then every
+/// gateway in roster order, then Add to Work — always present, always last. Ask is the AI
 /// button, so the AI rows lead; Work last is a stable RELATIONSHIP to them
 /// rather than a fixed position.
 nonisolated enum WatchAskDestinationRows {
     enum Row: Hashable {
+        case coordinator
         case gateway(String)
         case work
     }
 
-    static func rows(configured: [String]) -> [Row] {
-        configured.map(Row.gateway) + [.work]
+    static func rows(configured: [String], coordinator: Bool = false) -> [Row] {
+        let prefix: [Row] = coordinator && !configured.isEmpty ? [.coordinator] : []
+        return prefix + configured.map(Row.gateway) + [.work]
     }
 
     /// An empty roster is explained in ONE line rather than hidden behind a

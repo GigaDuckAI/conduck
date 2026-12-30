@@ -193,7 +193,9 @@ The gateway is chosen when a conversation starts. Once the thread has turns in i
 
 **Why:** the whole history goes with every turn. Silently rerouting would hand one server the entire conversation the user had with a different one. There is no user-visible benefit that justifies that, and the failure is invisible when it happens.
 
-**The rule governs a bound conversation and nothing else.** It says nothing about which gateway a *new* chat starts on: nothing has been sent yet, so there is no history to hand to the wrong server. The two questions are decided separately, and the next section decides the second one.
+**Coordinator groups bound conversations by task.** The client presents their original answers together. A late reply cannot change task focus. A continuation must match the reviewed task, last reply and destination. New assignments inherit no sibling history. Choosing a task directly bypasses routing.
+
+**Routing is optional.** OpenRouter and its decision provider receive the request, included roles, bounded task openings and any routing clue. Review is the default. Automatic routing requires separate opt-in. Unclear choices require confirmation. A shortcut retains an unsent draft temporarily on its originating device. A clue cannot rewrite it. Watch consults the paired phone but owns delivery. Optional cloud speech receives the words spoken.
 
 ### The pointer to where a new chat starts is repaired only when there is one honest answer
 

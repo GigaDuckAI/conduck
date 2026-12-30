@@ -2329,8 +2329,9 @@ final class CarPlayRecordingService {
             let boundRef: RemoteAgentRef?
             if let existing = sessionConversationID {
                 conversationID = existing
-                let rawBackend = try? await ConversationStore.shared.fetchConversation(id: existing)?.backend
+                let bound = try? await ConversationStore.shared.fetchConversation(id: existing)
                 guard isCurrentListen(attemptID) else { return }
+                let rawBackend = bound?.backend
                 boundRef = RemoteAgentRef(rawString: rawBackend ?? "")
                 // Record it BEFORE anything below can throw, so this turn's
                 // spoken failure answers for the AI it actually routed to.
@@ -2357,7 +2358,8 @@ final class CarPlayRecordingService {
                 snapshot = resolved
                 // Keyless (`.none`) routes with no token; `.bearer` requires one
                 // (fail closed — never keyless on a missing token).
-                if snapshot.authScheme.requiresToken, (snapshot.token?.isEmpty ?? true) {
+                if !CoordinatorTasks.permits(bound, snapshot: snapshot)
+                    || (snapshot.authScheme.requiresToken && (snapshot.token?.isEmpty ?? true)) {
                     // xcstrings
                     endSession(
                         speak: String(localized: "This chat's AI isn't available on your iPhone. Start a new chat to use another one.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)

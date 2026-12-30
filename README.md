@@ -73,6 +73,29 @@ The [setup guide](https://conduck.com/setup/) walks through each option. The fre
 
 Requires iOS, iPadOS, macOS or watchOS 26.5 or later. Mac requires Apple silicon. CarPlay runs through the iPhone app.
 
+## Use several gateways in one Coordinator chat
+
+In this source build, open **Settings → Personal AI → Coordinator**. With Conduck Pro, configure OpenRouter with your own key and a chat model, give at least two gateways distinct roles, then turn on Coordinator. Select common tasks or add a description such as “Handles studio invoices and orders. No personal mail.” A role describes existing capabilities. It grants no permissions.
+
+Choose **Coordinator** in the top bar on iPhone, iPad or Mac. Type or dictate a message. The reply appears under the name of the gateway that answered. A follow-up can return to an earlier task even after another gateway has answered. Use the reply arrow on a message to choose that task yourself and skip the decision service. Open the source conversation for attachments, downloads and recovery.
+
+- **Main chat** is your everyday conversation and the destination of the Coordinator shortcut. You can have it open on launch. Use New Chat inside Coordinator to start a separate topic. Expand a topic in the conversation list to see its individual tasks.
+- **Review first** lets you change the proposed task or gateway before sending. This is the default.
+- **Automatic** can send clear matches immediately. A provider score can be wrong. Use review for sensitive tasks or gateways that can take consequential actions. If the choice is unclear, Conduck asks.
+- **Direct chat** bypasses routing. Switching destinations leaves each conversation with its own history. Clone and continue is a separate action.
+
+When choosing a destination, Gemini Decision 2 through OpenRouter receives your message, the included roles, any routing clue and up to the first 96 characters of each of four recent task openings in this Coordinator chat. This also applies to local destinations. The decision request excludes gateway replies, audio, files and connection details. Your provider may charge for decisions. Only the selected gateway receives the message and its own task history. A new task starts with no other task’s history.
+
+### Ask Coordinator with the Action Button
+
+1. Give each included gateway a distinct spoken name like **Office** in Coordinator settings on iPhone.
+2. In Shortcuts, put Apple’s **Dictate Text** before **Ask Coordinator** and use the dictated text as its input. Assign the shortcut to the Action Button on a supported iPhone or Apple Watch Ultra. Enable **Show on Apple Watch** for the Watch. GigaAction keeps its usual destination.
+3. When asked, run the shortcut again **on the same device within two minutes**. Say **Send to Office** to confirm the original request once, or **Cancel** to discard it. A name alone can select a gateway. A clue like “the one in Boston” can trigger another decision. To change the task, cancel and start again.
+
+Only the unanswered question expires. Sent messages remain in Main chat. Watch can also open Coordinator from Ask. Keep the paired iPhone reachable for routing and confirmation. Watch sends directly to the gateway. Recent tasks depend on the history available on the device.
+
+**Speak shortcut prompts** reads the question and spoken names. On iPhone and iPad, **Speak short replies on this device** can read brief answers that arrive while the shortcut is running. Later replies remain available in chat and through normal notifications. Cloud voices receive the words they read. Watch uses Apple speech for custom voice endpoints.
+
 ## Everyday use
 
 - **Ask from anywhere.** Dictate with the Action Button, Control Center or Shortcuts. On Mac, use a hotkey, the menu bar or Screenshot &amp; Ask.

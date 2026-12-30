@@ -143,6 +143,7 @@ struct PersonalAISettingsView: View {
         if let footer = defaultSelectorFooter {
             Section {
                 defaultSelectorRow
+                coordinatorEntry
             } header: {
                 defaultSelectorHeader
             } footer: {
@@ -151,10 +152,15 @@ struct PersonalAISettingsView: View {
         } else {
             Section {
                 defaultSelectorRow
+                coordinatorEntry
             } header: {
                 defaultSelectorHeader
             }
         }
+    }
+
+    private var coordinatorEntry: some View {
+        CoordinatorSettingsEntry { route = .configure(.builtin(.openrouter)) }
     }
 
     private var defaultSelectorRow: some View {

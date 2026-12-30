@@ -22,7 +22,9 @@ import SwiftUI
 
 struct WatchConversationListView: View {
     @Bindable var viewModel: WatchConversationViewModel
+    let openCoordinator: (UUID) -> Void
     @State private var searchText = ""
+    @State private var expandedTopics = Set<UUID>()
 
     var body: some View {
         List {
@@ -68,14 +70,25 @@ struct WatchConversationListView: View {
                     // scans the whole conversation array, and the single-gateway
                     // case (where it can't bail early) is the common one.
                     let showsBadge = showsGatewayBadge
-                    ForEach(filtered) { conversation in
-                        NavigationLink(value: conversation.id) {
-                            row(for: conversation, showsBadge: showsBadge)
+                    let rows = ConversationLibraryRow.rows(
+                        filtered, groupTopics: !hasActiveQuery, expanded: expandedTopics
+                    )
+                    ForEach(rows) { item in
+                        switch item {
+                        case .chat(let conversation, let under):
+                            NavigationLink(value: conversation.id) {
+                                row(for: conversation, showsBadge: showsBadge)
+                                    .padding(.leading, under == nil ? 0 : 7)
+                            }
+                        case .topic(let id, let latest, let tasks):
+                            topicRow(id, latest: latest, tasks: tasks).deleteDisabled(true)
                         }
                     }
                     .onDelete { indexSet in
-                        for index in indexSet {
-                            viewModel.delete(filtered[index])
+                        // Only a concrete thread can be deleted. A topic
+                        // never borrows the identity of its newest task.
+                        for index in indexSet where rows.indices.contains(index) {
+                            if let task = rows[index].deletableChat { viewModel.delete(task) }
                         }
                     }
                 }
@@ -237,6 +250,61 @@ struct WatchConversationListView: View {
     }
 
     // MARK: - Row
+
+    private func topicRow(_ id: UUID, latest: ConversationRecord, tasks: [ConversationRecord]) -> some View {
+        let expanded = expandedTopics.contains(id)
+        let representative = ConversationLibraryRow.representative(latest: latest, tasks: tasks) {
+            viewModel.rowState(for: $0)
+        }
+        let state = viewModel.rowState(for: representative.chat)
+        let title = id == ConversationRecord.coordinatorHomeID
+            ? String(localized: "coordinator.chat.main", defaultValue: "Main chat", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            : (tasks.min { $0.createdAt < $1.createdAt } ?? latest).displayTitle
+        return HStack(spacing: 4) {
+            Button { openCoordinator(id) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.triangle.branch")
+                            .font(.caption2.weight(.semibold)).foregroundStyle(AppColors.brandAmber)
+                            .accessibilityLabel(Text(LocalizedStringResource("watch.coordinator.title",
+                                defaultValue: "Coordinator", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
+                        Text(verbatim: title).lineLimit(1)
+                            .font(.caption.weight(representative.unseen ? .bold : .semibold))
+                        WatchConversationActivityMark(state: state)
+                    }
+                    Group {
+                        if Self.showsProject(for: state.activity) {
+                            let count = tasks.count
+                            Text(count == 1
+                                ? LocalizedStringResource("coordinator.list.oneTask", defaultValue: "1 task",
+                                                          locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                                : LocalizedStringResource("coordinator.list.taskCount", defaultValue: "\(count) tasks",
+                                                          locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                                .monospacedDigit()
+                        } else {
+                            Text(Self.metadataText(for: state.activity, lastActivityAt: latest.lastActivityAt))
+                        }
+                    }
+                    .font(.caption2).foregroundStyle(Self.metadataTint(for: state)).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button {
+                if expanded { expandedTopics.remove(id) } else { expandedTopics.insert(id) }
+            } label: {
+                Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .frame(minWidth: 40, minHeight: 40)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(expanded
+                ? LocalizedStringResource("coordinator.list.hideTasks", defaultValue: "Hide tasks", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                : LocalizedStringResource("coordinator.list.showTasks", defaultValue: "Show tasks", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
+            .accessibilityValue(Text(tasks.count, format: .number))
+        }
+    }
 
     /// Whether rows carry the gateway badge — the same rule the phone, iPad,
     /// Mac and CarPlay lists apply (`RemoteAgentRefMetadata.shouldShowBadges`),

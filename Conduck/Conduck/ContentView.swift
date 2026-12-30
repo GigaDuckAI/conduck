@@ -24,6 +24,10 @@
 //  Notification deep-link: a reply notification tap foregrounds the app and
 //  opens the target conversation thread (local fetch by conversationID).
 //
+//  Coordinator has its own draft and timeline. Switching to it leaves the
+//  direct chat parked, including its text. A direct gateway picked from the
+//  menu starts a separate chat. Only Clone & continue copies any history.
+//
 //  Pending-retry surface: `PendingRetryCard` lives above the thread. It speaks
 //  for the whole queue, not one recording: Retry RESERVES the newest waiting
 //  capture (`claimNext`), finishes exactly that one, and re-reads the count —
@@ -85,6 +89,7 @@ struct ContentView: View {
     )
 
     @State private var currentConversationID: UUID?
+    @State private var coordinatorNavigation = CoordinatorNavigation()
     /// The detail VM bound to the visible conversation. Owned here so the mic
     /// footer and the on-screen thread share ONE in-flight state machine
     /// (otherwise the thinking indicator + Cancel wouldn't reflect the turn
@@ -158,8 +163,8 @@ struct ContentView: View {
     /// forward path for the residual hard failures (never an automatic teleport).
     @State private var voiceRecovery: VoiceRecoveryOption? = nil
     #if os(iOS)
-    /// Shared attachment staging for the iPhone composer (pickers + camera +
-    /// the staged collection). iPad uses its own instance in the library view.
+    /// Both widths use the same direct composer state. Resizing an iPad
+    /// can't detach the routing lock from the files that acquired it.
     @State private var attachmentCoordinator = ComposerAttachmentCoordinator()
     #endif
     /// STABLE Settings VM owned for the host's lifetime — reused by the Settings
@@ -294,6 +299,12 @@ struct ContentView: View {
             // iPad — split layout as the root content.
             ConversationLibraryView(
                 selectedConversationID: $currentConversationID,
+                coordinatorNavigation: coordinatorNavigation,
+                onOpenTask: showDirectConversation,
+                onOpenCoordinator: openCoordinator,
+                allowsOpeningCoordinator: canSwitchDestination,
+                composerDraft: $composerDraft,
+                attachmentCoordinator: attachmentCoordinator,
                 recorder: recorder,
                 projectContext: projectContext,
                 onSendTurn: { dispatch, modality in
@@ -308,21 +319,20 @@ struct ContentView: View {
                     )
                 },
                 isRemoteAgentConfigured: isRemoteAgentConfigured,
-                backendTitle: backendTitle,
                 configuredRefs: configuredRefs,
                 customGateways: customGateways,
                 defaultGatewayNotice: visibleDefaultGatewayNotice,
                 onOpenPersonalAIFromNotice: { openPersonalAIFromNotice() },
                 onDismissDefaultGatewayNotice: { dismissDefaultGatewayNotice() },
-                selectedRef: $pickerSelectedRef,
-                canPickBackend: canPickBackend,
-                onPickBackend: { userPickedRefForNewChat = true },
+                selectedRef: pickerSelectedRef,
+                gatewayTitle: gatewayTitleControl,
                 onStartNewConversation: {
                     // Same pair, same order, as this view's own
                     // `startNewConversation()`: the synchronous reset must land
                     // before the refresh task can observe the flag, or the re-seed
                     // takes its skip branch and the picker keeps the old pick.
                     userPickedRefForNewChat = false
+                    didResolveInitialConversation = true
                     Task { await refreshGatewayRoster() }
                 },
                 onOpenSettings: { category in
@@ -372,21 +382,9 @@ struct ContentView: View {
             .onChange(of: currentConversationID) { _, newID in
                 composerDraft = ""   // don't carry a half-typed draft into another thread
                 clearComposerFeedback()   // stale voice error/recovery shouldn't follow a thread switch
-                // Entering a new-chat state retires the previous chat's hand-pick,
-                // whichever surface got us here. iPad's New button lives in
-                // `ConversationLibraryView` and never reaches this view's
-                // `startNewConversation()`, so gating the reset on that call alone
-                // left an iPad pick sticky for the rest of the session — a later
-                // Settings default change would never take effect.
-                //
-                // BACKSTOP, not the primary hook. iPad's New button now reports
-                // through `onStartNewConversation`, because this observer cannot
-                // see it: pressing New while already on the empty state writes nil
-                // over nil and fires nothing. What still arrives here is the routes
-                // that genuinely change the selection — deleting the open thread, a
-                // deep link. The duplicate reset on the paths that do both is
-                // harmless (no refresh is scheduled here).
-                if newID == nil { userPickedRefForNewChat = false }
+                // A populated chat retires the old choice. A transition TO
+                // nil may be the person's explicit pick of a fresh gateway.
+                if newID != nil { userPickedRefForNewChat = false }
                 // The nav title follows the VM this rebuilds — it is derived, so
                 // no separate refresh hop can go stale or land out of order.
                 syncDetailVM()
@@ -402,6 +400,9 @@ struct ContentView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .settingsDidChangeRemotely)) { _ in
                 Task { await refreshConfiguredFlag() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .coordinatorSettingsDidChange)) { _ in
+                Task { await coordinatorNavigation.refresh() }
             }
             #if os(iOS)
             .onChange(of: workbenchGatewayAvailability?.canSendAnywhere) { _, canSend in
@@ -429,18 +430,15 @@ struct ContentView: View {
 
     // MARK: - Gateway picker (title dropdown)
 
-    /// Render the gateway picker IFF ≥2 backends are configured AND the
-    /// conversation is new/empty (before the first turn). This UI gate is what
-    /// enforces "locked once the thread starts" — after a send mints the
-    /// conversation, `currentConversationID` is non-nil and the picker falls
-    /// away to a static title.
+    /// The original direct picker can change only an unbound draft.
+    /// Coordinator's menu offers navigation to a fresh chat after binding.
     private var canPickBackend: Bool {
         configuredRefs.count >= 2
             && currentConversationID == nil
             && !attachmentGatewaySelectionLocked
     }
 
-    /// macOS owns its composer in `MainWindowView`; only the iPhone shell has
+    /// macOS owns its composer in `MainWindowView`; only the iOS shell has
     /// this local coordinator. Keep the shared picker predicate buildable on
     /// both platforms while still locking iPhone gateway changes during staging.
     private var attachmentGatewaySelectionLocked: Bool {
@@ -451,18 +449,62 @@ struct ContentView: View {
         #endif
     }
 
-    /// Shared gateway chooser; the host retains its draft-scoped selection.
-    private var gatewayPickerMenu: some View {
-        GatewayPicker(
-            options: configuredRefs.map {
-                GatewayPicker.Option(ref: $0, name: RemoteAgentRefMetadata.displayName(for: $0, customs: customGateways))
-            },
-            selectedRef: pickerSelectedRef
-        ) { ref in
-            pickerSelectedRef = ref
-            userPickedRefForNewChat = true
+    private var gatewayOptions: [GatewayPicker.Option] {
+        configuredRefs.map {
+            GatewayPicker.Option(ref: $0, name: RemoteAgentRefMetadata.displayName(for: $0, customs: customGateways))
         }
-        .accessibilityIdentifier("toolbar.gatewayPicker")
+    }
+
+    /// The selection and its actions have a single owner at both iPad widths.
+    /// Check again in the actions in case an open menu outlived its composer.
+    private var canSwitchDestination: Bool {
+        guard !coordinatorNavigation.isLocked, !isRetrying, !confirmingPendingRetryDiscard,
+              !recorder.isActivelyRecording else { return false }
+        switch recorder.state {
+        case .preparingVoice, .processing, .recording: return false
+        case .idle, .error: break
+        }
+        #if os(iOS)
+        return !attachmentCoordinator.gatewaySelectionLocked && !attachmentCoordinator.isPreparingAttachments
+            && !attachmentCoordinator.showingPhotosPicker && attachmentCoordinator.pickerSelection.isEmpty
+            && !attachmentCoordinator.showingFileImporter && !attachmentCoordinator.showingCamera
+            && !attachmentCoordinator.showingCameraDeniedAlert
+        #else
+        return true
+        #endif
+    }
+
+    private func openCoordinator(_ id: UUID) {
+        guard workbenchDestinationIsActive, coordinatorNavigation.available, canSwitchDestination else { return }
+        didResolveInitialConversation = true
+        clearComposerFeedback()
+        coordinatorNavigation.open(id)
+    }
+
+    private func chooseDirectGateway(_ ref: RemoteAgentRef) {
+        guard workbenchDestinationIsActive, canSwitchDestination, configuredRefs.contains(ref) else { return }
+        // Returning through the top menu must not erase a direct reply
+        // typed before detouring through Coordinator.
+        if coordinatorNavigation.isOpen, !composerDraft.isEmpty,
+           currentConversationID != nil, detailVM?.conversationID == currentConversationID,
+           detailVM?.boundRef == ref {
+            coordinatorNavigation.leave()
+            return
+        }
+        // A visible new-chat draft follows its picker. A draft hidden by
+        // Coordinator can only be restored to the gateway it came from.
+        if currentConversationID != nil || (coordinatorNavigation.isOpen && pickerSelectedRef != ref) {
+            composerDraft = ""
+            #if os(iOS)
+            attachmentCoordinator.beginNewChatSession()
+            #endif
+        }
+        didResolveInitialConversation = true
+        if coordinatorNavigation.isOpen { coordinatorNavigation.leave() }
+        currentConversationID = nil
+        pickerSelectedRef = ref
+        userPickedRefForNewChat = true
+        clearComposerFeedback()
     }
 
     /// The nav-title display name, derived — never snapshotted. Inside a thread:
@@ -508,26 +550,40 @@ struct ContentView: View {
     /// `MainWindowView.presenceRef`. The three must not drift, the same way
     /// `refreshGatewayRoster()` and `refreshConfiguredBackends()` must not.
     private var presenceRef: RemoteAgentRef? {
+        guard !coordinatorNavigation.isOpen else { return nil }
         if let vm = detailVM, vm.conversationID == currentConversationID {
             return vm.boundGatewayAvailable ? vm.boundRef : nil
         }
         return configuredRefs.contains(pickerSelectedRef) ? pickerSelectedRef : nil
     }
 
-    /// The centered principal-toolbar control. Three-way: the gateway picker
-    /// when a new/empty chat with ≥2 backends can pick; else a tappable title
-    /// that folds in "Clone & continue" when the bound thread is clone-eligible
-    /// (has turns, gateway available, somewhere to switch to); else a plain
-    /// static title.
-    ///
-    /// `hasTurns`, not `!messages.isEmpty` — a freshly minted VM has no messages
-    /// for a beat, which popped the chevron affordance in a frame late (iPad and
-    /// macOS already gate on the memo-seeded form).
+    /// The iPad detail has its own VM and presents its own clone sheet. The
+    /// menu must point at that visible VM, never the phone counterpart.
     @ViewBuilder
-    private var gatewayTitleControl: some View {
-        if canPickBackend {
-            gatewayPickerMenu
-        } else if let vm = detailVM, vm.canSwitchGateway, vm.hasTurns, vm.boundGatewayAvailable {
+    private func gatewayTitleControl(_ detail: ConversationDetailViewModel?) -> some View {
+        let vm = detail?.conversationID == currentConversationID ? detail : nil
+        let canClone = vm?.canSwitchGateway == true && vm?.hasTurns == true && vm?.boundGatewayAvailable == true
+        if coordinatorNavigation.isOpen || coordinatorNavigation.available {
+            CoordinatorGatewayMenu(
+                navigation: coordinatorNavigation,
+                options: gatewayOptions,
+                selectedRef: presenceRef,
+                onOpen: openCoordinator,
+                onDirect: chooseDirectGateway,
+                onClone: canClone && !coordinatorNavigation.isOpen ? {
+                    guard workbenchDestinationIsActive, canSwitchDestination, !coordinatorNavigation.isOpen,
+                          let vm, vm.conversationID == currentConversationID,
+                          vm.canSwitchGateway, vm.hasTurns, vm.boundGatewayAvailable else { return }
+                    vm.showingGatewaySheet = true
+                } : nil,
+                directTitle: coordinatorNavigation.isOpen ? nil : backendTitle
+            )
+            .disabled(!canSwitchDestination)
+        } else if canPickBackend {
+            GatewayPicker(options: gatewayOptions, selectedRef: pickerSelectedRef, onPick: chooseDirectGateway)
+                .disabled(!canSwitchDestination)
+                .accessibilityIdentifier("toolbar.gatewayPicker")
+        } else if let vm, canClone {
             Button { vm.showingGatewaySheet = true } label: {
                 HStack(spacing: 6) {
                     // Muted here for the same reason as the picker Menu above —
@@ -577,7 +633,26 @@ struct ContentView: View {
                     retryRestoreFailed = false
                 }
         }
-        if hasPendingRetry {
+        if hasPendingRetry && coordinatorNavigation.isOpen {
+            // Retry belongs to the ordinary capture path. Reveal its real
+            // destination first, with no attempt to interpret or send audio.
+            Button {
+                guard workbenchDestinationIsActive, !coordinatorNavigation.isLocked else { return }
+                coordinatorNavigation.leave()
+            } label: {
+                Label(LocalizedStringResource(
+                    "coordinator.chat.savedRecording", defaultValue: "View saved recording",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
+                ), systemImage: "waveform")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(AppColors.textPrimary)
+                .frame(minHeight: 44)
+                .padding(.horizontal, 12)
+                .background(AppColors.cardBackgroundElevated, in: Capsule())
+            }
+            .choiceCardButton(cornerRadius: 22)
+            .disabled(coordinatorNavigation.isLocked)
+        } else if hasPendingRetry {
             PendingRetryCard(
                 isRetrying: isRetrying,
                 retryErrorMessage: retryErrorMessage,
@@ -606,136 +681,256 @@ struct ContentView: View {
 
     // MARK: - iPhone layout
 
-    private var phoneLayout: some View {
-        NavigationStack {
-            ZStack {
-                backgroundGradient.ignoresSafeArea()
-
-                VStack(spacing: 0) {
-                    pendingRetryCard
-
-                    if showSyncedBanner {
-                        syncedBanner
-                            .padding(.horizontal, 16)
-                            .padding(.top, 12)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
+    #if os(iOS)
+    private var directComposer: some View {
+        VStack(spacing: 0) {
+            if !isRemoteAgentConfigured {
+                // No gateway yet → the composer is a gated CTA, not a live
+                // field that errors on send. Deep-links straight into guided
+                // setup (same as the unconfigured empty-state hero).
+                LockedComposerBar {
+                    openGuidedSetupFromEmptyState()
+                }
+            } else {
+                // A project thread that cannot take a new turn says so
+                // ABOVE the composer, which stays mounted: a swap would
+                // drop a recording's Stop button mid-capture and reset
+                // the attachment container's resolved route under
+                // preserved staging. Voice lands in the draft, and
+                // `sendTurn` refuses with this same sentence.
+                if let refusal = projectContext.refusal(for: currentConversationID) {
+                    ProjectActivityLockNotice(
+                        refusal: refusal,
+                        onShowInWork: showWorkForRefusalAction(refusal, conversationID: currentConversationID)
+                    )
+                    .transition(.opacity)
+                }
+                // Contextual voice hard-failure recovery — sits just above the
+                // composer (whose inline `.error` banner names the failure), a
+                // single user-tapped button. Never an automatic teleport.
+                if let option = voiceRecovery {
+                    VoiceRecoveryButton(option: option) {
+                        applyVoiceRecovery(option)
                     }
-
-                    // Third of three, and the order is the argument: the retry
-                    // card is about a recording that already exists and outranks
-                    // everything, and the synced banner auto-dismisses after ~3s
-                    // (`presentSyncedBanner()`), so it belongs above a notice that
-                    // stays on screen until the user acts on it or waves it off.
-                    if let notice = visibleDefaultGatewayNotice {
-                        DefaultGatewayNoticeBanner(
-                            notice: notice,
-                            onOpenPersonalAI: { openPersonalAIFromNotice() },
-                            onDismiss: { dismissDefaultGatewayNotice() }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .transition(.opacity)
+                }
+                AttachmentComposerContainer(
+                    viewModel: detailVM,
+                    recorder: recorder,
+                    draft: $composerDraft,
+                    coordinator: attachmentCoordinator,
+                    onSend: { dispatch in
+                        await sendTurn(
+                            dispatch.text,
+                            modality: .text,
+                            attachments: dispatch.attachments,
+                            expectedRef: dispatch.ref,
+                            expectedFileLaneID: dispatch.fileLaneID,
+                            expectedConversationID: dispatch.conversationID,
+                            mintConversationID: dispatch.pendingConversationID
                         )
+                    },
+                    onVoiceResult: handleTranscriptionResult,
+                    settingsVM: settingsVM,
+                    pendingNewConversationRef: pickerSelectedRef,
+                    onComposerEngaged: {
+                        // Resolve the ref WHEN IT RUNS, never captured:
+                        // the composer outlives thread switches, and a
+                        // captured ref would re-check the gateway of the
+                        // conversation the user just left.
+                        guard let ref = presenceRef else { return }
+                        GatewayPresenceMonitor.shared.observe(ref)
+                    }
+                )
+            }
+        }
+    }
+    #endif
+
+    private var phoneChatContent: some View {
+        ZStack {
+            backgroundGradient.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                pendingRetryCard
+
+                if showSyncedBanner {
+                    syncedBanner
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
                         .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-
-                    // A project conversation says whose it is, under the bar
-                    // and above the thread — the row's mark scrolled away with
-                    // the list. Inside Work the workspace frames the thread
-                    // instead; this host never mounts there.
-                    if let mark = projectContext.liveProject(for: currentConversationID) {
-                        ConversationProjectHeaderLine(
-                            mark: mark,
-                            onShowInWork: showInWorkAction(for: currentConversationID)
-                        )
-                        .transition(.opacity)
-                    }
-
-                    threadContent
                 }
+
+                // Third of three, and the order is the argument: the retry
+                // card is about a recording that already exists and outranks
+                // everything, and the synced banner auto-dismisses after ~3s
+                // (`presentSyncedBanner()`), so it belongs above a notice that
+                // stays on screen until the user acts on it or waves it off.
+                if !coordinatorNavigation.isOpen, let notice = visibleDefaultGatewayNotice {
+                    DefaultGatewayNoticeBanner(
+                        notice: notice,
+                        onOpenPersonalAI: { openPersonalAIFromNotice() },
+                        onDismiss: { dismissDefaultGatewayNotice() }
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
+                // A project conversation says whose it is, under the bar
+                // and above the thread — the row's mark scrolled away with
+                // the list. Inside Work the workspace frames the thread
+                // instead; this host never mounts there.
+                if !coordinatorNavigation.isOpen, let mark = projectContext.liveProject(for: currentConversationID) {
+                    ConversationProjectHeaderLine(
+                        mark: mark,
+                        onShowInWork: showInWorkAction(for: currentConversationID)
+                    )
+                    .transition(.opacity)
+                }
+
+                threadContent
+            }
+        }
+        #if os(iOS)
+        .safeAreaInset(edge: .bottom, spacing: coordinatorNavigation.isOpen ? 0 : nil) {
+            if !coordinatorNavigation.isOpen { directComposer }
+        }
+        #endif
+        .alert(
+            Text(String(localized: LocalizedStringResource(
+                "send.error.mintFailed.title",
+                defaultValue: "Couldn't start the conversation"
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))),  // xcstrings: hardening
+            isPresented: $showSendFailedAlert
+        ) {
+            Button(String(localized: LocalizedStringResource(
+                "send.error.mintFailed.ok",
+                defaultValue: "OK"
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)), role: .cancel) {}  // xcstrings: hardening
+        } message: {
+            Text(String(localized: LocalizedStringResource(
+                "send.error.mintFailed.message",
+                defaultValue: "Your message is back in the composer — try sending again."
+            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))  // xcstrings: hardening
+        }
+    }
+
+    #if os(iOS)
+    private var coordinatorAction: ((UUID) -> Void)? {
+        guard coordinatorNavigation.available else { return nil }
+        return { id in openCoordinatorFromList(id) }
+    }
+
+    private var conversationListSheet: some View {
+        NavigationStack {
+            ConversationListView(
+                onSelect: { id in
+                    showDirectConversation(id)
+                    showingList = false
+                },
+                onNewConversation: {
+                    showingList = false
+                    startNewConversation()
+                },
+                customGateways: customGateways,
+                configuredRefs: configuredRefs,
+                onOpenSettings: {
+                    showingList = false
+                    pendingShowSettingsFromList = true
+                },
+                settingsInToolbar: true,
+                selectedCoordinatorID: coordinatorNavigation.selectedID,
+                onOpenCoordinator: coordinatorAction,
+                allowsOpeningCoordinator: canSwitchDestination
+            )
+        }
+    }
+    #endif
+
+    private var phoneChat: some View {
+        phoneChatContent
+            .task { await initialLoad() }
+            .projectContextRefresh(projectContext, conversationID: currentConversationID, sendError: detailVM?.sendError)
+            // Presence dot lifecycle. On the host body, NOT inside the
+            // `ToolbarItem` — a `.task` attached to toolbar content is not
+            // reliably run. `id:` re-fires whenever the reported ref changes
+            // (thread switch, picker move); the monitor's own reuse rule — a
+            // verdict that is still fresh AND was built from the same gateway
+            // config — is what keeps rapid switching from hammering the user's
+            // server, so this side stays a plain "tell it what is on screen".
+            .task(id: presenceRef) {
+                if let ref = presenceRef { GatewayPresenceMonitor.shared.observe(ref) }
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    Task { await refreshOnForeground() }
+                    // Returning to the foreground is worth ASKING again: the
+                    // Mac or the network may have moved while we were suspended.
+                    // Asking is not probing — the monitor reuses the verdict it
+                    // has when that verdict is fresh AND the gateway's config is
+                    // unchanged, so a quick app-switch back does not flicker the
+                    // dot. A real absence, or a gateway the user edited, does
+                    // re-probe.
+                    if let ref = presenceRef { GatewayPresenceMonitor.shared.observe(ref) }
+                }
+            }
+            .onChange(of: currentConversationID) { oldID, newID in
+                #if os(iOS)
+                attachmentCoordinator.discardForNavigation(from: oldID, to: newID)
+                #endif
+                composerDraft = ""
+                clearComposerFeedback()   // stale voice error/recovery shouldn't follow a thread switch
+                if newID != nil { userPickedRefForNewChat = false }
+                // The nav title follows the VM this rebuilds — it is derived, so
+                // no separate refresh hop can go stale or land out of order.
+                syncDetailVM()
+            }
+            // Leaving the chat for the list / settings sheet clears the transient
+            // composer feedback ON PRESENTATION, so the banner is already gone when
+            // the composer is revealed again (no slide-away flash). One combined
+            // Bool watcher (SettingsRoute isn't Equatable; this also keeps the big
+            // body's type-check cost down vs. two separate modifiers).
+            .onChange(of: showingList || isSettingsPresented) { _, leaving in
+                if leaving { clearComposerFeedback() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .openConversationDeepLink)) { note in
+                handleDeepLink(note)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .settingsDidChangeRemotely)) { _ in
+                Task { await refreshConfiguredFlag() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .coordinatorSettingsDidChange)) { _ in
+                Task { await coordinatorNavigation.refresh() }
             }
             #if os(iOS)
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 0) {
-                    if !isRemoteAgentConfigured {
-                        // No gateway yet → the composer is a gated CTA, not a live
-                        // field that errors on send. Deep-links straight into guided
-                        // setup (same as the unconfigured empty-state hero).
-                        LockedComposerBar {
-                            openGuidedSetupFromEmptyState()
-                        }
-                    } else {
-                        // A project thread that cannot take a new turn says so
-                        // ABOVE the composer, which stays mounted: a swap would
-                        // drop a recording's Stop button mid-capture and reset
-                        // the attachment container's resolved route under
-                        // preserved staging. Voice lands in the draft, and
-                        // `sendTurn` refuses with this same sentence.
-                        if let refusal = projectContext.refusal(for: currentConversationID) {
-                            ProjectActivityLockNotice(
-                                refusal: refusal,
-                                onShowInWork: showWorkForRefusalAction(refusal, conversationID: currentConversationID)
-                            )
-                            .transition(.opacity)
-                        }
-                        // Contextual voice hard-failure recovery — sits just above the
-                        // composer (whose inline `.error` banner names the failure), a
-                        // single user-tapped button. Never an automatic teleport.
-                        if let option = voiceRecovery {
-                            VoiceRecoveryButton(option: option) {
-                                applyVoiceRecovery(option)
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 8)
-                            .transition(.opacity)
-                        }
-                        AttachmentComposerContainer(
-                            viewModel: detailVM,
-                            recorder: recorder,
-                            draft: $composerDraft,
-                            coordinator: attachmentCoordinator,
-                            onSend: { dispatch in
-                                await sendTurn(
-                                    dispatch.text,
-                                    modality: .text,
-                                    attachments: dispatch.attachments,
-                                    expectedRef: dispatch.ref,
-                                    expectedFileLaneID: dispatch.fileLaneID,
-                                    expectedConversationID: dispatch.conversationID,
-                                    mintConversationID: dispatch.pendingConversationID
-                                )
-                            },
-                            onVoiceResult: handleTranscriptionResult,
-                            settingsVM: settingsVM,
-                            pendingNewConversationRef: pickerSelectedRef,
-                            onComposerEngaged: {
-                                // Resolve the ref WHEN IT RUNS, never captured:
-                                // the composer outlives thread switches, and a
-                                // captured ref would re-check the gateway of the
-                                // conversation the user just left.
-                                guard let ref = presenceRef else { return }
-                                GatewayPresenceMonitor.shared.observe(ref)
-                            }
-                        )
-                    }
-                }
+            .onChange(of: workbenchGatewayAvailability?.canSendAnywhere) { _, canSend in
+                // Cannot loop: the refresh writes the value it just read back.
+                guard let canSend, canSend != isRemoteAgentConfigured else { return }
+                Task { await refreshConfiguredFlag() }
             }
             #endif
-            .alert(
-                Text(String(localized: LocalizedStringResource(
-                    "send.error.mintFailed.title",
-                    defaultValue: "Couldn't start the conversation"
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))),  // xcstrings: hardening
-                isPresented: $showSendFailedAlert
-            ) {
-                Button(String(localized: LocalizedStringResource(
-                    "send.error.mintFailed.ok",
-                    defaultValue: "OK"
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)), role: .cancel) {}  // xcstrings: hardening
-            } message: {
-                Text(String(localized: LocalizedStringResource(
-                    "send.error.mintFailed.message",
-                    defaultValue: "Your message is back in the composer — try sending again."
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))  // xcstrings: hardening
+            .onReceive(NotificationCenter.default.publisher(for: .openGatewayFixRoute)) { _ in
+                consumeGatewayFixRoute()
             }
+            .onReceive(
+                NotificationCenter.default.publisher(for: PendingRetryStore.queueDidChangeNotification)
+            ) { _ in
+                handlePendingRetryQueueChange()
+            }
+            .onAppear { consumeGatewayFixRoute() }
+            #if os(iOS)
+            .onChange(of: detailVM?.isAwaitingReply) { old, new in
+                handleInFlightHaptic(from: old, to: new)
+            }
+            #endif
+    }
+
+    private var phoneLayout: some View {
+        NavigationStack {
+            phoneChat
             // The principal toolbar item below always owns the centered title
             // control (`gatewayTitleControl`: picker / clone-tappable title /
             // static title), so the nav title stays empty to avoid double-titling.
@@ -745,7 +940,7 @@ struct ContentView: View {
             .toolbar {
                 if workbenchDestinationIsActive {
                     ToolbarItem(placement: .principal) {
-                        gatewayTitleControl
+                        gatewayTitleControl(detailVM)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -768,6 +963,7 @@ struct ContentView: View {
                         }
                         .accessibilityLabel("Conversations")  // xcstrings
                         .accessibilityIdentifier("toolbar.conversations")  // stable QA target (non-localized)
+                        .disabled(coordinatorNavigation.isLocked)
                     }
                     // New conversation groups beside Conversations on the iPhone
                     // (leading, declared right after it so that is the order).
@@ -781,6 +977,7 @@ struct ContentView: View {
                         }
                         .accessibilityLabel("New conversation")  // xcstrings: chat-ui
                         .accessibilityIdentifier("toolbar.newConversation")  // stable QA target (non-localized)
+                        .disabled(coordinatorNavigation.isLocked)
                     }
                     // Open Work — iPhone only; compact iPad routes through its
                     // native tab bar and receives no router. The lone trailing
@@ -818,98 +1015,7 @@ struct ContentView: View {
                     settingsRoute = SettingsRoute(category: nil)
                 }
             }) {
-                NavigationStack {
-                    ConversationListView(
-                        onSelect: { id in
-                            currentConversationID = id
-                            showingList = false
-                        },
-                        onNewConversation: {
-                            showingList = false
-                            startNewConversation()
-                        },
-                        customGateways: customGateways,
-                        configuredRefs: configuredRefs,
-                        onOpenSettings: {
-                            showingList = false
-                            pendingShowSettingsFromList = true
-                        },
-                        settingsInToolbar: true
-                    )
-                }
-            }
-            #endif
-            .task { await initialLoad() }
-            .projectContextRefresh(projectContext, conversationID: currentConversationID, sendError: detailVM?.sendError)
-            // Presence dot lifecycle. On the host body, NOT inside the
-            // `ToolbarItem` — a `.task` attached to toolbar content is not
-            // reliably run. `id:` re-fires whenever the reported ref changes
-            // (thread switch, picker move); the monitor's own reuse rule — a
-            // verdict that is still fresh AND was built from the same gateway
-            // config — is what keeps rapid switching from hammering the user's
-            // server, so this side stays a plain "tell it what is on screen".
-            .task(id: presenceRef) {
-                if let ref = presenceRef { GatewayPresenceMonitor.shared.observe(ref) }
-            }
-            .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .active {
-                    Task { await refreshOnForeground() }
-                    // Returning to the foreground is worth ASKING again: the
-                    // Mac or the network may have moved while we were suspended.
-                    // Asking is not probing — the monitor reuses the verdict it
-                    // has when that verdict is fresh AND the gateway's config is
-                    // unchanged, so a quick app-switch back does not flicker the
-                    // dot. A real absence, or a gateway the user edited, does
-                    // re-probe.
-                    if let ref = presenceRef { GatewayPresenceMonitor.shared.observe(ref) }
-                }
-            }
-            .onChange(of: currentConversationID) { oldID, newID in
-                #if os(iOS)
-                attachmentCoordinator.discardForNavigation(from: oldID, to: newID)
-                #endif
-                composerDraft = ""   // don't carry a half-typed draft into another thread
-                clearComposerFeedback()   // stale voice error/recovery shouldn't follow a thread switch
-                // Entering a new-chat state retires the previous chat's hand-pick,
-                // whichever surface got us here (see the iPad twin above).
-                if newID == nil { userPickedRefForNewChat = false }
-                // The nav title follows the VM this rebuilds — it is derived, so
-                // no separate refresh hop can go stale or land out of order.
-                syncDetailVM()
-            }
-            // Leaving the chat for the list / settings sheet clears the transient
-            // composer feedback ON PRESENTATION, so the banner is already gone when
-            // the composer is revealed again (no slide-away flash). One combined
-            // Bool watcher (SettingsRoute isn't Equatable; this also keeps the big
-            // body's type-check cost down vs. two separate modifiers).
-            .onChange(of: showingList || isSettingsPresented) { _, leaving in
-                if leaving { clearComposerFeedback() }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .openConversationDeepLink)) { note in
-                handleDeepLink(note)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .settingsDidChangeRemotely)) { _ in
-                Task { await refreshConfiguredFlag() }
-            }
-            #if os(iOS)
-            .onChange(of: workbenchGatewayAvailability?.canSendAnywhere) { _, canSend in
-                // Cannot loop: the refresh writes the value it just read back.
-                guard let canSend, canSend != isRemoteAgentConfigured else { return }
-                Task { await refreshConfiguredFlag() }
-            }
-            #endif
-            .onReceive(NotificationCenter.default.publisher(for: .openGatewayFixRoute)) { _ in
-                consumeGatewayFixRoute()
-            }
-            .onReceive(
-                NotificationCenter.default.publisher(for: PendingRetryStore.queueDidChangeNotification)
-            ) { _ in
-                handlePendingRetryQueueChange()
-            }
-            .onAppear { consumeGatewayFixRoute() }
-            #if os(iOS)
-            .onChange(of: detailVM?.isAwaitingReply) { old, new in
-                handleInFlightHaptic(from: old, to: new)
+                conversationListSheet
             }
             #endif
         }
@@ -926,6 +1032,7 @@ struct ContentView: View {
     /// reply lands (true→false). `old`/`new` are optionals because `detailVM` is
     /// nil before the first conversation is minted.
     private func handleInFlightHaptic(from old: Bool?, to new: Bool?) {
+        guard !coordinatorNavigation.isOpen else { return }
         // A coinciding conversation switch = VM swap, not a real transition —
         // resync and skip so it doesn't fire a stray buzz. (nil → first-minted
         // id is NOT a switch, so the first send of a new thread still buzzes.)
@@ -972,6 +1079,11 @@ struct ContentView: View {
     /// `onChange(of: currentConversationID)` hook clears the draft + resets the
     /// detail VM (`syncDetailVM` → nil).
     private func startNewConversation() {
+        didResolveInitialConversation = true
+        if coordinatorNavigation.isOpen {
+            if !coordinatorNavigation.isLocked { coordinatorNavigation.newChat() }
+            return
+        }
         composerDraft = ""
         #if os(iOS)
         // A fresh new-chat session gets a fresh pre-minted conversation
@@ -1008,7 +1120,9 @@ struct ContentView: View {
 
     @ViewBuilder
     private var threadContent: some View {
-        if !isRemoteAgentConfigured {
+        if coordinatorNavigation.isOpen {
+            CoordinatorChatView(navigation: coordinatorNavigation, onOpenTask: showDirectConversation)
+        } else if !isRemoteAgentConfigured {
             unconfiguredEmptyState
         } else if let vm = detailVM {
             ConversationThreadView(
@@ -1189,6 +1303,13 @@ struct ContentView: View {
             Task { await handleTranscriptionResult(result) }
         }
         await refreshConfiguredFlag()
+        // Opening a chat is a launch preference, never a foreground effect.
+        // A notification tap, a selection or a draft always takes precedence.
+        if !Task.isCancelled, !didResolveInitialConversation, canRestoreChat,
+           coordinatorNavigation.available, coordinatorNavigation.startsHere {
+            coordinatorNavigation.open(ConversationRecord.coordinatorHomeID)
+            didResolveInitialConversation = true
+        }
         await refreshPendingRetryState()
         // Warm the header memo BEFORE any VM is built (the first one is minted by
         // `syncDetailVM()` at the end of this function), so the first thread opened
@@ -1215,12 +1336,16 @@ struct ContentView: View {
         // the model is already on disk.
         await AppleSpeechPreparer.prepareStandardIfAuthorized()
         #endif
-        guard !didResolveInitialConversation else { return }
+        guard !Task.isCancelled, !didResolveInitialConversation else { return }
+        await restoreLastChat(onLaunch: true)
+        guard !Task.isCancelled else { return }
         didResolveInitialConversation = true
-        if currentConversationID == nil {
-            currentConversationID = await resolveInitialConversationID()
-        }
         syncDetailVM()
+    }
+
+    private var canRestoreChat: Bool {
+        currentConversationID == nil && !coordinatorNavigation.isOpen && !userPickedRefForNewChat
+            && composerDraft.isEmpty && canSwitchDestination && !showingList && !isSettingsPresented
     }
 
     private func refreshOnForeground() async {
@@ -1267,8 +1392,8 @@ struct ContentView: View {
     /// a sheet is NOT a scenePhase transition, so `refreshOnForeground` never
     /// fires — without this the home screen stays on the unconfigured empty
     /// state (and conversation-row taps appear to do nothing) right after the
-    /// user adds a gateway. The post-dismiss `resolveInitialConversationID()`
-    /// honors `OnLaunchMode` — under `.startNewConversation` it returns nil
+    /// user adds a gateway. The post-dismiss `restoreLastChat(onLaunch:)`
+    /// honors `OnLaunchMode` — under `.startNewConversation` it stays empty
     /// even if conversations exist, which is the intended landing.
     private func handleSettingsDismiss() async {
         // Belt-and-braces: the sheet is gone, so no editor is open — clear the
@@ -1276,10 +1401,7 @@ struct ContentView: View {
         settingsVM.editorHasUnsavedChanges = false
         await refreshConfiguredFlag()
         await refreshPendingRetryState()
-        if currentConversationID == nil {
-            currentConversationID = await resolveInitialConversationID()
-            syncDetailVM()
-        }
+        await restoreLastChat(onLaunch: false)
         // A fix route that arrived while a Settings surface was up was left ARMED
         // rather than spent — the presentation guard refuses to assign a fresh
         // route over a presented sheet. Nothing else re-runs the claim, so a user
@@ -1398,6 +1520,7 @@ struct ContentView: View {
 
     private func refreshConfiguredFlag() async {
         let hadConfiguredGateway = !configuredRefs.isEmpty
+        await coordinatorNavigation.refresh()
         let refs = await refreshGatewayRoster()
         // Strict configured flag: a usable gateway needs a URL AND (for `.bearer`)
         // a token — never URL alone. The old `remoteAgentSnapshot() != nil` was
@@ -1473,7 +1596,8 @@ struct ContentView: View {
             pendingAdoption: snapshot.pendingAdoptionNotice
         )
         // Inside a thread the picker is hidden, so the selection is irrelevant.
-        guard currentConversationID == nil, !attachmentGatewaySelectionLocked else { return refs }
+        guard currentConversationID == nil, !attachmentGatewaySelectionLocked,
+              !coordinatorNavigation.isOpen || composerDraft.isEmpty else { return refs }
         // A hand-pick outranks the seed until this chat is minted or the user
         // starts another one. It yields only when the picked gateway is no longer
         // configured at all — and then to the seed ladder, never to another
@@ -1489,24 +1613,42 @@ struct ContentView: View {
         return refs
     }
 
-    /// Pick the conversation to show on launch. Gated by the user's
-    /// `OnLaunchMode`: the default `.startNewConversation` lands on empty state
-    /// (a fresh conversation is minted on first send); `.resumeLastConversation`
-    /// resumes the TTL-active conversation if fresh, else the most-recently-
-    /// active one, else nil. The preference fires on cold launch only;
-    /// notification deep-links bypass this resolver and open the linked thread
-    /// directly.
-    private func resolveInitialConversationID() async -> UUID? {
-        let mode = await SettingsManager.shared.getOnLaunchMode()
-        guard mode == .resumeLastConversation else { return nil }
+    /// Preserve the direct quick-capture pointer. If the fallback is the most
+    /// recent task in a Coordinator chat, restore the chat as a whole.
+    private func restoreLastChat(onLaunch: Bool) async {
+        guard canRestoreChat, await SettingsManager.shared.getOnLaunchMode() == .resumeLastConversation else { return }
+        let destination: UUID
+        let group: UUID?
         if let active = await SettingsManager.shared.resolveActiveConversationID() {
-            return active
+            destination = active
+            group = nil
+        } else {
+            guard let recent = try? await ConversationStore.shared.fetchConversations().first else { return }
+            destination = recent.id
+            group = recent.coordinatorID
         }
-        let conversations = (try? await ConversationStore.shared.fetchConversations()) ?? []
-        return conversations.first?.id
+        guard !Task.isCancelled, !onLaunch || !didResolveInitialConversation, canRestoreChat else { return }
+        if let group, coordinatorNavigation.available {
+            coordinatorNavigation.open(group)
+        } else {
+            currentConversationID = destination
+            syncDetailVM()
+        }
     }
 
     // MARK: - Notification deep-link
+
+    private func showDirectConversation(_ id: UUID) {
+        guard workbenchDestinationIsActive, !coordinatorNavigation.isLocked else { return }
+        didResolveInitialConversation = true
+        if coordinatorNavigation.isOpen { coordinatorNavigation.leave() }
+        currentConversationID = id
+    }
+
+    private func openCoordinatorFromList(_ id: UUID) {
+        openCoordinator(id)
+        if coordinatorNavigation.selectedID == id { showingList = false }
+    }
 
     private func handleDeepLink(_ note: Notification) {
         guard let idString = note.userInfo?[NotificationDeepLink.conversationIDKey] as? String,
@@ -1528,6 +1670,10 @@ struct ContentView: View {
         if settingsRoute != nil { settingsClosedForConversationAction = true }
         settingsRoute = nil
         #endif
+        // A notification tap is an explicit navigation, including when Work
+        // is on screen or the old Coordinator chat is completing a lookup.
+        didResolveInitialConversation = true
+        if coordinatorNavigation.isOpen { coordinatorNavigation.leave() }
         currentConversationID = id
     }
 
@@ -1680,6 +1826,7 @@ struct ContentView: View {
         mintConversationID: UUID? = nil,
         retryGateway: SettingsManager.RemoteAgentSnapshot? = nil
     ) async -> Bool {
+        guard !coordinatorNavigation.isOpen else { return false }
         // The queue clear suspends. Do not start a chat after a new pick.
         if let retryGateway, expectedConversationID == nil, pickerSelectedRef != retryGateway.ref {
             return false
@@ -1741,7 +1888,7 @@ struct ContentView: View {
                     ref: mintRef,
                     hasTurns: false
                 )
-                guard ComposerMintOwnership.resolve(
+                guard !coordinatorNavigation.isOpen, ComposerMintOwnership.resolve(
                     sealedConversationID: expectedConversationID,
                     activeConversationIDAfterMint: currentConversationID
                 ) == .adoptFreshConversation else {
@@ -1795,7 +1942,7 @@ struct ContentView: View {
             }
         }
         if detailVM?.conversationID != currentConversationID { syncDetailVM() }
-        guard currentConversationID == conversationID,
+        guard !coordinatorNavigation.isOpen, currentConversationID == conversationID,
               let vm = detailVM,
               vm.conversationID == conversationID else { return false }
         if let expectedRef {
@@ -1836,7 +1983,7 @@ struct ContentView: View {
     }
 
     private func retryButtonTapped() {
-        guard !isRetrying else { return }
+        guard !isRetrying, !coordinatorNavigation.isOpen else { return }
         isRetrying = true
         retryRestoreFailed = false
         let target = retryChatTarget
@@ -1847,7 +1994,7 @@ struct ContentView: View {
     }
 
     private func discardButtonTapped() {
-        guard !isRetrying else { return }
+        guard !isRetrying, !coordinatorNavigation.isOpen else { return }
         Task { await offerPendingRetryDiscard() }
     }
 
@@ -2363,6 +2510,10 @@ struct ContentView: View {
             if pendingRetryCount > 0 {
                 presentRetryError(pendingRetryBusyMessage)
             }
+            return
+        }
+        guard !coordinatorNavigation.isOpen else {
+            await PendingRetryStore.shared.release(claim)
             return
         }
         pendingRetryDiscard = claim

@@ -143,6 +143,14 @@ struct ConversationListView: View {
     /// leave nil.
     var onConversationsEmptyChanged: ((Bool) -> Void)? = nil
 
+    /// A topic opens through its own navigation action. Keep its tasks
+    /// available individually during search and on devices without routing.
+    var selectedCoordinatorID: UUID? = nil
+    var onOpenCoordinator: ((UUID) -> Void)? = nil
+    var allowsOpeningCoordinator: Bool = true
+
+    @State private var expandedTopics: Set<UUID> = []
+
     @State private var viewModel = ConversationListViewModel()
     @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
     #if os(iOS)
@@ -367,6 +375,11 @@ struct ConversationListView: View {
         }
         .task { await viewModel.reload() }
         .task(id: searchKey) { await runContentSearch() }
+        .onChange(of: selectedTaskTopic, initial: true) { _, topic in
+            // A notification or search result can open a direct task while
+            // its parent is collapsed. Reveal that selection in the sidebar.
+            if let topic { expandedTopics.insert(topic) }
+        }
         // `initial: true` so a host mounting against an already-loaded model
         // hears the current state, not only future transitions.
         .onChange(of: viewModel.conversations.isEmpty, initial: true) { _, isEmpty in
@@ -463,10 +476,15 @@ struct ConversationListView: View {
         SearchKey(query: ConversationSearchFilter.normalizedQuery(activeQuery), gen: viewModel.changeGeneration)
     }
 
+    private var selectedTaskTopic: UUID? {
+        guard let selectedConversationID else { return nil }
+        return viewModel.conversations.first { $0.id == selectedConversationID }?.coordinatorID
+    }
+
     private struct TimeGroup: Identifiable {
         let id: String
         let title: LocalizedStringKey
-        let conversations: [ConversationRecord]
+        let rows: [ConversationLibraryRow]
     }
 
     private var filteredTimeGroups: [TimeGroup] {
@@ -475,24 +493,28 @@ struct ConversationListView: View {
         let startOfToday = calendar.startOfDay(for: now)
         let startOfWeek = calendar.date(byAdding: .day, value: -6, to: startOfToday) ?? startOfToday
 
-        var today: [ConversationRecord] = []
-        var thisWeek: [ConversationRecord] = []
-        var earlier: [ConversationRecord] = []
+        var today: [ConversationLibraryRow] = []
+        var thisWeek: [ConversationLibraryRow] = []
+        var earlier: [ConversationLibraryRow] = []
 
-        for convo in filteredConversations {
-            if convo.lastActivityAt >= startOfToday {
-                today.append(convo)
-            } else if convo.lastActivityAt >= startOfWeek {
-                thisWeek.append(convo)
+        for row in ConversationLibraryRow.rows(
+            filteredConversations,
+            groupTopics: onOpenCoordinator != nil && trimmedSearchQuery.isEmpty,
+            expanded: expandedTopics
+        ) {
+            if row.sectionDate >= startOfToday {
+                today.append(row)
+            } else if row.sectionDate >= startOfWeek {
+                thisWeek.append(row)
             } else {
-                earlier.append(convo)
+                earlier.append(row)
             }
         }
 
         var groups: [TimeGroup] = []
-        if !today.isEmpty { groups.append(TimeGroup(id: "today", title: "Today", conversations: today)) }
-        if !thisWeek.isEmpty { groups.append(TimeGroup(id: "week", title: "This week", conversations: thisWeek)) }
-        if !earlier.isEmpty { groups.append(TimeGroup(id: "earlier", title: "Earlier", conversations: earlier)) }
+        if !today.isEmpty { groups.append(TimeGroup(id: "today", title: "Today", rows: today)) }
+        if !thisWeek.isEmpty { groups.append(TimeGroup(id: "week", title: "This week", rows: thisWeek)) }
+        if !earlier.isEmpty { groups.append(TimeGroup(id: "earlier", title: "Earlier", rows: earlier)) }
         return groups
     }
 
@@ -507,64 +529,19 @@ struct ConversationListView: View {
         return List {
             ForEach(groups) { group in
                 Section {
-                    ForEach(group.conversations) { convo in
-                        Button {
-                            onSelect(convo.id)
-                        } label: {
-                            conversationRow(convo, showsBadge: showsBadge)
+                    ForEach(group.rows) { row in
+                        switch row {
+                        case .chat(let convo, let parentDate):
+                            directButton(convo, showsBadge: showsBadge, nested: parentDate != nil)
+                        case .topic(let id, let latest, let tasks):
+                            topicRow(id, latest: latest, tasks: tasks)
+                                .deleteDisabled(true)
                         }
-                        // Full-bleed live row on macOS: the wash and the click
-                        // target reach exactly the band `.listRowBackground`
-                        // paints below, so a hovered row and a selected one
-                        // share one shape. No-op on iOS.
-                        .settingsListRowButton()
-                        #if os(macOS)
-                        // Right-click Delete on the row — the macOS counterpart
-                        // of the iOS swipe (`.onDelete` renders nothing on this
-                        // platform). Fenced, not flagged: the iOS hosts never
-                        // gain this modifier at compile time. Attached after
-                        // `.settingsListRowButton()` so the menu's hit region is
-                        // the same full-bleed band that style reclaims. Direct
-                        // `convo` capture, never index math, so a list mutation
-                        // between click and menu action cannot retarget the
-                        // delete. NO confirmation, by spec ("Deleting a single
-                        // conversation is deliberately not made to argue back").
-                        // DECIDED EXCEPTION to the context-menu-mirrors-a-
-                        // visible-control rule (see the attachment chip in
-                        // ConversationThreadView): on this platform the row menu
-                        // IS the per-row affordance, the platform-standard one
-                        // for sidebar lists — founder-decided, don't "fix" it by
-                        // removing the menu or adding a keyboard path.
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                Task {
-                                    if await viewModel.delete(convo) {
-                                        onDeleted?(convo.id)
-                                    }
-                                }
-                            } label: {
-                                Label(String(localized: "Delete", bundle: AppLocalization.bundle, locale: AppLocalization.locale), systemImage: "trash")
-                            }
-                            .accessibilityIdentifier("context.deleteConversation")  // stable QA target (non-localized)
-                        }
-                        #endif
-                        // Active-conversation highlight (persistent-sidebar hosts
-                        // only; nil on the iPhone sheet → Color.clear). A subtle
-                        // amber row fill — the app's accent reads as "selected" on
-                        // the dark theme — plus the VoiceOver `.isSelected` trait.
-                        .listRowBackground(
-                            convo.id == selectedConversationID
-                                ? AppColors.brandAmber.opacity(0.15)
-                                : Color.clear
-                        )
-                        .accessibilityAddTraits(
-                            convo.id == selectedConversationID ? .isSelected : []
-                        )
                     }
                     .onDelete { indexSet in
+                        let chats = indexSet.compactMap { group.rows[$0].deletableChat }
                         Task {
-                            for index in indexSet {
-                                let convo = group.conversations[index]
+                            for convo in chats {
                                 if await viewModel.delete(convo) {
                                     onDeleted?(convo.id)
                                 }
@@ -588,6 +565,132 @@ struct ConversationListView: View {
         .refreshable { await viewModel.reload() }
     }
 
+    private func directButton(_ convo: ConversationRecord, showsBadge: Bool, nested: Bool) -> some View {
+        Button {
+            onSelect(convo.id)
+        } label: {
+            conversationRow(convo, showsBadge: showsBadge)
+                .padding(.leading, nested ? 14 : 0)
+        }
+        // Full-bleed live row on macOS: the wash and the click
+        // target reach exactly the band `.listRowBackground`
+        // paints below, so a hovered row and a selected one
+        // share one shape. No-op on iOS.
+        .settingsListRowButton()
+        #if os(macOS)
+        // Right-click Delete on the row — the macOS counterpart
+        // of the iOS swipe (`.onDelete` renders nothing on this
+        // platform). Fenced, not flagged: the iOS hosts never
+        // gain this modifier at compile time. Attached after
+        // `.settingsListRowButton()` so the menu's hit region is
+        // the same full-bleed band that style reclaims. Direct
+        // `convo` capture, never index math, so a list mutation
+        // between click and menu action cannot retarget the
+        // delete. NO confirmation, by spec ("Deleting a single
+        // conversation is deliberately not made to argue back").
+        // DECIDED EXCEPTION to the context-menu-mirrors-a-
+        // visible-control rule (see the attachment chip in
+        // ConversationThreadView): on this platform the row menu
+        // IS the per-row affordance, the platform-standard one
+        // for sidebar lists — founder-decided, don't "fix" it by
+        // removing the menu or adding a keyboard path.
+        .contextMenu {
+            Button(role: .destructive) {
+                Task {
+                    if await viewModel.delete(convo) {
+                        onDeleted?(convo.id)
+                    }
+                }
+            } label: {
+                Label(String(localized: "Delete", bundle: AppLocalization.bundle, locale: AppLocalization.locale), systemImage: "trash")
+            }
+            .accessibilityIdentifier("context.deleteConversation")  // stable QA target (non-localized)
+        }
+        #endif
+        // Active-conversation highlight (persistent-sidebar hosts
+        // only; nil on the iPhone sheet → Color.clear). A subtle
+        // amber row fill — the app's accent reads as "selected" on
+        // the dark theme — plus the VoiceOver `.isSelected` trait.
+        .listRowBackground(
+            convo.id == selectedConversationID
+                ? AppColors.brandAmber.opacity(0.15)
+                : Color.clear
+        )
+        .accessibilityAddTraits(
+            convo.id == selectedConversationID ? .isSelected : []
+        )
+    }
+
+    private func taskCountLabel(_ count: Int) -> String {
+        if count == 1 {
+            return String(localized: "coordinator.list.oneTask", defaultValue: "1 task", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        }
+        return String(localized: "coordinator.list.taskCount", defaultValue: "\(count) tasks", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+    }
+
+    private func topicMetadata(name: String, count: String, date: Date) -> some View {
+        let stamp = MessageRowFormatters.conversationListDate(from: date)
+        return ViewThatFits(in: .horizontal) {
+            Text(verbatim: [name, count, stamp].joined(separator: " · "))
+                .fixedSize(horizontal: true, vertical: false)
+            Text(verbatim: [count, stamp].joined(separator: " · "))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption)
+        .foregroundStyle(AppColors.textSecondary)
+    }
+
+    private func topicRow(_ id: UUID, latest: ConversationRecord, tasks: [ConversationRecord]) -> some View {
+        let count = taskCountLabel(tasks.count)
+        let expanded = expandedTopics.contains(id)
+        let selected = id == selectedCoordinatorID
+        let representative = ConversationLibraryRow.representative(latest: latest, tasks: tasks) { task in
+            viewModel.rowState(for: task, tailRole: projectedRole(of: task))
+        }
+        let first = tasks.min { $0.createdAt < $1.createdAt } ?? latest
+        let title = id == ConversationRecord.coordinatorHomeID
+            ? String(localized: "coordinator.chat.main", defaultValue: "Main chat", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            : MessageRowFormatters.conversationTitle(title: first.title, titleSnippet: first.titleSnippet, lastMessagePreview: nil)
+        return HStack(spacing: 4) {
+            Button {
+                onOpenCoordinator?(id)
+            } label: {
+                conversationRow(
+                    representative.chat, showsBadge: false, topicTitle: title,
+                    topicUnseen: representative.unseen, topicDate: latest.lastActivityAt, topicCount: count
+                )
+            }
+            .settingsRowButton()
+            .disabled(!allowsOpeningCoordinator)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("coordinator.library.open")
+
+            Button {
+                if expanded { expandedTopics.remove(id) } else { expandedTopics.insert(id) }
+            } label: {
+                Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColors.textSecondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .pointerIconButton(size: 44, shape: .circle)
+            .accessibilityLabel(Text(expanded
+                ? LocalizedStringResource("coordinator.list.hideTasks", defaultValue: "Hide tasks", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                : LocalizedStringResource("coordinator.list.showTasks", defaultValue: "Show tasks", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
+            .accessibilityValue(Text(verbatim: count))
+            .accessibilityIdentifier("coordinator.library.tasks")
+        }
+        .listRowBackground(selected ? AppColors.brandAmber.opacity(0.15) : Color.clear)
+    }
+
+    private func projectedRole(of task: ConversationRecord) -> MessageRole? {
+        if let preview = previews[task.id], preview.lastActivityAt == task.lastActivityAt {
+            return preview.role
+        }
+        return TailProjection.read(task.tailProjection, lastActivityAt: task.lastActivityAt).role
+    }
+
     /// Whether rows carry the leading gateway badge. Computed from the WHOLE
     /// loaded list (`viewModel.conversations`), never the search-filtered
     /// subset — `fetchConversations()` takes no limit, so this is every stored
@@ -601,23 +704,43 @@ struct ConversationListView: View {
         )
     }
 
-    private func conversationRow(_ convo: ConversationRecord, showsBadge: Bool) -> some View {
+    private func conversationRow(
+        _ convo: ConversationRecord, showsBadge: Bool,
+        topicTitle: String? = nil, topicUnseen: Bool = false, topicDate: Date? = nil, topicCount: String? = nil
+    ) -> some View {
         let tail = previews[convo.id]
         let ref = RemoteAgentRef(rawString: convo.backend)
         // "" for an unresolvable ref — the shared copy then says a bare
         // "Answering…" rather than " is answering…".
         let gatewayName = ref.map { RemoteAgentRefMetadata.displayName(for: $0, customs: customGateways) } ?? ""
-        let state = viewModel.rowState(for: convo, tailRole: tail?.role)
-        let inputs = ConversationActivityInputs(record: convo, tailRole: tail?.role)
+        let role = topicTitle == nil ? tail?.role : projectedRole(of: convo)
+        let taskState = viewModel.rowState(for: convo, tailRole: role)
+        let state = topicUnseen ? ConversationRowState(
+            activity: taskState.activity, hasUnseenReply: true, failureAcknowledged: taskState.failureAcknowledged
+        ) : taskState
+        let inputs = ConversationActivityInputs(record: convo, tailRole: role)
+        let coordinatorName = topicTitle == nil ? nil : String(
+            localized: "coordinator.settings.title", defaultValue: "Coordinator",
+            bundle: AppLocalization.bundle, locale: AppLocalization.locale
+        )
         // The title fallback receives the RAW tail text. Baking the "You: "
         // prefix into the cache would put it in headlines, because
         // `conversationTitle` uses the same string as its fallback.
-        let title = MessageRowFormatters.conversationTitle(
+        let title = topicTitle ?? MessageRowFormatters.conversationTitle(
             title: convo.title,
             titleSnippet: convo.titleSnippet,
             lastMessagePreview: tail?.text
         )
         let subtitle = MessageRowFormatters.conversationSubtitle(text: tail?.text, role: tail?.role)
+        let spokenTitle: String
+        if let coordinatorName, let topicCount {
+            spokenTitle = [coordinatorName, title, topicCount].joined(separator: ", ")
+        } else if convo.coordinatorID != nil {
+            let task = String(localized: "coordinator.list.task", defaultValue: "Coordinator task", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            spokenTitle = task + ", " + title
+        } else {
+            spokenTitle = title
+        }
         // Work project membership — the same folder the Work sidebar draws for
         // the project, tinted its colour; a neutral folder for a project whose
         // row has not synced; nothing at all (no reserved slot) for an unfiled
@@ -638,8 +761,19 @@ struct ConversationListView: View {
             // guard, and is excluded from the count for that same reason).
             // NEVER tinted, dimmed or overlaid by row state: it answers "which
             // gateway", not "what is happening".
-            if showsBadge, let ref {
+            if topicTitle != nil {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AppColors.brandAmber)
+                    .frame(width: 26, height: 26)
+                    .background(AppColors.brandAmber.opacity(0.16), in: Circle())
+            } else if showsBadge, let ref {
                 GatewayBadge(ref: ref, customs: customGateways)
+                    #if os(macOS)
+                    // The sidebar's template rendering can otherwise flatten
+                    // the identity colour and its white monogram to one tint.
+                    .drawingGroup()
+                    #endif
             }
 
             // ONE clock for the whole row. It exists only while the row is
@@ -666,6 +800,11 @@ struct ConversationListView: View {
                                 .foregroundStyle(projectMark.liveMark?.color.tint ?? AppColors.textSecondary)
                                 .accessibilityHidden(true)
                         }
+                        if convo.coordinatorID != nil && topicTitle == nil && (onOpenCoordinator == nil || !trimmedSearchQuery.isEmpty) {
+                            Image(systemName: "arrow.triangle.branch")
+                                .font(.subheadline)
+                                .foregroundStyle(AppColors.brandAmber)
+                        }
                         Text(title)
                             .font(.headline)
                             // Bold is the unseen treatment, and it is INDEPENDENT
@@ -673,7 +812,7 @@ struct ConversationListView: View {
                             // AND bold, with neither fact suppressed. `nil`
                             // inherits `.headline`'s own weight rather than
                             // flattening it.
-                            .fontWeight(resolved.hasUnseenReply ? .bold : nil)
+                            .fontWeight(resolved.hasUnseenReply || topicUnseen ? .bold : nil)
                             .lineLimit(1)
                             .foregroundStyle(AppColors.textEmphasis)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -693,15 +832,22 @@ struct ConversationListView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    ConversationActivityLine(
-                        state: resolved,
-                        now: tick,
-                        gatewayName: gatewayName,
-                        lastActivityAt: convo.lastActivityAt,
-                        conversationID: convo.id,
-                        projectName: projectName,
-                        projectIsArchived: projectIsArchived
-                    )
+                    Group {
+                        if let coordinatorName, let topicCount, let topicDate,
+                           MessageRowFormatters.showsProjectName(for: resolved.activity) {
+                            topicMetadata(name: coordinatorName, count: topicCount, date: topicDate)
+                        } else {
+                            ConversationActivityLine(
+                                state: resolved,
+                                now: tick,
+                                gatewayName: gatewayName,
+                                lastActivityAt: topicDate ?? convo.lastActivityAt,
+                                conversationID: convo.id,
+                                projectName: projectName,
+                                projectIsArchived: projectIsArchived
+                            )
+                        }
+                    }
                     .padding(.top, 2)
                 }
             }
@@ -717,10 +863,10 @@ struct ConversationListView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(MessageRowFormatters.rowAccessibilityLabel(
             state: state,
-            title: title,
+            title: spokenTitle,
             subtitle: subtitle,
             gatewayName: gatewayName,
-            lastActivityAt: convo.lastActivityAt,
+            lastActivityAt: topicDate ?? convo.lastActivityAt,
             showsGateway: showsBadge && ref != nil,
             // The spoken row matches the seen one, including the two phases that
             // must not name the gateway. Resolved OUTSIDE the row's clock, like
@@ -774,6 +920,22 @@ struct ConversationListView: View {
         String(ReplySanitizer.linkCollapsed(reply).prefix(previewCharacterCount))
     }
 
+    /// The mixed task list presents a short plain-text digest. Ordinary
+    /// conversations keep the original spelling, including inline Markdown.
+    static func coordinatorPreview(_ reply: String, role: MessageRole?) -> String {
+        let preview = previewText(forReply: reply)
+        // Strip inline formatting only on a bounded agent excerpt. Extract
+        // characters alone so links and attachment attributes cannot reach
+        // the list. User turns and inline code retain their literal markers.
+        guard role == .agent, preview.utf8.count <= 4_096,
+              preview.contains(where: { "*_`~".contains($0) }),
+              let parsed = try? AttributedString(
+                markdown: preview,
+                options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+              ), !parsed.characters.isEmpty else { return preview }
+        return String(parsed.characters)
+    }
+
     /// One conversation's cached tail: the collapsed-and-cut preview string plus
     /// the role that decides whether it gets a "You: " prefix, stamped with the
     /// `lastActivityAt` it was read at so the entry is self-invalidating. ONE
@@ -805,11 +967,14 @@ struct ConversationListView: View {
     private func loadPreviewIfNeeded(_ convo: ConversationRecord) async {
         guard previews[convo.id]?.lastActivityAt != convo.lastActivityAt else { return }
         let tail = try? await ConversationStore.shared.fetchConversationTail(id: convo.id)
+        let role = MessageRole(stored: tail?.role)
         previews[convo.id] = TailPreview(
             lastActivityAt: convo.lastActivityAt,
-            // (The thread view renders the full Markdown; this is preview-only.)
-            text: tail.map { Self.previewText(forReply: $0.text) } ?? "",
-            role: MessageRole(stored: tail?.role)
+            text: tail.map {
+                convo.coordinatorID == nil ? Self.previewText(forReply: $0.text)
+                    : Self.coordinatorPreview($0.text, role: role)
+            } ?? "",
+            role: role
         )
     }
 

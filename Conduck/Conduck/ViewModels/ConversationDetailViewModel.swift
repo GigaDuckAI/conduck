@@ -3748,10 +3748,10 @@ final class ConversationDetailViewModel {
         let configured = await SettingsManager.shared.configuredRemoteAgentRefs()
         let defaultRef = await SettingsManager.shared.defaultRemoteAgentRef()
         // Availability once per unique backend raw, not per row.
-        var availability: [String: Bool] = [:]
+        var availability: [String: SettingsManager.RemoteAgentSnapshot] = [:]
         for raw in Set(records.map(\.backend)) where RemoteAgentRef(rawString: raw) != nil {
             availability[raw] = await SettingsManager.shared
-                .remoteAgentSnapshot(forConversationBackend: raw) != nil
+                .remoteAgentSnapshot(forConversationBackend: raw)
         }
         for record in records {
             guard headerMemo[record.id] == nil else { continue }
@@ -3761,7 +3761,9 @@ final class ConversationDetailViewModel {
                 headerMemo[record.id] = HeaderIdentity(
                     displayName: RemoteAgentRefMetadata.displayName(for: ref, customs: customs),
                     boundRef: ref,
-                    boundGatewayAvailable: availability[record.backend] ?? false,
+                    boundGatewayAvailable: availability[record.backend].map {
+                        CoordinatorTasks.permits(record, snapshot: $0)
+                    } ?? false,
                     customGateways: customs,
                     configuredRefsForClone: configured,
                     hasTurns: hasTurns
@@ -3814,8 +3816,8 @@ final class ConversationDetailViewModel {
         // fails closed on an unreadable token), so seeding from it would render a
         // one-frame "this gateway is no longer available" banner on a thread whose
         // gateway is fine — the inverse of the flicker this seed exists to remove.
-        let available = await SettingsManager.shared
-            .remoteAgentSnapshot(forConversationBackend: record.backend) != nil
+        let snapshot = await SettingsManager.shared.remoteAgentSnapshot(forConversationBackend: record.backend)
+        let available = snapshot.map { CoordinatorTasks.permits(record, snapshot: $0) } ?? false
         let identity = HeaderIdentity(
             displayName: RemoteAgentRefMetadata.displayName(for: ref, customs: customs),
             boundRef: ref,
@@ -3886,10 +3888,12 @@ final class ConversationDetailViewModel {
         if let raw = rawBackend, let ref = RemoteAgentRef(rawString: raw) {
             boundRef = ref
             backendDisplayName = RemoteAgentRefMetadata.displayName(for: ref, customs: customs)
-            // The bound gateway is available iff its snapshot resolves (token +
-            // url present). A deleted custom → nil → recovery banner.
-            boundGatewayAvailable = await SettingsManager.shared
-                .remoteAgentSnapshot(forConversationBackend: raw) != nil
+            // A newly configured server under the same name cannot take
+            // over another server's Coordinator tasks.
+            let snapshot = await SettingsManager.shared.remoteAgentSnapshot(forConversationBackend: raw)
+            boundGatewayAvailable = snapshot.map {
+                CoordinatorTasks.permits(conversationRecord, snapshot: $0)
+            } ?? false
         } else if !(await SettingsManager.shared.configuredRemoteAgentRefs().isEmpty) {
             // Gate on per-ref CONFIGURED state, NOT the legacy single-slot
             // `getRemoteAgentBackend()` (frozen after migration → nil on a fresh
@@ -4120,6 +4124,9 @@ final class ConversationDetailViewModel {
         // the same built-in/custom ref can be edited while persistence awaits.
         // Generic composer sends omit this and retain their existing behavior.
         expectedGatewaySnapshot: SettingsManager.RemoteAgentSnapshot? = nil,
+        // A routed send must still belong to the same topic, conversation
+        // and observed tail, even when two windows share a gateway.
+        coordinatorReview: CoordinatorDispatch.Review? = nil,
         // Non-nil only for a reviewed Work handoff. Provenance is committed
         // with this exact user turn and refuses any omitted reviewed attachment.
         workMaterialInputs: [WorkDeskMaterialInput]? = nil,
@@ -4185,8 +4192,8 @@ final class ConversationDetailViewModel {
         // Capture the established conversation route ONCE before processing any
         // attachments. Composer sends carry `expectedRef`; generic/legacy sends
         // leave it nil and retain the historical append-then-fail behavior.
-        let rawBackend = try? await ConversationStore.shared
-            .fetchConversation(id: conversationID)?.backend
+        let target = try? await ConversationStore.shared.fetchConversation(id: conversationID)
+        let rawBackend = target?.backend
         let establishedRef = rawBackend.flatMap(RemoteAgentRef.init(rawString:))
         if let expectedRef, establishedRef != expectedRef {
             #if os(macOS)
@@ -4220,10 +4227,11 @@ final class ConversationDetailViewModel {
             }
         }
 
-        if let expectedGatewaySnapshot {
+        if expectedGatewaySnapshot != nil || target?.coordinatorID != nil || target?.coordinatorSeal != nil {
             await ProSubscriptionStore.shared.awaitInitialAccess()
             let current = await SettingsManager.shared.remoteAgentSnapshot(forConversationBackend: rawBackend ?? "")
-            guard let current, expectedGatewaySnapshot.hasSameDispatchDestination(as: current) else {
+            guard let current, CoordinatorTasks.permits(target, snapshot: current),
+                  expectedGatewaySnapshot.map({ $0.hasSameDispatchDestination(as: current) }) ?? true else {
                 #if os(macOS)
                 isAwaitingReply = false
                 #endif
@@ -4285,6 +4293,17 @@ final class ConversationDetailViewModel {
         // The turn is written `status: "sending"` so the footer shows a spinner
         // until the reply lands (→ `sent`) or it fails (→ `failed`).
         let userSourceDevice = "\(SourceDevice.current)-\(modality.rawValue)"
+        if let coordinatorReview {
+            guard attachments.isEmpty, workMaterialInputs == nil, !stampsQuickPointer,
+                  await coordinatorReview.canAppend(text, in: conversationID, to: expectedGatewaySnapshot) else {
+                #if os(macOS)
+                isAwaitingReply = false
+                #endif
+                reportComposerDispatchRejection()
+                onLocalAcceptance?(false)
+                return
+            }
+        }
         let userRecord: MessageRecord?
         do {
             userRecord = try await ConversationStore.shared.appendMessage(
@@ -4297,7 +4316,8 @@ final class ConversationDetailViewModel {
                     ? dispatchFileLane?.durableLaneID
                     : nil,
                 attachments: processed.drafts,
-                workMaterialInputs: workMaterialInputs
+                workMaterialInputs: workMaterialInputs,
+                coordinatorGuard: coordinatorReview?.appendGuard
             )
             await reload()
         } catch let refusal as WorkDeskStoreError where refusal == .projectArchived || refusal == .projectSelectionRequired {
@@ -4384,7 +4404,7 @@ final class ConversationDetailViewModel {
         await ProSubscriptionStore.shared.awaitInitialAccess()
         let resolvedSnapshot = await SettingsManager.shared.remoteAgentSnapshot(forConversationBackend: rawBackend ?? "")
         let resolvedToken = resolvedSnapshot?.token ?? ""
-        guard let snapshot = resolvedSnapshot,
+        guard let snapshot = resolvedSnapshot, let target, CoordinatorTasks.permits(target, snapshot: snapshot),
               !(snapshot.authScheme.requiresToken && resolvedToken.isEmpty),
               expectedGatewaySnapshot.map({ $0.hasSameDispatchDestination(as: snapshot) }) ?? true else {
             #if os(macOS)
@@ -4423,6 +4443,15 @@ final class ConversationDetailViewModel {
             boundRef: RemoteAgentRef(rawString: rawBackend ?? ""),
             dispatchFileLaneID: dispatchFileLane?.durableLaneID
         )
+        if let coordinatorReview, !coordinatorReview.acceptsHistory(assembledHistory) {
+            #if os(macOS)
+            isAwaitingReply = false
+            #endif
+            await ConversationStore.shared.markPendingUserTurn(messageID: userMessageID, to: "failed")
+            await reload()
+            reportComposerDispatchRejection()
+            return
+        }
         let priorTurns = assembledHistory?.turns ?? []
         // The prior-turn attachment shape the ledger records — counted inside
         // the assembler, after policy, compat and trimming, so it describes
@@ -4459,6 +4488,13 @@ final class ConversationDetailViewModel {
         #if !os(macOS)
         isAwaitingReply = true
         #endif
+
+        let validateDestination: (@Sendable () async -> Bool)?
+        if let coordinatorReview {
+            validateDestination = { await coordinatorReview.canDispatch(afterAppending: userMessageID) }
+        } else {
+            validateDestination = CoordinatorDispatch.directCheck(for: target, to: snapshot)
+        }
 
         #if os(macOS)
         // macOS: FOREGROUND `RemoteAgentClient` (the
@@ -4579,6 +4615,9 @@ final class ConversationDetailViewModel {
                 // immediately after it: a Stop landing in that window must not
                 // dispatch, and must not leave a row reading `inFlight` forever.
                 try Task.checkCancellation()
+                if let validateDestination, !(await validateDestination()) {
+                    throw CancellationError()
+                }
                 attemptContext = await ConversationStore.shared.beginGatewayAttempt(draft: attemptDraft)
                 try Task.checkCancellation()
                 let reply = try await RemoteAgentClient.shared.send(
@@ -4597,6 +4636,7 @@ final class ConversationDetailViewModel {
                     newUserTextFileServerRefs: newUserTextFileServerRefs,
                     fileServerReady: dispatchFileLane != nil,
                     outboxKey: outboxKey,
+                    validateReviewedDestination: validateDestination,
                     transport: .pinned(session: pinnedSession, evaluator: trustEvaluator),
                     onReplyDelta: self.replyPreview(enabled: streaming)
                 )
@@ -4725,7 +4765,8 @@ final class ConversationDetailViewModel {
                 // Implicit-only pointer: in-app call sites never pass true, so
                 // an iOS in-app turn never stamps; the delegate stamps only
                 // when this rides true (quick-capture lane).
-                stampsActiveConversation: stampsQuickPointer
+                stampsActiveConversation: stampsQuickPointer,
+                validateReviewedDestination: validateDestination
             )
             inFlightTurn?.finishSpeech(answer)
             await settleReplyDraft()
@@ -4759,6 +4800,7 @@ final class ConversationDetailViewModel {
         expectedRef: RemoteAgentRef,
         expectedFileLaneID: String?,
         expectedGatewaySnapshot: SettingsManager.RemoteAgentSnapshot? = nil,
+        coordinatorReview: CoordinatorDispatch.Review? = nil,
         workMaterialInputs: [WorkDeskMaterialInput]? = nil
     ) async -> Bool {
         await withCheckedContinuation { continuation in
@@ -4774,6 +4816,7 @@ final class ConversationDetailViewModel {
                     expectedRef: expectedRef,
                     expectedFileLaneID: expectedFileLaneID,
                     expectedGatewaySnapshot: expectedGatewaySnapshot,
+                    coordinatorReview: coordinatorReview,
                     workMaterialInputs: workMaterialInputs,
                     onLocalAcceptance: { accepted in
                         continuation.resume(returning: accepted)
@@ -5207,9 +5250,11 @@ final class ConversationDetailViewModel {
         // Route the retry by THIS conversation's bound backend (per-conversation
         // routing — NOT the global default; same resolution as `sendUserTurn`).
         // A nil snapshot → `remoteAgentNotConfigured` (no silent reroute).
-        let rawBackend = try? await ConversationStore.shared.fetchConversation(id: conversationID)?.backend
+        let target = try? await ConversationStore.shared.fetchConversation(id: conversationID)
+        let rawBackend = target?.backend
         await ProSubscriptionStore.shared.awaitInitialAccess()
-        guard let snapshot = await SettingsManager.shared.remoteAgentSnapshot(forConversationBackend: rawBackend ?? "") else {
+        guard let snapshot = await SettingsManager.shared.remoteAgentSnapshot(forConversationBackend: rawBackend ?? ""),
+              let target, CoordinatorTasks.permits(target, snapshot: snapshot) else {
             #if os(macOS)
             isAwaitingReply = false
             #endif
@@ -5421,6 +5466,8 @@ final class ConversationDetailViewModel {
         // exactly what actually goes on the wire.)
         let requestHadHistoryImages = ConverseRequest.containsImageParts(priorTurns)
 
+        let validateDestination = CoordinatorDispatch.directCheck(for: target, to: snapshot)
+
         // A retry reuses the message ID but minted a new delivery identity.
         // Never attach a crash marker to the original failed attempt.
         // The user can request one complete reply after a refusal or interruption.
@@ -5561,6 +5608,7 @@ final class ConversationDetailViewModel {
                     newUserUnavailableFileCount: unavailableFileCount,
                     fileServerReady: readyOutputLane != nil,
                     outboxKey: outboxKey,
+                    validateReviewedDestination: validateDestination,
                     transport: .pinned(session: pinnedSession, evaluator: trustEvaluator),
                     onReplyDelta: self.replyPreview(enabled: streaming)
                 )
@@ -5666,7 +5714,8 @@ final class ConversationDetailViewModel {
                 userMessageID: userMessageID,
                 turn: inFlightTurn,
                 // Inherited quick-lane provenance — see sendUserTurn's twin.
-                stampsActiveConversation: stampsQuickPointer
+                stampsActiveConversation: stampsQuickPointer,
+                validateReviewedDestination: validateDestination
             )
             inFlightTurn?.finishSpeech(answer)
             await settleReplyDraft()

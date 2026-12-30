@@ -3860,7 +3860,7 @@ extension Notification.Name {
 /// from inside a long-running `.task` whose captured `@Environment` values are
 /// frozen at task start.
 @MainActor
-private enum ThreadCoverage {
+enum ThreadCoverage {
     static var isThreadExposed: Bool {
         var sawForegroundActiveScene = false
         for scene in UIApplication.shared.connectedScenes {

@@ -1277,7 +1277,7 @@ struct WatchConversationThreadView: View {
                             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
                         }
                         Spacer(minLength: 0)
-                        speakControl(for: message)
+                        WatchReplySpeakButton(message: message, speaker: speaker)
                     }
                 }
             }
@@ -1447,62 +1447,6 @@ struct WatchConversationThreadView: View {
             .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
     }
 
-    /// The state-driven Speak control for an agent bubble — idle (speaker glyph) →
-    /// loading (amber spinner) → playing (amber pause) → paused (amber play),
-    /// matching the iPhone/iPad/Mac footer control. Tap routes through the shared
-    /// `ThreadSpeaker` (pause/resume/supersede).
-    @ViewBuilder
-    private func speakControl(for message: MessageRecord) -> some View {
-        let state = speaker.speakState(for: message.id)
-        Button {
-            speaker.speak(message.text, messageID: message.id)
-        } label: {
-            Group {
-                switch state {
-                case .idle:
-                    Image(systemName: "speaker.wave.2.fill")
-                        .font(.caption2)
-                        .foregroundStyle(AppColors.brandAmber)
-                case .loading:
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(AppColors.brandAmber)
-                case .playing:
-                    Image(systemName: "pause.fill")
-                        .font(.caption2)
-                        .foregroundStyle(AppColors.brandAmber)
-                case .paused:
-                    Image(systemName: "play.fill")
-                        .font(.caption2)
-                        .foregroundStyle(AppColors.brandAmber)
-                }
-            }
-            // Fixed visual slot so the speaker → spinner → pause → play swap never
-            // snaps the bubble width. NO crossfade: the glyph swaps the instant
-            // `state` flips, so a tap reads as immediate (no animation is the right
-            // animation here — the complaint was latency).
-            .frame(width: 22, height: 22)
-            // Forgiving ~40pt hit target around the compact 22pt glyph — a bare
-            // 22pt plain button is half Apple's ~44pt HIG minimum, so taps on the
-            // wrist were getting missed. `.contentShape` makes the whole slot tappable.
-            .frame(width: 40, height: 40)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(speakAccessibilityLabel(for: state)))
-    }
-
-    /// VoiceOver label for the Speak control, switching with the speak phase —
-    /// mirrors the iPhone control's labels.
-    private func speakAccessibilityLabel(for state: SpeakState) -> LocalizedStringResource {
-        switch state {
-        case .idle: return LocalizedStringResource("Read aloud", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings (existing key)
-        case .loading: return LocalizedStringResource("Loading", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings
-        case .playing: return LocalizedStringResource("Pause", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings
-        case .paused: return LocalizedStringResource("Resume", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings
-        }
-    }
-
     /// User bubbles are bright orange normally; in Always-On Display (wrist
     /// lowered) the solid orange is swapped for a dim gray fill + orange outline
     /// so it stays identifiable as "user" without blazing or draining battery.
@@ -1625,6 +1569,68 @@ private struct WatchThreadCaptureOverlay: View {
                     onCancel: onCancel
                 )
             }
+        }
+    }
+}
+
+/// Both the single-gateway thread and Coordinator use the same compact
+/// controls, accessibility labels and tap targets with their own audio owner.
+struct WatchReplySpeakButton: View {
+    let message: MessageRecord
+    let speaker: ThreadSpeaker
+
+    /// The state-driven Speak control for an agent bubble — idle (speaker glyph) →
+    /// loading (amber spinner) → playing (amber pause) → paused (amber play),
+    /// matching the iPhone/iPad/Mac footer control. Tap routes through the shared
+    /// `ThreadSpeaker` (pause/resume/supersede).
+    var body: some View {
+        let state = speaker.speakState(for: message.id)
+        Button {
+            speaker.speak(message.text, messageID: message.id)
+        } label: {
+            Group {
+                switch state {
+                case .idle:
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.caption2)
+                        .foregroundStyle(AppColors.brandAmber)
+                case .loading:
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(AppColors.brandAmber)
+                case .playing:
+                    Image(systemName: "pause.fill")
+                        .font(.caption2)
+                        .foregroundStyle(AppColors.brandAmber)
+                case .paused:
+                    Image(systemName: "play.fill")
+                        .font(.caption2)
+                        .foregroundStyle(AppColors.brandAmber)
+                }
+            }
+            // Fixed visual slot so the speaker → spinner → pause → play swap never
+            // snaps the bubble width. NO crossfade: the glyph swaps the instant
+            // `state` flips, so a tap reads as immediate (no animation is the right
+            // animation here — the complaint was latency).
+            .frame(width: 22, height: 22)
+            // Forgiving ~40pt hit target around the compact 22pt glyph — a bare
+            // 22pt plain button is half Apple's ~44pt HIG minimum, so taps on the
+            // wrist were getting missed. `.contentShape` makes the whole slot tappable.
+            .frame(width: 40, height: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(speakAccessibilityLabel(for: state)))
+    }
+
+    /// VoiceOver label for the Speak control, switching with the speak phase —
+    /// mirrors the iPhone control's labels.
+    private func speakAccessibilityLabel(for state: SpeakState) -> LocalizedStringResource {
+        switch state {
+        case .idle: return LocalizedStringResource("Read aloud", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings (existing key)
+        case .loading: return LocalizedStringResource("Loading", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings
+        case .playing: return LocalizedStringResource("Pause", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings
+        case .paused: return LocalizedStringResource("Resume", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings
         }
     }
 }

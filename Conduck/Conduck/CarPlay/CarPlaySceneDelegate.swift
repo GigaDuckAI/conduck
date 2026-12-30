@@ -575,10 +575,11 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
                 let snapshot = await SettingsManager.shared
                     .remoteAgentSnapshot(forConversationBackend: bound?.backend ?? "")
                 guard self.startIsLive(serial, service: service) else { return }
-                let tokenMissing = snapshot.map {
-                    $0.authScheme.requiresToken && ($0.token?.isEmpty ?? true)
+                let unavailable = snapshot.map {
+                    !CoordinatorTasks.permits(bound, snapshot: $0)
+                        || ($0.authScheme.requiresToken && ($0.token?.isEmpty ?? true))
                 } ?? true
-                if tokenMissing {
+                if unavailable {
                     // xcstrings
                     CarPlaySpeechService.shared.speak(
                         String(localized: "This chat's AI isn't available on your iPhone. Start a new chat to use another one.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)

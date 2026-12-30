@@ -2650,7 +2650,12 @@ actor ConversationStore {
     /// attachments, so the row it later creates has to adopt the identifier the
     /// keys were minted against or that turn's first attachment lands in a
     /// folder no conversation owns.
-    func createConversation(id: UUID = UUID(), backend: String, projectID: UUID? = nil, title: String? = nil) async throws -> ConversationRecord {
+    func createConversation(
+        id: UUID = UUID(), backend: String, projectID: UUID? = nil,
+        title: String? = nil, coordinatorID: UUID? = nil, coordinatorSeal: String? = nil
+    ) async throws -> ConversationRecord {
+        guard coordinatorID == nil || projectID == nil,
+              coordinatorSeal == nil || coordinatorID != nil else { throw CoordinatorStoreError.mixedMembership }
         if projectID != nil, usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         try await ensureLoaded()
         let contextLease = try await newWriteContextLease()
@@ -2682,6 +2687,8 @@ actor ConversationStore {
             if conversation.entity.attributesByName["projectID"] != nil {
                 conversation.setValue(projectID, forKey: "projectID")
             }
+            conversation.setValue(coordinatorID, forKey: "coordinatorID")
+            conversation.setValue(coordinatorSeal, forKey: "coordinatorSeal")
             // No user turn yet — the snippet is captured on the first user
             // `appendMessage` (below). Set nil explicitly for clarity.
             conversation.setValue(nil, forKey: "titleSnippet")
@@ -2707,7 +2714,9 @@ actor ConversationStore {
             sessionID: sessionID,
             backend: backend,
             titleSnippet: nil,
-            projectID: projectID
+            projectID: projectID,
+            coordinatorID: coordinatorID,
+            coordinatorSeal: coordinatorSeal
         )
     }
 
@@ -2835,6 +2844,8 @@ actor ConversationStore {
             conversation.setValue(sessionID, forKey: "sessionID")
             conversation.setValue(rawString, forKey: "backend")
             conversation.setValue(projectID, forKey: "projectID")
+            // A clone is a direct chat. Its copied history must not join
+            // the source's Coordinator timeline or become routing evidence.
             conversation.setValue(sourceTitleSnippet, forKey: "titleSnippet")
             // "Keep chatting without photos" is a SAFETY switch the user threw
             // after a gateway choked on this thread's image history, and it must
@@ -3268,6 +3279,279 @@ actor ConversationStore {
                 newestFailed: turn.newestFailed
             )
         }
+    }
+
+    // MARK: - Coordinator
+
+    enum CoordinatorStoreError: Error {
+        case mixedMembership, ambiguousIdentity, staleTask
+    }
+
+    /// Checked inside the user-turn insert, after any asynchronous routing
+    /// and settings reads. A nil tail explicitly requires a fresh, empty task.
+    nonisolated struct CoordinatorGuard: Sendable, Equatable {
+        let id: UUID
+        let backend: String
+        let tailID: UUID?
+        let seal: String?
+
+        init(id: UUID, backend: String, tailID: UUID?, seal: String? = nil) {
+            self.id = id
+            self.backend = backend
+            self.tailID = tailID
+            self.seal = seal
+        }
+
+        fileprivate func validate(_ owner: NSManagedObject, in context: NSManagedObjectContext) throws {
+            let record = ConversationRecord(managedObject: owner)
+            guard record.coordinatorID == id, record.coordinatorSeal == seal,
+                  record.backend == backend, record.projectID == nil else {
+                throw CoordinatorStoreError.staleTask
+            }
+            if let tailID {
+                guard try ConversationStore.coordinatorReplyID(owner: owner, record: record, in: context) == tailID
+                else { throw CoordinatorStoreError.staleTask }
+                let pending = NSFetchRequest<NSManagedObject>(entityName: "Message")
+                pending.predicate = NSPredicate(format: "conversation == %@ AND role == 'user' AND status == 'sending'", owner)
+                guard try context.count(for: pending) == 0 else { throw CoordinatorStoreError.staleTask }
+            } else {
+                guard try ConversationStore.isEmptyCoordinatorTask(owner, in: context)
+                else { throw CoordinatorStoreError.staleTask }
+            }
+        }
+    }
+
+    private nonisolated static func isEmptyCoordinatorTask(
+        _ row: NSManagedObject, in context: NSManagedObjectContext
+    ) throws -> Bool {
+        guard row.value(forKey: "coordinatorID") as? UUID != nil,
+              row.value(forKey: "projectID") == nil,
+              row.value(forKey: "tailProjection") == nil,
+              row.value(forKey: "titleSnippet") == nil,
+              let created = row.value(forKey: "createdAt") as? Date,
+              row.value(forKey: "lastActivityAt") as? Date == created else { return false }
+        let messages = NSFetchRequest<NSManagedObject>(entityName: "Message")
+        messages.predicate = NSPredicate(format: "conversation == %@", row)
+        return try context.count(for: messages) == 0
+    }
+
+    /// Only for a newly-created task whose first send was refused. A message
+    /// append also updates the parent activity stamp in the same commit, so
+    /// an intervening append makes the delete fail its optimistic-lock check.
+    /// A remote task with a tail but no locally imported messages isn't empty.
+    func discardEmptyCoordinatorTask(id: UUID) async throws {
+        let lease = try await newWriteContextLease()
+        defer { lease.finish() }
+        let context = lease.context
+        let discarded = try await context.perform {
+            context.mergePolicy = NSErrorMergePolicy
+            let request = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
+            request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+            request.fetchLimit = 2
+            let rows = try context.fetch(request)
+            guard rows.count == 1, let row = rows.first,
+                  try Self.isEmptyCoordinatorTask(row, in: context) else { return false }
+            context.delete(row)
+            try context.save()
+            return true
+        }
+        lease.finish()
+        if discarded { await postDidChange() }
+    }
+
+    nonisolated struct CoordinatorTimeline: Sendable {
+        let conversations: [ConversationRecord]
+        let messagesByConversation: [UUID: [MessageRecord]]
+    }
+
+    nonisolated struct CoordinatorTask: Sendable, Equatable {
+        let conversation: ConversationRecord
+        let userMessageID: UUID
+        let userCreatedAt: Date
+        let status: String?
+        /// Full first delivered user turn, or empty when unavailable. Keep
+        /// that task in position so an earlier task cannot steal its focus.
+        /// Only the routing policy decides what excerpt may leave the device.
+        let opening: String
+        /// Present only when the latest turn is a locally available reply.
+        let tailID: UUID?
+    }
+
+    /// A CloudKit import between the membership and message reads could
+    /// otherwise show a reply under the wrong state, or lend a later turn
+    /// the routing decision made for an earlier one. In-memory test stores
+    /// do not implement SQLite query generations.
+    private nonisolated static func pinCoordinatorReads(_ context: NSManagedObjectContext) throws {
+        guard let stores = context.persistentStoreCoordinator?.persistentStores,
+              !stores.isEmpty, stores.allSatisfy({ $0.type == NSSQLiteStoreType }) else { return }
+        try context.setQueryGenerationFrom(.current)
+    }
+
+    private nonisolated static func coordinatorRows(
+        id: UUID?, in context: NSManagedObjectContext
+    ) throws -> [ConversationRecord] {
+        let request = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
+        if let id {
+            request.predicate = NSPredicate(format: "coordinatorID == %@ AND id != nil", id as CVarArg)
+        } else {
+            request.predicate = NSPredicate(format: "coordinatorID != nil AND id != nil")
+        }
+        request.sortDescriptors = [
+            NSSortDescriptor(key: "lastActivityAt", ascending: false),
+            NSSortDescriptor(key: "id", ascending: false)
+        ]
+        let rows = try context.fetch(request).map(ConversationRecord.init(managedObject:))
+        // Never merge different physical histories behind the same logical
+        // conversation ID, even during an incomplete sync.
+        guard Set(rows.map(\.id)).count == rows.count else { throw CoordinatorStoreError.ambiguousIdentity }
+        return rows
+    }
+
+    /// Lightweight topic index. A nil filter means all Coordinator children,
+    /// never the direct chats whose group is nil.
+    func fetchCoordinatorConversations(id: UUID? = nil) async throws -> [ConversationRecord] {
+        let lease = try await newReadContextLease()
+        defer { lease.finish() }
+        let context = lease.context
+        return try await context.perform {
+            try Self.coordinatorRows(id: id, in: context)
+        }
+    }
+
+    /// The limit is for the whole timeline. Applying it per task would make
+    /// opening Home cost proportionally more with every new assignment.
+    /// These are display records only. Gateway history always comes from a
+    /// single conversation through the ordinary history assembler.
+    func fetchCoordinatorTimeline(id: UUID, newestLimit: Int? = nil) async throws -> CoordinatorTimeline {
+        let lease = try await newReadContextLease()
+        defer { lease.finish() }
+        let context = lease.context
+        return try await context.perform {
+            try Self.pinCoordinatorReads(context)
+            let rows = try Self.coordinatorRows(id: id, in: context)
+            guard !rows.isEmpty, newestLimit.map({ $0 > 0 }) ?? true else {
+                return CoordinatorTimeline(conversations: rows, messagesByConversation: [:])
+            }
+            let request = NSFetchRequest<NSManagedObject>(entityName: "Message")
+            request.predicate = NSPredicate(
+                format: "conversation.coordinatorID == %@ AND conversation.id != nil AND id != nil AND createdAt != nil",
+                id as CVarArg
+            )
+            request.sortDescriptors = [
+                NSSortDescriptor(key: "createdAt", ascending: false),
+                NSSortDescriptor(key: "id", ascending: false)
+            ]
+            if let newestLimit { request.fetchLimit = newestLimit }
+            request.relationshipKeyPathsForPrefetching = ["conversation", "attachments"]
+            var grouped: [UUID: [MessageRecord]] = [:]
+            for message in try context.fetch(request).reversed() {
+                guard let owner = message.value(forKey: "conversation") as? NSManagedObject,
+                      let ownerID = owner.value(forKey: "id") as? UUID else { continue }
+                grouped[ownerID, default: []].append(MessageRecord(managedObject: message))
+            }
+            return CoordinatorTimeline(conversations: rows, messagesByConversation: grouped)
+        }
+    }
+
+    /// Most recently engaged tasks, ordered by the user's own messages.
+    /// A delayed answer moves its bubble down the timeline without making
+    /// "and tomorrow?" refer to a task the user had already left.
+    func fetchCoordinatorTasks(id: UUID, limit: Int = 5) async throws -> [CoordinatorTask] {
+        guard limit > 0 else { return [] }
+        let lease = try await newReadContextLease()
+        defer { lease.finish() }
+        let context = lease.context
+        return try await context.perform {
+            try Self.pinCoordinatorReads(context)
+            let users = NSFetchRequest<NSManagedObject>(entityName: "Message")
+            let group = NSPredicate(
+                format: "role == 'user' AND conversation.coordinatorID == %@ AND conversation.projectID == nil AND conversation.id != nil AND id != nil AND createdAt != nil",
+                id as CVarArg
+            )
+            users.sortDescriptors = [
+                NSSortDescriptor(key: "createdAt", ascending: false),
+                NSSortDescriptor(key: "id", ascending: false)
+            ]
+            users.relationshipKeyPathsForPrefetching = ["conversation"]
+            users.fetchLimit = min(limit, 16)
+            var visited = Set<UUID>()
+            var tasks: [CoordinatorTask] = []
+            // Exclude previously seen tasks each pass. A long back-and-forth
+            // with one gateway cannot crowd every other task out of the index
+            // or force us to read that entire history on the wrist.
+            while visited.count < limit {
+                var clauses = [group]
+                if !visited.isEmpty {
+                    clauses.append(NSPredicate(format: "NOT (conversation.id IN %@)", Array(visited)))
+                }
+                users.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: clauses)
+                let before = visited.count
+                for user in try context.fetch(users) {
+                    guard let owner = user.value(forKey: "conversation") as? NSManagedObject,
+                          let ownerID = owner.value(forKey: "id") as? UUID,
+                          visited.insert(ownerID).inserted else { continue }
+                    if let task = try Self.coordinatorTask(owner: owner, latestUser: user, in: context) {
+                        tasks.append(task)
+                    }
+                    if visited.count == limit { break }
+                }
+                if before == visited.count { break }
+            }
+            return tasks
+        }
+    }
+
+    /// Read only the two ends of each shortlisted task. A group can sync
+    /// ahead of its messages. Never substitute a later follow-up for a missing
+    /// opening or a projected reply for one we cannot actually put in history.
+    private nonisolated static func coordinatorTask(
+        owner: NSManagedObject, latestUser: NSManagedObject, in context: NSManagedObjectContext
+    ) throws -> CoordinatorTask? {
+        let record = ConversationRecord(managedObject: owner)
+        guard record.projectID == nil,
+              let userID = latestUser.value(forKey: "id") as? UUID,
+              let userDate = latestUser.value(forKey: "createdAt") as? Date else { return nil }
+        let end = NSFetchRequest<NSManagedObject>(entityName: "Message")
+        end.predicate = NSPredicate(format: "conversation == %@", owner)
+        end.fetchLimit = 1
+        end.sortDescriptors = [
+            NSSortDescriptor(key: "createdAt", ascending: true),
+            NSSortDescriptor(key: "id", ascending: true)
+        ]
+        let status = latestUser.value(forKey: "status") as? String
+        guard !record.backend.isEmpty, let first = try context.fetch(end).first,
+              first.value(forKey: "role") as? String == "user",
+              first.value(forKey: "status") == nil || first.value(forKey: "status") as? String == "sent",
+              let opening = first.value(forKey: "text") as? String,
+              let snippet = Self.snippet(from: opening), snippet == record.titleSnippet else {
+            return CoordinatorTask(conversation: record, userMessageID: userID, userCreatedAt: userDate,
+                                   status: status, opening: "", tailID: nil)
+        }
+        var tailID: UUID?
+        if status == nil || status == "sent" {
+            tailID = try Self.coordinatorReplyID(owner: owner, record: record, in: context)
+        }
+        return CoordinatorTask(conversation: record, userMessageID: userID, userCreatedAt: userDate,
+                               status: status, opening: opening, tailID: tailID)
+    }
+
+    private nonisolated static func coordinatorReplyID(
+        owner: NSManagedObject, record: ConversationRecord, in context: NSManagedObjectContext
+    ) throws -> UUID? {
+        guard case .valid(let tail) = TailProjection.read(record.tailProjection, lastActivityAt: record.lastActivityAt),
+              tail.role == .agent else { return nil }
+        let end = NSFetchRequest<NSManagedObject>(entityName: "Message")
+        end.predicate = NSPredicate(format: "conversation == %@", owner)
+        end.fetchLimit = 1
+        end.sortDescriptors = [
+            NSSortDescriptor(key: "createdAt", ascending: false),
+            NSSortDescriptor(key: "id", ascending: false)
+        ]
+        guard let last = try context.fetch(end).first,
+              last.value(forKey: "role") as? String == "agent",
+              last.value(forKey: "id") as? UUID == tail.messageID,
+              let text = last.value(forKey: "text") as? String, !text.isEmpty else { return nil }
+        return tail.messageID
     }
 
     /// The live Work project identifiers (`liveProjectIDs(in:)`). One
@@ -3785,7 +4069,8 @@ actor ConversationStore {
         /// row out of the automatic pass rather than closing it.
         outputBoxKey: String? = nil,
         attachments: [AttachmentDraft] = [],
-        workMaterialInputs: [WorkDeskMaterialInput]? = nil
+        workMaterialInputs: [WorkDeskMaterialInput]? = nil,
+        coordinatorGuard: CoordinatorGuard? = nil
     ) async throws -> MessageRecord {
         if role == "user", usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         try await ensureLoaded()
@@ -3854,19 +4139,33 @@ actor ConversationStore {
         // envelope disagreeing with `lastActivityAt`.
         let written: (dedupeHit: MessageRecord?, stamp: Date)
         written = try await bgContext.perform { [bgContext] in
+            if coordinatorGuard != nil {
+                // Every append updates Conversation. Two concurrent devices
+                // may not share a database, but two writers of this store
+                // cannot both win against the same reviewed tail.
+                bgContext.mergePolicy = NSErrorMergePolicy
+                guard role == "user", attachments.isEmpty, workMaterialInputs == nil
+                else { throw CoordinatorStoreError.staleTask }
+            }
             if let suppliedID {
                 let probe = NSFetchRequest<NSManagedObject>(entityName: "Message")
                 probe.predicate = NSPredicate(format: "id == %@", suppliedID as CVarArg)
                 probe.fetchLimit = 1
                 if let existing = try bgContext.fetch(probe).first {
+                    guard coordinatorGuard == nil else { throw CoordinatorStoreError.staleTask }
                     return (MessageRecord(managedObject: existing), proposedNow)
                 }
             }
 
             let convoRequest = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
             convoRequest.predicate = NSPredicate(format: "id == %@", conversationID as CVarArg)
-            convoRequest.fetchLimit = 1
-            guard let conversation = try bgContext.fetch(convoRequest).first else {
+            convoRequest.fetchLimit = coordinatorGuard == nil ? 1 : 2
+            let rows = try bgContext.fetch(convoRequest)
+            if let coordinatorGuard {
+                guard rows.count == 1, let row = rows.first else { throw CoordinatorStoreError.staleTask }
+                try coordinatorGuard.validate(row, in: bgContext)
+            }
+            guard let conversation = rows.first else {
                 throw StoreError.conversationNotFound
             }
 

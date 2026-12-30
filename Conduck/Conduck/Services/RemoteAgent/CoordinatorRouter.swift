@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// A routing decision is scoped to the exact visible Coordinator chat, task
+// snapshots and eligible connections. The same choice table powers the app
+// and voice shortcut. Neither the gateway IDs nor last replies leave here.
+
+import Foundation
+
+@MainActor
+enum CoordinatorRouter {
+    static func route(text: String, roster: CoordinatorRoster,
+                      context: CoordinatorTaskContext) async throws -> CoordinatorRoute? {
+        let table = try Table(roster: roster, context: context)
+        guard let token = roster.token else { throw CoordinatorClientError.unauthorized }
+        try Task.checkCancellation()
+        let request = try CoordinatorClient.taskRequest(
+            text: text, roles: roster.eligible.compactMap(\.role),
+            tasks: table.topics, token: token
+        )
+        let decision = try await CoordinatorClient().evaluate(request, optionCount: table.count)
+        guard let route = table.resolve(decision) else { return nil }
+        return agreesWithNames(route, text: text, roster: roster) ? route : nil
+    }
+
+    /// The provider chooses among roles and can miss an explicit local
+    /// address. A conflicting name can veto the result, never authorize one.
+    static func agreesWithNames(_ route: CoordinatorRoute, text: String, roster: CoordinatorRoster) -> Bool {
+        guard roster.eligible.indices.contains(route.gatewayIndex) else { return false }
+        let destination = roster.eligible[route.gatewayIndex].ref
+        func words(_ input: String) -> String {
+            // A Latin name can be embedded in Japanese or Chinese without
+            // spaces. Keep whole Latin words so Pi never matches "picture".
+            input.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+                .replacingOccurrences(of: #"([\p{Han}\p{Hiragana}\p{Katakana}])"#,
+                                      with: " $1 ", options: .regularExpression)
+                .split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        }
+        let message = " " + words(text) + " "
+        for candidate in roster.candidates where candidate.ref != destination {
+            for name in [candidate.name, candidate.voiceName] {
+                let key = words(name)
+                guard !key.isEmpty else { continue }
+                if message.contains(" " + key + " ") { return false }
+            }
+        }
+        return true
+    }
+
+    struct Table {
+        private let gatewayCount: Int
+        private let tasks: [CoordinatorTaskRef]
+        private let automatic: Bool
+        let topics: [CoordinatorClient.Topic]
+        var count: Int { gatewayCount + topics.count }
+
+        init(roster: CoordinatorRoster, context: CoordinatorTaskContext) throws {
+            guard roster.issue == nil, context.valid else { throw CoordinatorClientError.invalidInput }
+            let choices = roster.eligible
+            gatewayCount = choices.count
+            let inputs = context.tasks.compactMap { task -> (CoordinatorTaskRef, CoordinatorClient.Topic)? in
+                guard let index = choices.firstIndex(where: { $0.ref.rawString == task.backend }),
+                      let seal = task.ref.seal,
+                      CoordinatorTasks.seal(id: task.ref.conversationID, snapshot: choices[index].snapshot) == seal else {
+                    return nil
+                }
+                return (task.ref, .init(index: index, opening: task.opening, active: task.active))
+            }.prefix(25 - choices.count)
+            tasks = inputs.map(\.0)
+            topics = inputs.map(\.1)
+            // Omitting a task (removed, changed or outside the label budget)
+            // can make an ambiguous request look deceptively unambiguous.
+            automatic = roster.automatic && !context.hasUnresolvedTasks && tasks.count == context.tasks.count
+        }
+
+        func resolve(_ decision: CoordinatorClient.Decision?) -> CoordinatorRoute? {
+            guard let decision, (0..<count).contains(decision.index),
+                  decision.probability >= (tasks.isEmpty ? 0.80 : 0.90) else { return nil }
+            let position = decision.index - gatewayCount
+            let canSend = automatic && decision.probability >= 0.95
+            guard position >= 0 else {
+                return .init(gatewayIndex: decision.index, task: nil, canSendAutomatically: canSend)
+            }
+            let topic = topics[position]
+            // If two jobs have identical first words, a confident score
+            // cannot tell which one the user meant. Let them choose.
+            let matches = topics.filter { $0.index == topic.index && $0.opening == topic.opening }
+            guard matches.count == 1 else { return nil }
+            return .init(gatewayIndex: topic.index, task: tasks[position], canSendAutomatically: canSend)
+        }
+    }
+}

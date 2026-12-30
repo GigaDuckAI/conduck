@@ -52,6 +52,21 @@ final class WatchDraftMintTests: XCTestCase {
         AutoSpeakMailbox.shared.clear()
     }
 
+    func testInterruptedCoordinatorQuestionCannotOverwriteTheNextPressOrReopenAfterDismissal() {
+        let display = CoordinatorWatchResult()
+        let previous = display.begin()
+        let question = CoordinatorShortcutCard(.ask(["Beacon", "Cedar"]))
+        XCTAssertTrue(display.show(question, for: previous))
+        let replacement = display.begin()
+        let cancelled = CoordinatorShortcutCard(.cancelled)
+        XCTAssertTrue(display.show(cancelled, for: replacement))
+        XCTAssertFalse(display.show(question, for: previous))
+        XCTAssertEqual(display.card?.title, cancelled.title)
+        display.close()
+        XCTAssertFalse(display.show(question, for: replacement))
+        XCTAssertNil(display.card)
+    }
+
     func testNonEmptyTranscriptMintsExactlyOneConversationOnCapturedRef() async throws {
         // The CAPTURED ref (the Ask hint) deliberately differs from the live
         // default — the mint must bind to the capture-time choice.
@@ -199,5 +214,267 @@ final class WatchDraftMintTests: XCTestCase {
         XCTAssertEqual(conversations.count, 1)
         XCTAssertNil(service.lastMintOutcome,
                      "A deferred hop must never stamp its mint with a draft's request id.")
+    }
+
+    // Coordinator receives its own phone-confirmed recipient. Its next step
+    // must not depend on the currently active thread or an ordinary Ask hint.
+    private func coordinatorFixture(pro: Bool = true) throws -> (WatchSettingsReader, CoordinatorVoiceOption) {
+        let reader = WatchSettingsReader(dependencies: .inMemory(),
+                                         proAccess: { ProAccessSnapshot(hasProAccess: pro) })
+        let url = try XCTUnwrap(URL(string: "https://office.example.invalid"))
+        reader.updateRemoteAgent(backend: .hermes, url: url, fingerprint: nil, authScheme: .none,
+                                 sessionID: nil, timestamp: 1)
+        let recipient = try XCTUnwrap(CoordinatorVoiceOption(
+            ref: "hermes", name: "Office", url: url, token: nil, authScheme: .none, model: nil, cert: nil
+        ))
+        return (reader, recipient)
+    }
+
+    func testCoordinatorConfirmationStartsOneBoundChatWithoutRetargetingQuickCapture() async throws {
+        let (reader, recipient) = try coordinatorFixture()
+        let previous = try await store.createConversation(backend: "openclaw")
+        WatchSettingsReader.shared.recordActiveConversation(previous.id)
+        let draft = "Check the office server."
+        var submissions = 0
+        let newID = try await service.sendCoordinatorDraft(draft, to: recipient, settings: reader) { delivery in
+            submissions += 1
+            XCTAssertTrue(delivery.canDispatch())
+            XCTAssertEqual(delivery.recipient.ref, "hermes")
+            XCTAssertEqual(delivery.text, draft)
+            XCTAssertEqual(delivery.inputMode, .voice)
+            XCTAssertTrue(delivery.history.turns.isEmpty)
+            let turns = try await self.store.fetchMessages(for: delivery.conversationID)
+            XCTAssertEqual(turns.map(\.id), [delivery.messageID])
+            XCTAssertEqual(turns.first?.text, draft)
+            XCTAssertEqual(turns.first?.status, "sending")
+            // A second press cannot take ownership while the first is being enqueued.
+            do {
+                _ = try await self.service.sendCoordinatorDraft(draft, to: recipient, settings: reader) { _ in
+                    XCTFail("A busy wrist must not submit twice.")
+                }
+                XCTFail("A busy wrist must refuse the second confirmation.")
+            } catch AppError.remoteAgentNotConfigured {}
+        }
+        XCTAssertEqual(submissions, 1)
+        XCTAssertNotEqual(newID, previous.id)
+        let chats = try await store.fetchConversations()
+        XCTAssertEqual(chats.count, 2)
+        XCTAssertEqual(chats.first(where: { $0.id == newID })?.backend, "hermes")
+        XCTAssertEqual(chats.first(where: { $0.id == newID })?.coordinatorID, ConversationRecord.coordinatorHomeID)
+        XCTAssertEqual(service.inFlightConversationID, newID)
+        XCTAssertEqual(WatchSettingsReader.shared.resolveActiveConversationID(), previous.id)
+    }
+
+    private func answeredTask(
+        _ recipient: CoordinatorVoiceOption, group: UUID? = ConversationRecord.coordinatorHomeID, backend: String = "hermes",
+        question: String = "Check office disk usage.", answer: String = "Disk usage is 87%."
+    ) async throws -> CoordinatorTaskRef {
+        let id = UUID()
+        let seal = CoordinatorTasks.seal(id: id, destination: recipient.destination)
+        let row = try await store.createConversation(id: id, backend: backend,
+                                                     coordinatorID: group, coordinatorSeal: group == nil ? nil : seal)
+        _ = try await store.appendMessage(role: "user", text: question, conversationID: row.id,
+                                          sourceDevice: "watch-voice", status: "sent")
+        let reply = try await store.appendMessage(role: "agent", text: answer, conversationID: row.id,
+                                                  sourceDevice: "watch-voice")
+        return CoordinatorTaskRef(conversationID: row.id, tailID: reply.id, seal: seal)
+    }
+
+    func testCoordinatorResumesOnlySelectedTaskWithExactHistoryAndLeavesOrdinaryPointerAlone() async throws {
+        let (reader, recipient) = try coordinatorFixture()
+        let target = try await answeredTask(recipient)
+        let sibling = try await answeredTask(recipient, question: "Any mail?", answer: "Three invoices.")
+        let direct = try await answeredTask(recipient, group: nil, question: "Dinner?", answer: "Tuesday.")
+        WatchSettingsReader.shared.recordActiveConversation(direct.conversationID)
+        let id = try await service.sendCoordinatorDraft(
+            "And yesterday?", to: recipient, resuming: target, fromComposer: true, settings: reader
+        ) { delivery in
+            let current = await delivery.isCurrent()
+            XCTAssertTrue(current)
+            XCTAssertEqual(delivery.conversationID, target.conversationID)
+            XCTAssertEqual(delivery.inputMode, .text)
+            XCTAssertEqual(delivery.history.turns.map(\.role), ["user", "assistant"])
+            XCTAssertEqual(delivery.history.turns.map(\.content), ["Check office disk usage.", "Disk usage is 87%."])
+            XCTAssertEqual(delivery.text, "And yesterday?")
+        }
+        XCTAssertEqual(id, target.conversationID)
+        XCTAssertEqual(service.inFlightConversationID, target.conversationID)
+        XCTAssertEqual(WatchSettingsReader.shared.resolveActiveConversationID(), direct.conversationID)
+        let siblingMessages = try await store.fetchMessages(for: sibling.conversationID)
+        XCTAssertEqual(siblingMessages.count, 2)
+        let messages = try await store.fetchMessages(for: target.conversationID)
+        XCTAssertEqual(messages.map(\.text), ["Check office disk usage.", "Disk usage is 87%.", "And yesterday?"])
+        XCTAssertEqual(messages.last?.sourceDevice, "watch-text")
+        let tasks = try await store.fetchCoordinatorConversations()
+        XCTAssertEqual(Set(tasks.map(\.id)), Set([target.conversationID, sibling.conversationID]))
+    }
+
+    func testCoordinatorCannotReplayHistoryAfterAValidNewServerReplacesTheOldOne() async throws {
+        let (reader, recipient) = try coordinatorFixture()
+        let task = try await answeredTask(recipient)
+        let url = try XCTUnwrap(URL(string: "https://replacement.example.invalid"))
+        reader.updateRemoteAgent(backend: .hermes, url: url, fingerprint: nil, authScheme: .none,
+                                 sessionID: nil, timestamp: 2)
+        let replacement = try XCTUnwrap(CoordinatorVoiceOption(
+            ref: recipient.ref, name: recipient.name, url: url, token: nil, authScheme: .none, model: nil, cert: nil
+        ))
+        XCTAssertNotNil(reader.coordinatorConfig(for: replacement))
+        do {
+            _ = try await service.sendCoordinatorDraft(
+                "And yesterday?", to: replacement, resuming: task, settings: reader
+            ) { _ in XCTFail("The same ref and alias are insufficient to share the old history.") }
+            XCTFail("The task belongs to the previous server.")
+        } catch CoordinatorVoiceProblem.changed {}
+        let rows = try await store.fetchMessages(for: task.conversationID)
+        XCTAssertEqual(rows.map(\.role), ["user", "agent"])
+        XCTAssertEqual(service.state, .idle)
+    }
+
+    func testOpeningATaskDirectlyCannotBypassItsOriginalDestinationAfterAssembly() async throws {
+        let (reader, recipient) = try coordinatorFixture()
+        let task = try await answeredTask(recipient)
+        let stored = try await store.fetchConversation(id: task.conversationID)
+        let row = try XCTUnwrap(stored)
+        let direct = try await store.createConversation(backend: recipient.ref)
+        let incomplete = try await store.createConversation(
+            backend: recipient.ref, coordinatorID: ConversationRecord.coordinatorHomeID
+        )
+        XCTAssertNotNil(reader.directConfig(for: row))
+        XCTAssertNil(reader.directConfig(for: incomplete), "Partial sync cannot authorize a send.")
+        XCTAssertNil(CoordinatorWatchAction.directGate(for: direct, store: store, settings: reader))
+        let gate = try XCTUnwrap(CoordinatorWatchAction.directGate(for: row, store: store, settings: reader))
+        let matched = await gate()
+        XCTAssertTrue(matched)
+        let replacement = try XCTUnwrap(URL(string: "https://replacement.example.invalid"))
+        reader.updateRemoteAgent(backend: .hermes, url: replacement, fingerprint: nil, authScheme: .none,
+                                 sessionID: nil, timestamp: 2)
+        XCTAssertEqual(reader.directConfig(for: direct)?.url, replacement)
+        XCTAssertNil(reader.directConfig(for: row), "The reconfigured slot cannot receive a prior task.")
+        let changed = await gate()
+        XCTAssertFalse(changed, "An already assembled request must be refused at the last gate too.")
+    }
+
+    func testCoordinatorOnlyStagesTheMatchingVoiceReplyOnceWhenReadAloudIsOn() async throws {
+        let (reader, recipient) = try coordinatorFixture()
+        let key = Constants.watchReadRepliesAloudKey
+        let oldPreference = TestStores.defaults.object(forKey: key)
+        defer {
+            if let oldPreference { TestStores.defaults.set(oldPreference, forKey: key) }
+            else { TestStores.defaults.removeObject(forKey: key) }
+        }
+        let mailbox = AutoSpeakMailbox.shared
+        for (composer, enabled) in [(true, true), (false, false), (false, true)] {
+            WatchSettingsReader.shared.cacheReadRepliesAloud(enabled)
+            let task = try await answeredTask(recipient)
+            let id = try await service.sendCoordinatorDraft(
+                "And yesterday?", to: recipient, resuming: task, fromComposer: composer, settings: reader
+            ) { _ in }
+            let lateSibling = UUID()
+            service.handleBackgroundReply("Other topic", conversationID: lateSibling, messageID: UUID())
+            XCTAssertNil(mailbox.pending)
+            XCTAssertEqual(service.inFlightConversationID, id)
+            let answerID = UUID()
+            service.handleBackgroundReply("81% yesterday.", conversationID: id, messageID: answerID)
+            if !composer && enabled {
+                XCTAssertEqual(mailbox.pending?.messageID, answerID)
+                XCTAssertEqual(mailbox.pending?.text, "81% yesterday.")
+                XCTAssertFalse(mailbox.consume(matching: lateSibling))
+                XCTAssertTrue(mailbox.consume(matching: id))
+                XCTAssertFalse(mailbox.consume(matching: id))
+            } else {
+                XCTAssertNil(mailbox.pending)
+            }
+            XCTAssertEqual(service.state, .idle)
+        }
+    }
+
+    func testCoordinatorRefusesCrossGroupStaleAndMissingTasksWithoutEnteringTheUploader() async throws {
+        let (reader, recipient) = try coordinatorFixture()
+        let direct = try await answeredTask(recipient, group: nil)
+        let otherGroup = try await answeredTask(recipient, group: UUID())
+        let otherGateway = try await answeredTask(recipient, backend: "openclaw")
+        let busy = try await answeredTask(recipient)
+        _ = try await store.appendMessage(role: "user", text: "Newer", conversationID: busy.conversationID,
+                                          sourceDevice: "iphone", status: "sending")
+        let removed = try await answeredTask(recipient)
+        try await store.deleteConversation(id: removed.conversationID)
+        let before = try await store.fetchConversations()
+        for task in [direct, otherGroup, otherGateway, busy, removed] {
+            do {
+                _ = try await service.sendCoordinatorDraft(
+                    "And yesterday?", to: recipient, resuming: task, settings: reader
+                ) { _ in XCTFail("No upload expected.") }
+                XCTFail("The reviewed task is unavailable.")
+            } catch CoordinatorVoiceProblem.changed {}
+            XCTAssertEqual(service.state, .idle)
+            XCTAssertNil(service.inFlightConversationID)
+        }
+        let after = try await store.fetchConversations()
+        XCTAssertEqual(Set(before.map(\.id)), Set(after.map(\.id)))
+    }
+
+    func testCoordinatorCompetingTurnAfterAssemblyClosesOnlyTheReviewedDelivery() async throws {
+        let (reader, recipient) = try coordinatorFixture()
+        let target = try await answeredTask(recipient)
+        do {
+            _ = try await service.sendCoordinatorDraft(
+                "And yesterday?", to: recipient, resuming: target, settings: reader
+            ) { delivery in
+                _ = try await self.store.appendMessage(role: "user", text: "Concurrent turn",
+                    conversationID: target.conversationID, sourceDevice: "iphone", status: "sending")
+                let accepted = await delivery.isCurrent()
+                XCTAssertFalse(accepted)
+                throw AppError.remoteAgentNotConfigured
+            }
+            XCTFail("Concurrent history invalidates the prepared request.")
+        } catch AppError.remoteAgentNotConfigured {}
+        let turns = try await store.fetchMessages(for: target.conversationID)
+        XCTAssertEqual(turns.suffix(2).map(\.status), ["failed", "sending"])
+        XCTAssertEqual(service.state, .idle)
+    }
+
+    func testCoordinatorCannotBorrowAnAskHintOrSendWithAnExpiredEntitlement() async throws {
+        let (reader, recipient) = try coordinatorFixture()
+        let (expired, _) = try coordinatorFixture(pro: false)
+        reader.setPendingInAppNewConversationBackend("openclaw")
+        for settings in [reader, expired] {
+            do {
+                _ = try await service.sendCoordinatorDraft("Check logs.", to: recipient, settings: settings) { _ in
+                    XCTFail("No upload expected.")
+                }
+                XCTFail("An ordinary Ask or absent local entitlement must block admission.")
+            } catch AppError.remoteAgentNotConfigured {}
+        }
+        XCTAssertEqual(reader.peekPendingInAppNewConversationBackend(), "openclaw")
+        let chats = try await store.fetchConversations()
+        XCTAssertTrue(chats.isEmpty)
+    }
+
+    func testCoordinatorRefusesRepointedSlotBeforeMintAndAfterSaving() async throws {
+        let (reader, recipient) = try coordinatorFixture()
+        let changed = try XCTUnwrap(URL(string: "https://other.example.invalid"))
+        do {
+            _ = try await service.sendCoordinatorDraft("Check logs.", to: recipient, settings: reader) { delivery in
+                XCTAssertTrue(delivery.canDispatch())
+                reader.updateRemoteAgent(backend: .hermes, url: changed, fingerprint: nil,
+                                         authScheme: .none, sessionID: nil, timestamp: 2)
+                XCTAssertFalse(delivery.canDispatch(), "The last pre-POST check must reject a replacement.")
+                throw AppError.remoteAgentNotConfigured
+            }
+            XCTFail("A changed connection cannot be sent to.")
+        } catch AppError.remoteAgentNotConfigured {}
+        XCTAssertEqual(service.state, .idle)
+        do {
+            _ = try await service.sendCoordinatorDraft("Check logs.", to: recipient, settings: reader) { _ in
+                XCTFail("A stale recipient reached the uploader.")
+            }
+            XCTFail("The stale option must be rejected before mint.")
+        } catch AppError.remoteAgentNotConfigured {}
+        let chats = try await store.fetchConversations()
+        XCTAssertEqual(chats.count, 1)
+        let id = try XCTUnwrap(chats.first?.id)
+        let turns = try await store.fetchMessages(for: id)
+        XCTAssertEqual(turns.count, 1)
+        XCTAssertEqual(turns.first?.status, "failed")
     }
 }
