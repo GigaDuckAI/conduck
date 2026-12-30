@@ -718,7 +718,7 @@ struct WorkboardCaptureCanvas: View {
                     defaultValue: "Added to Work. Nothing was sent."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 if viewModel.notice == nil {
-                    viewModel.workspaceStatus = WorkboardTransientStatus(message: message)
+                    viewModel.workspaceStatus = WorkboardTransientStatus(message: message, captureScope: capturedScope)
                 }
                 AccessibilityAnnouncer.announce(message)
             }

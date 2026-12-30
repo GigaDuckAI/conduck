@@ -338,11 +338,31 @@ struct WorkboardPresentationModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.workDeskCanSendAnywhere) private var canSendAnywhere
 
+    @Environment(AppReviewSession.self) private var reviewSession: AppReviewSession?
+    @State private var reviewOwner = UUID()
+
     private var tutorial: WorkboardTutorialSession { viewModel.tutorialSession }
+
+    // Only offer a save milestone on the desk where the item landed.
+    // Work conversations have their own reply and playback opportunities.
+    private var visibleDesk: WorkDeskScope? {
+        let workspace = viewModel.deskWorkspace
+        guard isActive, canSendAnywhere, scenePhase == .active, viewModel.notice == nil,
+              !workspace.blocksWorkTourPresentation, !workspace.isSearching,
+              !workspace.isShowingConversation, !workspace.isSelecting else { return nil }
+        return workspace.scope
+    }
 
     func body(content: Content) -> some View {
         content
-            .appReviewBusy(tutorial.isPresented(tutorialAvailability))
+            .appReviewBusy(tutorial.isPresented(tutorialAvailability)
+                || (isActive && viewModel.workspaceStatus?.kind == .conflict))
+            .onChange(of: visibleDesk) { _, _ in reviewSession?.cancel(owner: reviewOwner) }
+            .onChange(of: viewModel.workspaceStatus) { _, status in
+                guard let desk = visibleDesk, status?.captureScope == desk else { return }
+                reviewSession?.completed(.workSave, owner: reviewOwner)
+            }
+            .onDisappear { reviewSession?.cancel(owner: reviewOwner) }
             .sheet(isPresented: tutorialIsPresented) {
                 WorkboardTutorialView(session: tutorial, onDone: acknowledgeTutorial)
                     .onAppear { tutorial.didPresent() }

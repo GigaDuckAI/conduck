@@ -311,6 +311,14 @@ struct IpadSettingsView: View {
             // back to `selection` on a "Keep Editing".
             .disabled(showingDiscardConfirm)
 
+            // Outside the selection list so opening the store leaves the
+            // current editor intact. About already has its own review row.
+            if selection != .about {
+                AppReviewLink(inSidebar: true)
+                    .buttonStyle(.plain)
+                    .disabled(showingDiscardConfirm || viewModel.editorHasUnsavedChanges)
+            }
+
             Divider().overlay(AppColors.border)
 
             // macOS-style bottom Done bar (mirrors `MacSettingsView`).

@@ -204,8 +204,19 @@ struct ConversationThreadView: View {
             }
         }
         #if os(iOS) || os(macOS)
+        .modifier(AppReviewChatActivity(
+            active: workbenchDestinationIsActive, atBottom: isAtBottom,
+            liveReplyID: viewModel.foregroundReplyID, latest: viewModel.messages.last,
+            speaker: speaker, savedToWork: workCaptureNotice?.completedSaveID
+        ))
         .appReviewBusy(workbenchDestinationIsActive && (
-            speaker.state != .idle || viewModel.isAwaitingReply || viewModel.isLoading
+            // Read markers can trigger a background reload of the same
+            // messages. Only the initial load interrupts the quiet period.
+            speaker.state != .idle || viewModel.isAwaitingReply
+                || (viewModel.isLoading && !viewModel.hasLoadedInitialMessages)
+                || viewModel.loadError != nil || viewModel.sendError != nil
+                || voiceRefusal != nil || workCaptureBlocksReview
+                || viewModel.messages.last?.status == "failed" || !viewModel.boundGatewayAvailable
                 || viewModel.showsGatewayWaitIndicator || showingCloneTargets
                 || showingFileSetup || reviewingRefusals != nil
                 || filePreview.previewURL != nil || viewModel.showingGatewaySheet
@@ -455,6 +466,13 @@ struct ConversationThreadView: View {
             attemptAutoSpeak()
         }
         #endif
+    }
+
+    // Successful notices disappear after five seconds, before the quiet
+    // interval ends. VoiceOver keeps the notice open until dismissed.
+    private var workCaptureBlocksReview: Bool {
+        guard let workCaptureNotice else { return false }
+        return voiceOverEnabled || workCaptureNotice.completedSaveID == nil
     }
 
     private var activeGatewaySheet: Binding<Bool> {
@@ -1620,6 +1638,7 @@ struct MessageWorkCaptureNotice: Identifiable, Equatable {
     let itemID: UUID?
     let message: String
     let isError: Bool
+    private(set) var completedSaveID: UUID?
 
     init(itemID: UUID?, message: String, isError: Bool) {
         self.itemID = itemID
@@ -1672,6 +1691,10 @@ struct MessageWorkCaptureNotice: Identifiable, Equatable {
                 : String(localized: "workboard.chatCapture.saved", defaultValue: "Added to Work. Nothing was sent.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         }
         self.init(itemID: receipt.itemID, message: detail, isError: false)
+        if !receipt.wasAlreadyCaptured, receipt.failedMaterialCount == 0,
+           receipt.refusedMaterialCount == 0, receipt.referencedOnlyMaterialCount == 0 {
+            completedSaveID = id
+        }
     }
 }
 

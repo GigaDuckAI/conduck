@@ -322,6 +322,27 @@ final class ConversationDetailInFlightDerivationTests: XCTestCase {
         XCTAssertFalse(reporter.shouldPublish(sent: 90_001, at: now.addingTimeInterval(0.11)))
     }
 
+    func testOnlyMainWindowRetryExposesItsReplyAsAReviewOpportunity() async throws {
+        let store = ConversationStore(inMemory: true)
+        for popover in [true, false] {
+            let conversation = try await store.createConversation(backend: "openclaw")
+            let message = try await store.appendMessage(
+                role: "user", text: "caption", conversationID: conversation.id,
+                sourceDevice: "mac", status: "failed"
+            )
+            let sender = makeViewModel(conversation.id)
+            let claimed = await sender.claimRetry(
+                message, omittingPhotos: false, fromPopover: popover, store: store
+            )
+            XCTAssertTrue(claimed)
+            let turn = try XCTUnwrap(sender.liveTurn)
+            XCTAssertEqual(sender.foregroundReplyID, popover ? nil : turn.replyMessageID)
+            let reopened = makeViewModel(conversation.id)
+            XCTAssertEqual(reopened.liveTurn, turn)
+            XCTAssertNil(reopened.foregroundReplyID)
+        }
+    }
+
     func testBusyThreadCannotEnablePhotoOmissionThroughAStaleRetry() async throws {
         let store = ConversationStore(inMemory: true)
         let conversation = try await store.createConversation(backend: "openclaw")

@@ -378,7 +378,7 @@ struct MessageComposerBar: View {
     var body: some View {
         composerStack
         .appReviewBusy(workbenchDestinationIsActive && (
-            captureActive || hasSendableContent || activeGatewayStages > 0
+            recorder.state != .idle || hasSendableContent || !attachments.isEmpty || activeGatewayStages > 0
                 || attachmentDispatchInProgress || showingPhotosPicker
                 || showingFileImporter || showingSetupGuide || !pendingLargeFiles.isEmpty
         ))

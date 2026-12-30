@@ -9,6 +9,7 @@ import SwiftUI
 
 struct CoordinatorTimeline: View {
     let rows: [CoordinatorChat.Row]
+    let liveReplyID: UUID?
     let customs: [CustomGateway]
     let hasMore: Bool
     let loadMore: () -> Void
@@ -105,7 +106,11 @@ struct CoordinatorTimeline: View {
                 }
             }
         }
-        .appReviewBusy(isActive && speaker.state != .idle)
+        .modifier(AppReviewChatActivity(
+            active: isActive, atBottom: atBottom, liveReplyID: liveReplyID,
+            latest: rows.last?.message, speaker: speaker
+        ))
+        .appReviewBusy(isActive && (speaker.state != .idle || rows.last?.message.status == "failed"))
         .onChange(of: isActive) { _, active in if !active && speaker.state != .idle { speaker.stop() } }
         .onDisappear { if speaker.state != .idle { speaker.stop() } }
     }

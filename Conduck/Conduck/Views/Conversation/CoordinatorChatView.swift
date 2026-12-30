@@ -48,7 +48,8 @@ private struct CoordinatorDetail: View {
             }
             if !chat.rows.isEmpty {
                 CoordinatorTimeline(
-                    rows: chat.rows, customs: navigation.customs, hasMore: chat.hasMore,
+                    rows: chat.rows, liveReplyID: chat.sendingVM?.foregroundReplyID,
+                    customs: navigation.customs, hasMore: chat.hasMore,
                     loadMore: { Task { await chat.reload(more: true) } },
                     onReply: { row in chat.reply(to: row) },
                     onOpenTask: { if !chat.locked { onOpenTask($0) } }
@@ -61,6 +62,8 @@ private struct CoordinatorDetail: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) { input }
+        // Setup errors and the routing decision replace the composer.
+        .appReviewBusy(isActive && (navigation.issue != nil || chat.lockedForSend || chat.showsChoices))
         .sheet(isPresented: $chat.showsChoices, onDismiss: {
             if case .manual = chat.review?.phase { chat.dismissReview() }
         }) {

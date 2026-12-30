@@ -78,7 +78,7 @@ struct CoordinatorComposer: View {
         #else
         .background(compact ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.clear))
         #endif
-        .appReviewBusy(isActive && (hasDraft || isBusy || captureID != nil))
+        .appReviewBusy(isActive && (hasDraft || captureID != nil || recorder.state != .idle))
         .disabled(!isActive)
         .onChange(of: isActive) { _, active in if !active { endCapture() } }
         // A hardware abort can end the recording without a Stop result.

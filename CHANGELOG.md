@@ -8,7 +8,9 @@ for the version available on your device.
 Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
-## [2.1-27] — pending
+## [2.1-27] — simpler setup and tutorials that fit your screen
+
+[Changes since build 26](https://github.com/GigaDuckAI/conduck/compare/v2.1-26...v2.1-27)
 
 - **Settings → Personal AI → My connections** brings all saved connections
   together, including ones still syncing. Built-in connections can have
@@ -17,6 +19,14 @@ from 1.2 to 1.5.
   **Connect a server** and **Use OpenRouter**. The server path lets you paste
   or scan a setup code, enter an address or get setup help. Find server-specific
   settings under **Help me set up my server → Manual presets**.
+- **Setup and Work tutorials** keep actions close to short instructions
+  and let you scroll longer ones. Wide windows can show steps side by side.
+  Apple Watch instructions also adapt to the available space.
+- **Write a Review** is available in Settings and About in the App Store version.
+  After three days of use, Conduck waits for a pause after a reply, playback
+  or a save to Work. Continuing to interact cancels the pending request.
+  Conduck may ask once more after at least 120 days and 10 more days of use.
+  Choosing Write a Review stops automatic requests on that device.
 
 ## [2.1-26] — all features free, Coordinator and updated controls
 

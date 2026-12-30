@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The main app counts local active days and offers Apple's native review UI
-// once, from day three onward. A quiet foreground interval is required; normal
-// loading/interaction restarts the delay. Busy readings come from the existing
-// visible views through one Boolean preference, never from a second audio
-// state machine. Watch, CarPlay and the menu-bar popover never mount this host.
+// Only a completed foreground task can start a quiet interval. Descendants
+// publish their busy state and report completions to this window's session.
+// Watch, CarPlay and the menu-bar popover never mount this host.
 
 import SwiftUI
 import StoreKit
@@ -38,11 +36,9 @@ private struct AppReviewRequestModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appearsActive) private var appearsActive
     @State private var busy = false
-    @State private var pending: Task<Void, Never>?
-    @State private var attemptedThisVisit = false
-    @State private var requestID = UUID()
+    @State private var session = AppReviewSession()
     #if os(macOS)
-    @State private var scrollMonitor: Any?
+    @State private var interactionMonitor: Any?
     #endif
 
     private var foreground: Bool { scenePhase == .active && appearsActive }
@@ -56,79 +52,50 @@ private struct AppReviewRequestModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let opportunity = session.pending
         content
+            .environment(session)
             .onPreferenceChange(AppReviewBusyPreference.self) { value in
                 busy = value
-                cancelDelay()
-                scheduleIfQuiet()
+                if value { session.cancel() }
             }
-            .onAppear {
-                beginForegroundVisit()
-                installScrollMonitor()
+            .onChange(of: foreground, initial: true) { _, active in
+                if active { beginForegroundVisit() }
+                else { endForegroundVisit() }
             }
-            .onChange(of: foreground) { _, active in
-                if active {
-                    beginForegroundVisit()
-                    installScrollMonitor()
-                } else {
-                    cancelDelay()
-                    removeScrollMonitor()
-                }
-            }
-            .onDisappear {
-                cancelDelay()
-                removeScrollMonitor()
-            }
-            // A person reading/scrolling or operating a control gets a fresh
-            // quiet interval after that interaction ends.
+            .onDisappear { endForegroundVisit() }
             .simultaneousGesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in cancelDelay() }
-                .onEnded { _ in scheduleIfQuiet() })
+                .onChanged { _ in session.cancel() })
             .onKeyPress { _ in
-                cancelDelay()
-                scheduleIfQuiet()
+                session.cancel()
                 return .ignored
+            }
+            .task(id: opportunity) {
+                guard let opportunity else { return }
+                do { try await Task.sleep(for: opportunity.milestone.quietPeriod) }
+                catch { return }
+                await session.requestIfQuiet(
+                    opportunity, canPresent: { canPresent },
+                    isProduction: { await AppReviewDistribution.isProduction() }
+                ) {
+                    // StoreKit never confirms display. Claim across windows
+                    // immediately before calling it, including a manual handoff
+                    // on another window during the quiet interval.
+                    if AppReviewUsage.shared.claimRequest() { requestReview() }
+                }
             }
     }
 
     private func beginForegroundVisit() {
-        cancelDelay()
-        guard enabled, foreground else { return }
-        attemptedThisVisit = false
+        guard enabled else { return }
         AppReviewUsage.shared.recordActiveDay()
-        scheduleIfQuiet()
+        session.beginVisit(eligible: AppReviewUsage.shared.isEligible)
+        installInteractionMonitor()
     }
 
-    private func scheduleIfQuiet() {
-        guard enabled, foreground, !busy, !attemptedThisVisit,
-              pending == nil, AppReviewUsage.shared.isEligible else { return }
-        let id = UUID()
-        requestID = id
-        pending = Task { @MainActor in
-            do { try await Task.sleep(for: .seconds(25)) } catch { return }
-            guard !Task.isCancelled, requestID == id else { return }
-            guard canPresent else {
-                pending = nil
-                return
-            }
-            // TestFlight/local installs do not spend the local once-only flag.
-            // Read the store only after local eligibility and a quiet interval.
-            let production = await AppReviewDistribution.isProduction()
-            guard !Task.isCancelled, requestID == id else { return }
-            guard production else {
-                attemptedThisVisit = true
-                pending = nil
-                return
-            }
-            guard canPresent else {
-                pending = nil
-                return
-            }
-            attemptedThisVisit = true
-            pending = nil
-            guard AppReviewUsage.shared.claimRequest() else { return }
-            requestReview()
-        }
+    private func endForegroundVisit() {
+        session.endVisit()
+        removeInteractionMonitor()
     }
 
     @Environment(\.requestReview) private var requestReview
@@ -139,33 +106,26 @@ private struct AppReviewRequestModifier: ViewModifier {
             && !SpeechExclusivity.shared.isRecordingActive
     }
 
-    private func cancelDelay() {
-        guard pending != nil else { return }
-        requestID = UUID()
-        pending?.cancel()
-        pending = nil
-    }
-
-    private func installScrollMonitor() {
+    private func installInteractionMonitor() {
         #if os(macOS)
-        guard enabled, foreground, scrollMonitor == nil else { return }
-        // Mouse wheels and trackpad momentum are NSEvent scrollWheel events,
-        // not SwiftUI drags. Observe only this host's existing anchored window,
-        // pass every event through unchanged, and remove the monitor on exit.
-        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+        guard enabled, foreground, interactionMonitor == nil else { return }
+        // Include trackpad momentum and keys consumed by native text views.
+        // Pass every event through unchanged and stop observing on exit.
+        interactionMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.scrollWheel, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { event in
             guard let window = anchor.presentationView?.window,
                   event.window === window else { return event }
-            cancelDelay()
-            scheduleIfQuiet()
+            session.cancel()
             return event
         }
         #endif
     }
 
-    private func removeScrollMonitor() {
+    private func removeInteractionMonitor() {
         #if os(macOS)
-        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
-        scrollMonitor = nil
+        if let interactionMonitor { NSEvent.removeMonitor(interactionMonitor) }
+        interactionMonitor = nil
         #endif
     }
 }

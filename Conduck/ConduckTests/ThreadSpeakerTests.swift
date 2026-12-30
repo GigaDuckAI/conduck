@@ -303,6 +303,7 @@ final class ThreadSpeakerTests: XCTestCase {
         // `messageID == speakingMessageID` guard inside ThreadSpeaker must
         // discard it — it must NOT clear the second turn's active state.
         firstTurn.fireDone()
+        XCTAssertEqual(speaker.finishedPlaybackCount, 0)
 
         XCTAssertEqual(speaker.speakingMessageID, second,
                        "A stale callback from the superseded turn must NOT change the active bubble.")
@@ -317,6 +318,7 @@ final class ThreadSpeakerTests: XCTestCase {
 
         // The LEGITIMATE terminal for the second turn still returns to idle.
         player.fireDone()
+        XCTAssertEqual(speaker.finishedPlaybackCount, 1)
         XCTAssertEqual(speaker.speakState(for: second), .idle)
         XCTAssertNil(speaker.speakingMessageID)
     }

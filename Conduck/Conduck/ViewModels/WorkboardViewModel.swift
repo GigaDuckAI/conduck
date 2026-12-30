@@ -384,6 +384,8 @@ struct WorkboardTransientStatus: Identifiable, Equatable {
     let id = UUID()
     let message: String
     var kind: Kind = .confirmation
+    // An import can finish after the person opens another project.
+    var captureScope: WorkDeskScope?
 }
 
 /// Progress of the one import batch the desk can be running. There is a single
@@ -969,7 +971,8 @@ final class WorkboardViewModel {
         importState = nil
         let report = WorkboardImportReport(addedCount: added, failedCount: failed)
         if announcesResult {
-            presentImportReport(report)
+            let scope = projectID.map(WorkDeskScope.project) ?? .all
+            presentImportReport(report, captureScope: savedOutsideProject ? nil : scope)
         } else if report.hasFailures {
             presentCaptureFailure(
                 firstFailure ?? WorkboardLiveRepositoryError.missingPayload
@@ -1006,7 +1009,7 @@ final class WorkboardViewModel {
         )
     }
 
-    func presentImportReport(_ report: WorkboardImportReport) {
+    func presentImportReport(_ report: WorkboardImportReport, captureScope: WorkDeskScope? = nil) {
         guard report.addedCount > 0 || report.failedCount > 0 else { return }
         if report.failedCount == 0 {
             let message: String
@@ -1024,7 +1027,7 @@ final class WorkboardViewModel {
                     Int64(report.addedCount)
                 )
             }
-            workspaceStatus = WorkboardTransientStatus(message: message)
+            workspaceStatus = WorkboardTransientStatus(message: message, captureScope: captureScope)
             AccessibilityAnnouncer.announce(message)
         } else {
             notice = WorkboardNotice(

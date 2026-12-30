@@ -879,7 +879,7 @@ final class ConversationDetailViewModel {
     /// A method rather than a `didSet` on `inFlightStartedAt`: `@Observable`
     /// rewrites stored properties into accessors, so a property observer there is
     /// a compile hazard, not a hook.
-    private func beginInFlight(userMessageID: UUID, at date: Date = Date()) {
+    private func beginInFlight(userMessageID: UUID, fromPopover: Bool, at date: Date = Date()) {
         // The accepted turn is live from here; the composer's hold hands over
         // to the Stop control in the same pass.
         isPreparingLiveTurn = false
@@ -887,6 +887,7 @@ final class ConversationDetailViewModel {
         // The exact handle owns a transient draft across navigation. A
         // sibling window may observe and stop it, never take over dispatch.
         inFlightTurn = ConverseTurnHandle(userMessageID: userMessageID, startedAt: date)
+        foregroundReplyID = fromPopover ? nil : inFlightTurn?.replyMessageID
         inFlightClaim = InFlightTurnRegistry.shared.noteBegan(
             conversationID, lane: .viewModel, isCancellable: true, turn: inFlightTurn, at: date)
         #if os(macOS)
@@ -911,6 +912,7 @@ final class ConversationDetailViewModel {
         inFlightTurn?.clearReplyDraft()
         inFlightTurn?.cancelForeground = nil
         inFlightTurn = nil
+        foregroundReplyID = nil
         if let token = inFlightClaim { InFlightTurnRegistry.shared.noteEnded(token) }
         inFlightClaim = nil
     }
@@ -918,6 +920,12 @@ final class ConversationDetailViewModel {
     /// Only the originating VM may pass its handle into the transport. A
     /// re-opened VM can still read progress and stop the exact same attempt.
     private var inFlightTurn: ConverseTurnHandle?
+
+    /// Match the eventual saved reply only to a send from this model. A
+    /// registry entry from another window or a quick capture isn't a task
+    /// completed here, even if it updates the same transcript.
+    private(set) var foregroundReplyID: UUID?
+
     var liveTurn: ConverseTurnHandle? {
         inFlightTurn ?? InFlightTurnRegistry.shared.activeTurn(conversationID)
     }
@@ -4469,7 +4477,7 @@ final class ConversationDetailViewModel {
         // here, and claims the conversation in `InFlightTurnRegistry` so the list
         // row, the quit guard, and any VM minted for this thread later see the
         // same turn.
-        beginInFlight(userMessageID: userMessageID)
+        beginInFlight(userMessageID: userMessageID, fromPopover: surfacesInPopover)
         let streaming = wantsStream(for: snapshot.ref, fromPopover: surfacesInPopover)
         let streamAttempt = streaming ? userRecord.deliveryAttemptID : nil
         if let attempt = streamAttempt {
@@ -5156,6 +5164,7 @@ final class ConversationDetailViewModel {
     func claimRetry(
         _ message: MessageRecord,
         omittingPhotos: Bool,
+        fromPopover: Bool = false,
         store: ConversationStore = .shared
     ) async -> Bool {
         guard canRetryNow, message.role == "user", message.status == "failed" else { return false }
@@ -5188,7 +5197,7 @@ final class ConversationDetailViewModel {
             catch { reportComposerDispatchRejection() }
             return false
         }
-        beginInFlight(userMessageID: message.id)
+        beginInFlight(userMessageID: message.id, fromPopover: fromPopover)
         return true
     }
 
@@ -5239,7 +5248,7 @@ final class ConversationDetailViewModel {
         // is a racing write against an account-wide column, so a stale clear
         // landing after a later acknowledgement — or the reverse — would
         // silence a live failure with no way for the user to get the mark back.
-        guard await claimRetry(message, omittingPhotos: omittingPhotos) else { return }
+        guard await claimRetry(message, omittingPhotos: omittingPhotos, fromPopover: fromPopover) else { return }
         await reload()
 
         // Route the retry by THIS conversation's bound backend (per-conversation

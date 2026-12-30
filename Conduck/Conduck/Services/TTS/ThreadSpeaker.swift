@@ -100,6 +100,12 @@ final class ThreadSpeaker {
     /// is speaking.
     private(set) var state: SpeakState = .idle
 
+    // Returning to idle also happens on cancellation or failure. Only a
+    // natural end can signal a listening milestone to the visible chat.
+    #if os(iOS) || os(macOS)
+    private(set) var finishedPlaybackCount = 0
+    #endif
+
     /// Messages whose LAST playback attempt fell back to the Apple built-in
     /// voice (the engine emitted `.fallbackStarted` — fallback audio actually
     /// began). EPHEMERAL by design: per-device, per-thread-view, never
@@ -213,7 +219,7 @@ final class ThreadSpeaker {
             text,
             sanitize: true,
             onStateChange: activityHandler(for: token),
-            completion: { [weak self] _ in self?.retirePlayback(token) }
+            completion: { [weak self] terminal in self?.retirePlayback(token, terminal: terminal) }
         )
     }
 
@@ -237,7 +243,7 @@ final class ThreadSpeaker {
             onStateChange: activityHandler(for: token),
             completion: { [weak self] terminal in
                 guard let self, self.attempt == token, self.speakingMessageID != nil else { return }
-                self.retirePlayback(token)
+                self.retirePlayback(token, terminal: terminal)
                 onCompletion?(terminal)
             }
         )
@@ -312,8 +318,11 @@ final class ThreadSpeaker {
         }
     }
 
-    private func retirePlayback(_ token: Int) {
+    private func retirePlayback(_ token: Int, terminal: SpeakTerminal? = nil) {
         guard token == attempt, speakingMessageID != nil else { return }
+        #if os(iOS) || os(macOS)
+        if terminal == .finished && state == .playing { finishedPlaybackCount += 1 }
+        #endif
         liveStream = nil
         speakingMessageID = nil
         state = .idle

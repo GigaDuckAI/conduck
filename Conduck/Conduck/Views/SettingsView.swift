@@ -262,10 +262,8 @@ struct SettingsView: View {
 
     // MARK: - Community + About Sections
 
-    /// Community — Discord only, under an honest header. Discord is the org-wide
-    /// community invite, NOT a staffed support desk; the old "Support" header
-    /// implied on-demand help we don't offer. Send Feedback + the legal links +
-    /// app identity now live one tap deeper in `AboutDetailView`.
+    /// Community groups the Discord invite with the optional App Store link.
+    /// Private feedback and legal links live in `AboutDetailView`.
     private var communitySection: some View {
         Section {
             Link(destination: URL(string: Constants.discordCommunityURL)!) {
@@ -286,6 +284,8 @@ struct SettingsView: View {
                         .foregroundStyle(Color.secondary)
                 }
             }
+
+            AppReviewLink()
         } header: {
             Text("Community") // xcstrings
         }
@@ -463,10 +463,9 @@ struct SettingsView: View {
 /// The iPhone About screen, pushed from the About row. Mirrors the iPad
 /// `AboutPane` / macOS `MacAboutCategory` layout — identity header (icon +
 /// Conduck + version) on top, then the unlabeled housekeeping group (Send
-/// Feedback + Privacy + Terms) — via the shared `AppIdentityHeader`. Discord
-/// stays on the Settings root (its own "Community" section); everything else
-/// lives here, keeping the compact root scroll-free. Owns its own feedback-email
-/// state so it carries no coupling to the parent `SettingsView`.
+/// Feedback + Privacy + Terms) — via the shared `AppIdentityHeader`. The review
+/// link remains here for people who know this route. Discord stays on the
+/// Settings root. This screen owns its feedback-email state.
 private struct AboutDetailView: View {
     @State private var showingFeedbackEmailCopied = false
     #if canImport(MessageUI)

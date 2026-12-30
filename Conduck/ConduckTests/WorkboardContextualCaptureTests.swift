@@ -131,6 +131,8 @@ final class WorkboardContextualCaptureTests: XCTestCase {
         XCTAssertEqual(organization.projectID(for: second.id), originalID)
         XCTAssertNil(organization.projectID(for: externalID))
         XCTAssertEqual(workspace.scope, .project(otherID))
+        XCTAssertEqual(model.workspaceStatus?.captureScope, .project(originalID),
+                       "A late save cannot become a review opportunity on the newly opened project")
     }
 
     func testDeletedProjectKeepsCaptureAndReportsPartialFailure() async throws {

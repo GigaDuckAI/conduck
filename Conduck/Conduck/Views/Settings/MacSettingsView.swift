@@ -340,6 +340,13 @@ struct MacSettingsView: View {
             // highlight back to `selection` on a "Keep Editing".
             .disabled(showingDiscardConfirm)
 
+            // Keep the external action independent of category selection.
+            // About already has its own review row.
+            if selection != .about {
+                AppReviewLink()
+                    .disabled(showingDiscardConfirm || viewModel.editorHasUnsavedChanges)
+            }
+
             Divider().overlay(AppColors.border)
 
             HStack {

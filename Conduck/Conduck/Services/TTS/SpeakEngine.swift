@@ -84,10 +84,8 @@ enum SpeechActivity {
 /// exactly-once contract is unchanged: every terminal fires the completion
 /// once; an explicit `cancel()` / supersede still fires nothing.
 ///
-/// Consumer today: CarPlay's heard-marker (`CarPlayRecordingService.speakReply`
-/// marks the conversation viewed only on `.finished` — a reply the driver did
-/// not hear to the end must stay unread). The chat/Watch state machines ignore
-/// the value (any terminal returns their UI to idle).
+/// Only `.finished` counts for CarPlay's heard marker or a completed
+/// listen in the main app. Either terminal returns the player UI to idle.
 enum SpeakTerminal: Equatable, Sendable {
     /// Playback reached its natural end — the complete logical reply was
     /// delivered (an Apple fallback that re-spoke the remaining text and

@@ -377,6 +377,7 @@ final class ReplySpeechStreamTests: XCTestCase {
         withExtendedLifetime(mic) { stream.append("First sentence.") }
         XCTAssertFalse(stream.isActive)
         XCTAssertEqual(speaker.state, .idle)
+        XCTAssertEqual(speaker.finishedPlaybackCount, 0)
     }
 
     func testControlsKeepTheSameBubbleAndFallbackMarkerUntilValidation() async throws {
@@ -394,6 +395,7 @@ final class ReplySpeechStreamTests: XCTestCase {
         XCTAssertTrue(speaker.usedFallbackVoice(for: id))
         stream.finish()
         XCTAssertEqual(speaker.state, .idle)
+        XCTAssertEqual(speaker.finishedPlaybackCount, 1)
         XCTAssertTrue(speaker.usedFallbackVoice(for: id))
     }
 

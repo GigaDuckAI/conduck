@@ -34,9 +34,10 @@ Your device connects directly to the server or provider you choose. You bring th
 **Every Conduck feature is free.** Connect as many gateways as you like and keep as many Work projects active as you need. Archived projects stay where you left them. Restore one whenever you want to work on it again. Your AI, routing, speech and hosting providers may charge separately.
 
 - **One chat, several gateways.** [Set up Coordinator](#use-several-gateways-in-one-coordinator-chat) to suggest who should handle each message. Review the destination before sending or pick a task yourself to continue where you left off.
+- **Simpler setup.** [Connect a server or use OpenRouter](#connect-your-ai), then manage your saved connections in one list. Setup and Work tutorials adapt to the space available.
 - **Clearer controls across devices.** A failed setup check is easier to recover from, Work spells out what happens to files when you delete a project, and Watch recording controls adapt to the screen size.
 
-[2.1 build 26](https://github.com/GigaDuckAI/conduck/releases/tag/v2.1-26) is the published source release. The connection steps below describe build 27 in this checkout. Check the [App Store listing](https://apps.apple.com/app/id6773045286) for the version available on your device. If you subscribed to Conduck Pro in an earlier version, [check or cancel renewal with Apple](https://support.apple.com/en-us/118428). Installing 2.1 does not cancel an existing subscription.
+These instructions cover [Conduck 2.1 build 27](https://github.com/GigaDuckAI/conduck/releases/tag/v2.1-27). Check the [App Store listing](https://apps.apple.com/app/id6773045286) for the version available on your device. If you subscribed to Conduck Pro in an earlier version, [check or cancel renewal with Apple](https://support.apple.com/en-us/118428). Installing 2.1 does not cancel an existing subscription.
 
 ### Highlights from 2.0
 
@@ -166,6 +167,7 @@ Try the [sample conversations](docs/qa/qa-mode.md#reading-and-gallery-samples) w
 ## Contributing
 
 - Start with [CONTRIBUTING.md](CONTRIBUTING.md) — including the glossary, since *gateway* means something different here — then the [architecture document](docs/ai-context/spec.md) and the [project map](docs/ai-context/project-structure.md).
+- In the App Store version, choose **Write a Review** in Settings or About to leave feedback on the App Store.
 - Ask questions on [Discord](https://conduck.com/discord/) or [report a bug or request a feature](https://github.com/GigaDuckAI/conduck/issues).
 - Sign off commits with `git commit -s` under the Developer Certificate of Origin.
 - Report security issues privately via [SECURITY.md](SECURITY.md).
