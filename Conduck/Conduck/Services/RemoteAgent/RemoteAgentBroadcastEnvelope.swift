@@ -41,16 +41,13 @@ struct RemoteAgentBroadcastEnvelope: Codable, Sendable {
     /// `/v1/models` itself).
     let url: URL
 
-    /// The custom gateway's user-given name. Nil for built-ins (the Watch
-    /// derives a built-in name from `RemoteAgentBackend.displayName`). Encoder
-    /// omits the dict key when nil — same omit-nil posture as `token`. The Watch
-    /// persists it into its custom-gateway roster so the badge / Ask chooser can
-    /// label the gateway. Never empty-string sentinel.
+    /// The user-given connection name. The encoder omits this key for a
+    /// built-in using its provider brand. Watch stores built-in names in its
+    /// per-backend display slots and custom names in the custom gateway roster.
     let name: String?
 
-    /// The optional model name sent as the converse `"model"` field. Nil for
-    /// built-ins (gateway default). Encoder omits the dict key when nil. The
-    /// Watch threads it into its converse body for customs that set it.
+    /// The optional model name sent as the converse `"model"` field.
+    /// The encoder omits the key when the gateway chooses the model.
     let model: String?
 
     /// The custom gateway's badge palette color id (`RemoteAgentBadgePalette`).
@@ -59,7 +56,8 @@ struct RemoteAgentBroadcastEnvelope: Codable, Sendable {
     let colorID: String?
 
     /// The custom gateway's badge monogram (1–2 chars). Nil for built-ins
-    /// (they use their `shortCode`) and nil-when-derived for customs. Encoder
+    /// (they derive this from the name or use their `shortCode`) and
+    /// nil-when-derived for customs. The encoder
     /// omits when nil. The Watch persists it into its roster for the badge.
     let monogram: String?
 

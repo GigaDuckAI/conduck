@@ -160,10 +160,10 @@ struct IpadSettingsView: View {
                 viewModel: viewModel,
                 initialPath: presentation.initialPath,
                 onDismiss: { guidedHost.dismiss() },
-                // Primer "Set up manually" → dismiss to the Personal AI detail
-                // (already selected underneath). The guided lanes carry no manual escape.
-                onPrimerManual: { guidedHost.dismiss() },
-                showPrimer: !SettingsManager.hasSeenGatewayPrimer() && !viewModel.hasAnyConfiguredRemoteAgent
+                onEnterServerAddress: { preset in
+                    guidedHost.manualTarget = viewModel.manualConnectionTarget(preset: preset)
+                    guidedHost.dismiss()
+                }
             )
         }
         // A fresh presentation starts with no open editor — clear any stale flag

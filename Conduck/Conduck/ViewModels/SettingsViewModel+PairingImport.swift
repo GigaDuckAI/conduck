@@ -195,14 +195,13 @@ extension SettingsViewModel {
             return storedFileServerURL?.absoluteString
         }()
 
-        // Local identity only. A built-in's name is the app's own; a custom's is
-        // read from the persisted roster rather than the cached one, for the same
-        // freshness reason. A freshly minted draft has neither — see `targetName`.
+        // Identify the destination by its current locally saved name. A
+        // pairing code is untrusted and cannot choose an overwrite label.
         var targetName: String? = nil
         if !freshlyMinted {
             switch target {
             case .builtin(let backend):
-                targetName = backend.displayName
+                targetName = await SettingsManager.shared.getRemoteAgentDisplayName(for: backend) ?? backend.displayName
             case .custom(let id):
                 targetName = await SettingsManager.shared.customGateway(id: id)?.name
             }

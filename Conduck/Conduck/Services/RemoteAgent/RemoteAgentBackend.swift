@@ -57,7 +57,7 @@ enum RemoteAgentBackend: String, Codable, Sendable, CaseIterable {
     /// Human-readable name for Settings pickers + onboarding copy.
     /// Hardcoded English — V1 is English-only;
     /// localisation lands with broader Settings polish.
-    var displayName: String {
+    nonisolated var displayName: String {
         switch self {
         case .openclaw: return "OpenClaw"
         case .hermes: return "Hermes"

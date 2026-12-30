@@ -20,6 +20,6 @@ DEVELOPMENT_TEAM = $(CONDUCK_DEVELOPMENT_TEAM)
 
 // Single source for version numbers (removed from per-target settings)
 MARKETING_VERSION = 2.1
-CURRENT_PROJECT_VERSION = 26
+CURRENT_PROJECT_VERSION = 27
 
 #include? "Identity-Override.xcconfig"

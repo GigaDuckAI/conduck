@@ -172,7 +172,7 @@ struct CoordinatorProviderEditor: View {
                 if draft.provider == .custom {
                     Text(LocalizedStringResource("coordinator.provider.customHint", defaultValue: "Use an OpenAI-compatible model server with structured outputs. An agent with tools could act on your requests.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 } else if hostedReady == false {
-                    Text(LocalizedStringResource("coordinator.provider.setup", defaultValue: "Set up an API key in Personal AI → OpenRouter to use this provider.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    Text(LocalizedStringResource("coordinator.provider.setup.addConnection", defaultValue: "In Personal AI, open Guided Setup or Add connection, then choose Use OpenRouter.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         .foregroundStyle(AppColors.warning)
                 } else {
                     Text(LocalizedStringResource("coordinator.provider.hostedHint", defaultValue: "Uses your OpenRouter key. Your chat model stays the same.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))

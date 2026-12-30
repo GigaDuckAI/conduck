@@ -72,6 +72,131 @@ final class SyncedGatewayNameSanitationTests: XCTestCase {
         CustomGateway(id: UUID(), name: name, model: "gpt-4o-mini", colorID: nil, monogram: "WB")
     }
 
+    func testRenameChecksCloudCacheBeforeOverwritingAConcurrentChange() async throws {
+        let rig = makeRig()
+        let key = Constants.remoteAgentDisplayNameKey(for: .hermes)
+        let ref = RemoteAgentRef.builtin(.hermes)
+        await rig.manager.setRemoteAgentURL(URL(string: "https://example.test"), for: ref)
+        rig.defaults.set("Study", forKey: key)
+        rig.kvs.set("Office", forKey: key)
+        let outdated = await rig.manager.renameSavedConnection(ref, from: "Study", to: "Another")
+        XCTAssertFalse(outdated)
+        XCTAssertEqual(rig.defaults.string(forKey: key), "Office")
+
+        var item = syncedGateway(named: "Calendar")
+        try seedRosterIntoDefaults(rig, [item])
+        item.model = "current"
+        try seedRosterIntoKVS(rig, [item])
+        let updated = await rig.manager.renameSavedConnection(item.ref, from: "Calendar", to: "Bookings")
+        XCTAssertTrue(updated)
+        let saved = await rig.manager.customGateway(id: item.id)
+        XCTAssertEqual(saved?.model, "current")
+        XCTAssertEqual(saved?.name, "Bookings")
+    }
+
+    @MainActor
+    func testBuiltinNameIsOptionalAndIndependentOfGatewayIdentity() async throws {
+        let rig = makeRig(cloudAvailable: true)
+        let backend = RemoteAgentBackend.openclaw
+        let ref = RemoteAgentRef.builtin(backend)
+        let key = Constants.remoteAgentDisplayNameKey(for: backend)
+        let url = try XCTUnwrap(URL(string: "https://home.example.test"))
+        let name = String(repeating: "👩🏽‍💻", count: 40)
+
+        func save(_ input: String?) async -> SettingsManager.GatewayConfigurationCommitResult {
+            await rig.manager.commitRemoteAgentConfiguration(
+                ref: ref, url: url, authScheme: .none, token: nil, fingerprint: nil, model: nil,
+                customGateway: nil, builtinName: input
+            )
+        }
+
+        let saved = await save("  " + name + "a  ")
+        XCTAssertEqual(saved, .committed(urlChanged: true))
+        XCTAssertEqual(rig.defaults.string(forKey: key), name)
+        XCTAssertEqual(rig.kvs.string(forKey: key), name)
+
+        let edited = await save(nil)
+        XCTAssertEqual(edited, .committed(urlChanged: false))
+        let rejected = await save("Fake\u{202E} name")
+        XCTAssertEqual(rejected, .invalidConfiguration)
+        let alias = await rig.manager.getRemoteAgentDisplayName(for: backend)
+        XCTAssertEqual(alias, name)
+        let snapshot = await rig.manager.remoteAgentSnapshot(for: ref)
+        XCTAssertEqual(snapshot?.url, url)
+        let roster = await rig.manager.customGateways()
+        XCTAssertTrue(roster.isEmpty)
+        let envelope = await rig.manager.currentRemoteAgentMultiEnvelope()
+        let sub = try XCTUnwrap(envelope?.backends.first { $0.backendRef == ref.rawString })
+        XCTAssertEqual(RemoteAgentBroadcastEnvelope.decode(from: sub.encodedDict())?.name, name)
+
+        let cleared = await save("  OpenClaw  ")
+        XCTAssertEqual(cleared, .committed(urlChanged: false))
+        XCTAssertNil(rig.defaults.object(forKey: key))
+        XCTAssertEqual(rig.kvs.string(forKey: key), "")
+        let resetEnvelope = await rig.manager.currentRemoteAgentMultiEnvelope()
+        XCTAssertNil(resetEnvelope?.backends.first { $0.backendRef == ref.rawString }?.name)
+
+        _ = await save("At home")
+        await rig.manager.clearAuxiliaryRemoteAgentSlots(for: ref)
+        XCTAssertNil(rig.defaults.object(forKey: key))
+        XCTAssertEqual(rig.kvs.string(forKey: key), "")
+
+        let fresh = makeRig(cloudAvailable: true)
+        fresh.kvs.set(rig.kvs.string(forKey: key), forKey: key)
+        await fresh.manager.performInitialSync()
+        let removable = await fresh.manager.removableRemoteAgentRefs()
+        XCTAssertFalse(removable.contains(ref), "A reset with no gateway is not a connection to forget.")
+    }
+
+    func testBuiltinNamesMirrorFromCloudAndRemoteRemovalClearsTheLocalCopy() async {
+        let rig = makeRig()
+        let hermes = Constants.remoteAgentDisplayNameKey(for: .hermes)
+        let openrouter = Constants.remoteAgentDisplayNameKey(for: .openrouter)
+        rig.kvs.set("Office", forKey: hermes)
+        rig.kvs.set("Research", forKey: openrouter)
+        let cached = await rig.manager.getRemoteAgentDisplayName(for: .hermes)
+        XCTAssertEqual(cached, "Office")
+        await rig.manager.performInitialSync()
+        XCTAssertEqual(rig.defaults.string(forKey: hermes), "Office")
+        XCTAssertEqual(rig.defaults.string(forKey: openrouter), "Research")
+
+        rig.kvs.set("", forKey: hermes)
+        rig.kvs.set("Bad\u{001B}value", forKey: openrouter)
+        await rig.manager.handleICloudChange(KVSChange(reason: .serverChange, changedKeys: [hermes, openrouter]))
+        XCTAssertNil(rig.defaults.object(forKey: hermes))
+        XCTAssertNil(rig.defaults.object(forKey: openrouter))
+    }
+
+    func testForegroundCatchUpMirrorsMissedRenameAndResetWithoutTreatingAbsenceAsReset() async throws {
+        let rig = makeRig()
+        let ref = RemoteAgentRef.builtin(.openclaw)
+        let key = Constants.remoteAgentDisplayNameKey(for: .openclaw)
+        let url = try XCTUnwrap(URL(string: "https://home.example.test"))
+        let saved = await rig.manager.commitRemoteAgentConfiguration(
+            ref: ref, url: url, authScheme: .none, token: nil, fingerprint: nil, model: nil,
+            customGateway: nil, builtinName: "Office"
+        )
+        XCTAssertEqual(saved, .committed(urlChanged: true))
+
+        rig.kvs.removeObject(forKey: key)
+        await rig.manager.catchUpSyncedRostersOnActivate()
+        XCTAssertEqual(rig.defaults.string(forKey: key), "Office")
+
+        rig.kvs.set("Studio", forKey: key)
+        await rig.manager.catchUpSyncedRostersOnActivate()
+        XCTAssertEqual(rig.defaults.string(forKey: key), "Studio")
+        let renamed = await rig.manager.currentRemoteAgentMultiEnvelope()
+        XCTAssertEqual(renamed?.backends.first { $0.backendRef == ref.rawString }?.name, "Studio")
+
+        rig.kvs.set("", forKey: key)
+        await rig.manager.catchUpSyncedRostersOnActivate()
+        XCTAssertNil(rig.defaults.object(forKey: key))
+        let reset = await rig.manager.currentRemoteAgentMultiEnvelope()
+        let sub = try XCTUnwrap(reset?.backends.first { $0.backendRef == ref.rawString })
+        XCTAssertNil(sub.name)
+        XCTAssertEqual(sub.url, url)
+    }
+
     // MARK: - Hostile names fall back, and keep their configuration
 
     func testBidiOverrideNameFallsBackToFixedCopy() async throws {

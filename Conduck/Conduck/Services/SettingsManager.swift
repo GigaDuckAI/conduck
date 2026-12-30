@@ -101,7 +101,7 @@ struct CustomTTSConfig: Sendable {
 actor SettingsManager {
     // MARK: - Singleton
 
-    static let shared = SettingsManager()
+    static let shared = SettingsManager(builtinDisplayNames: .shared)
 
     /// App UI language stays device-local, separate from the synced speech hint.
     func getAppLanguage() -> AppLanguage {
@@ -111,6 +111,7 @@ actor SettingsManager {
     /// App Groups UserDefaults — shared between main app, Widget, and Watch
     /// targets so any reader sees the latest values without a round-trip.
     private let defaults: any DefaultsStore
+    private let builtinDisplayNames: BuiltinGatewayDisplayNames
 
     /// iCloud Key-Value Store for cross-device sync.
     private let iCloudStore: any UbiquitousStore
@@ -198,8 +199,13 @@ actor SettingsManager {
     ///   the KVS change feed. Production passes `.processDefault`; a test builds
     ///   an isolated `.inMemory()` bundle so nothing it writes can reach the
     ///   real App Group, iCloud KVS, or Keychain.
-    init(dependencies: SettingsDependencies = .processDefault) {
+    init(
+        dependencies: SettingsDependencies = .processDefault,
+        builtinDisplayNames: BuiltinGatewayDisplayNames? = nil
+    ) {
         self.defaults = dependencies.defaults
+        self.builtinDisplayNames = builtinDisplayNames
+            ?? BuiltinGatewayDisplayNames(defaults: dependencies.defaults)
         self.iCloudStore = dependencies.ubiquitous
         self.secrets = dependencies.secrets
         self.cloudAvailability = dependencies.cloudAvailability
@@ -276,34 +282,6 @@ actor SettingsManager {
     /// the user dismisses it (its X) or uses the feature.
     func markScreenshotAskTipSeen() {
         defaults.set(true, forKey: Constants.screenshotAskTipSeenKey)
-    }
-
-    // MARK: - Gateway Primer one-time flag (device-local, synchronous)
-
-    /// Whether the first-run gateway primer (the orientation step 0 in
-    /// `GuidedGatewaySetupView`) has been acknowledged on this device. Device-local
-    /// (App Groups, NOT iCloud-synced) — a per-machine "seen it" flag mirroring
-    /// `hasCompletedOnboarding`.
-    ///
-    /// SYNCHRONOUS + `static` by design: it's read from `GuidedGatewaySetupView.init`
-    /// (which can't await the actor) and written the instant the user leaves the
-    /// primer (before navigation), so a rapid reopen can't beat an async actor
-    /// write and re-show the screen. Reads the App-Group suite directly (mirrors
-    /// `RootView`'s synchronous onboarding read). A missing/unavailable suite is
-    /// treated as UNSEEN — never silently skip the primer.
-    static func hasSeenGatewayPrimer(
-        defaults: any DefaultsStore = SettingsDependencies.processDefault.defaults
-    ) -> Bool {
-        defaults.bool(forKey: Constants.gatewayPrimerSeenKey)
-    }
-
-    /// Mark the gateway primer acknowledged (synchronous App-Group write). Called
-    /// from the primer's "Choose how to connect" / "Set up manually" taps — NEVER
-    /// on Close, so a Close-without-choosing re-shows it next time.
-    static func markGatewayPrimerSeen(
-        defaults: any DefaultsStore = SettingsDependencies.processDefault.defaults
-    ) {
-        defaults.set(true, forKey: Constants.gatewayPrimerSeenKey)
     }
 
     // MARK: - Work board tutorial one-time flag (device-local)
@@ -680,8 +658,12 @@ actor SettingsManager {
         var seen = Set<RemoteAgentRef>()
         let candidates = refs.compactMap { ref -> CoordinatorCandidate? in
             guard seen.insert(ref).inserted, let snapshot = coordinatorSnapshot(for: ref) else { return nil }
+            // The local review, voice confirmation and conflicting-name
+            // veto all need the name the user sees. Routing sends roles only.
+            let name = RemoteAgentRefMetadata.displayName(
+                for: ref, customs: customs, builtinNames: builtinDisplayNames)
             return CoordinatorCandidate(
-                snapshot: snapshot, name: RemoteAgentRefMetadata.displayName(for: ref, customs: customs),
+                snapshot: snapshot, name: name,
                 profile: coordinatorProfile(for: snapshot)
             )
         }
@@ -2715,6 +2697,51 @@ actor SettingsManager {
         postSettingsDidChangeRemotely()
     }
 
+    /// Optional name shown in place of the provider brand. The model,
+    /// credentials and immutable gateway ref are stored independently.
+    func getRemoteAgentDisplayName(for backend: RemoteAgentBackend) -> String? {
+        if let localName = builtinDisplayNames[backend] { return localName }
+        #if DEBUG
+        if iCloudSyncSuspendedForTesting { return nil }
+        #endif
+        return RemoteAgentRefMetadata.normalizedBuiltinName(
+            iCloudStore.string(forKey: Constants.remoteAgentDisplayNameKey(for: backend)), for: backend
+        )
+    }
+
+    private func setRemoteAgentDisplayName(
+        _ name: String?, for backend: RemoteAgentBackend, forgetting: Bool = false
+    ) {
+        let changed = builtinDisplayNames.set(name, for: backend)
+        let key = Constants.remoteAgentDisplayNameKey(for: backend)
+        if let name {
+            iCloudStore.set(name, forKey: key)
+        } else if forgetting || changed || iCloudStore.string(forKey: key)?.isEmpty == false {
+            // An empty string is the sync record of a reset. A peer can apply
+            // it after missing the change notification, even if its local
+            // cache previously had no key. There is no local display-name slot.
+            iCloudStore.set("", forKey: key)
+        }
+        if changed { postSettingsDidChangeRemotely() }
+    }
+
+    /// The KVS cache can be empty before a download or after an account change.
+    /// Only a present value is authoritative. Cache reads work with iCloud
+    /// Drive off and perform no push-up.
+    private func mirrorBuiltinDisplayNames(changedKeys: [String]? = nil) -> Bool {
+        #if DEBUG
+        if iCloudSyncSuspendedForTesting { return false }
+        #endif
+        var changed = false
+        for backend in RemoteAgentBackend.allCases {
+            let key = Constants.remoteAgentDisplayNameKey(for: backend)
+            guard changedKeys?.contains(key) ?? true,
+                  let name = iCloudStore.string(forKey: key) else { continue }
+            if builtinDisplayNames.set(name, for: backend) { changed = true }
+        }
+        return changed
+    }
+
     /// Read a SPECIFIC ref's auth scheme. Reads `defaults` first, then iCloud
     /// KVS (parity with the URL getter so a gateway's keyless posture survives a
     /// reinstall / hydrates on a fresh device). A missing / undecodable value
@@ -4315,7 +4342,7 @@ actor SettingsManager {
     /// unions RETIRED customs, so a default parked on a forgotten custom still
     /// resolves to its real name instead of a UUID). Never derived from a URL.
     private func displayName(for ref: RemoteAgentRef) -> String {
-        RemoteAgentRefMetadata.displayName(for: ref, customs: gatewayBadgeRoster())
+        RemoteAgentRefMetadata.displayName(for: ref, customs: gatewayBadgeRoster(), builtinNames: builtinDisplayNames)
     }
 
     /// Ref-based default pointer (built-in OR custom). **DEVICE-LOCAL:** reads
@@ -5124,7 +5151,7 @@ actor SettingsManager {
     /// fallback replaces was never renderable, and no name this app can persist
     /// reaches the truncation bound.
     private static func withAdmissibleDisplayName(_ gateway: CustomGateway) -> CustomGateway {
-        if gateway.name.unicodeScalars.contains(where: isDisplayHostileScalar) {
+        if RemoteAgentRefMetadata.containsDisplayControls(gateway.name) {
             var renamed = gateway
             renamed.name = RemoteAgentRefMetadata.genericCustomName
             return renamed
@@ -5135,29 +5162,6 @@ actor SettingsManager {
             return trimmed
         }
         return gateway
-    }
-
-    /// Scalars barred from a stored display string. A denylist of
-    /// *rendering-control* scalars, never an allowlist of scripts — gateway names
-    /// are legitimately non-ASCII, and over-rejecting them is the worse failure.
-    private static func isDisplayHostileScalar(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar.value {
-        // C0 controls + DEL + C1 controls: the ESC that starts an ANSI sequence
-        // and the CR/LF that forge extra lines, plus the 8-bit form of the set.
-        case 0x00...0x1F, 0x7F, 0x80...0x9F:
-            return true
-        // Bidi marks / embeddings / overrides / isolates. RLO in particular
-        // reverses everything after it, so a hostile name can render as the one
-        // the user expects — the classic display-spoof primitive.
-        case 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069:
-            return true
-        // LINE / PARAGRAPH SEPARATOR — break single-line labels the way LF does,
-        // letting one name occupy several rendered rows.
-        case 0x2028, 0x2029:
-            return true
-        default:
-            return false
-        }
     }
 
     /// One custom gateway by id, or nil if absent (deleted / never created).
@@ -5182,7 +5186,8 @@ actor SettingsManager {
         token: String?,
         fingerprint: String?,
         model: String?,
-        customGateway: CustomGateway?
+        customGateway: CustomGateway?,
+        builtinName: String? = nil
     ) -> GatewayConfigurationCommitResult {
         guard EndpointURLPolicy.isAdmissible(url),
               !(fingerprint != nil && EndpointURLPolicy.pinCannotApply(to: url)) else {
@@ -5194,6 +5199,11 @@ actor SettingsManager {
                   let prepared = prepareCustomGatewayUpsert(customGateway) else { return .invalidConfiguration }
             roster = prepared
         } else {
+            if let builtinName,
+               !builtinName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               RemoteAgentRefMetadata.containsDisplayControls(builtinName) {
+                return .invalidConfiguration
+            }
             roster = nil
         }
         let effectiveToken = token?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5217,11 +5227,44 @@ actor SettingsManager {
         setRemoteAgentAuthScheme(authScheme, for: ref)
         if authScheme == .none { try? clearRemoteAgentToken(for: ref) }
         setRemoteAgentCertFingerprint(fingerprint, for: ref)
-        if case .builtin(let backend) = ref,
-           RemoteAgentBackendRegistry.lookup(id: backend).showsModelField {
-            setRemoteAgentModel(model, for: ref)
+        if case .builtin(let backend) = ref {
+            if RemoteAgentBackendRegistry.lookup(id: backend).showsModelField {
+                setRemoteAgentModel(model, for: ref)
+            }
+            if let builtinName {
+                setRemoteAgentDisplayName(
+                    RemoteAgentRefMetadata.normalizedBuiltinName(builtinName, for: backend), for: backend
+                )
+            }
         }
         return .committed(urlChanged: urlChanged)
+    }
+
+    /// A rename is independent of sendability. Re-read the current record
+    /// in this actor turn so a name edit cannot replace credentials, undo
+    /// a peer's model change or recreate a connection that was forgotten.
+    func renameSavedConnection(_ ref: RemoteAgentRef, from previous: String, to input: String) -> Bool {
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !RemoteAgentRefMetadata.containsDisplayControls(input),
+              name.count <= RemoteAgentRefMetadata.connectionNameLimit else { return false }
+        switch ref {
+        case .builtin(let backend):
+            if mirrorBuiltinDisplayNames(changedKeys: [Constants.remoteAgentDisplayNameKey(for: backend)]) {
+                postSettingsDidChangeRemotely()
+            }
+            guard classifyRemoteAgent(ref).readiness != .untouched,
+                  (getRemoteAgentDisplayName(for: backend) ?? "") == previous else { return false }
+            setRemoteAgentDisplayName(
+                RemoteAgentRefMetadata.normalizedBuiltinName(name, for: backend), for: backend)
+            return true
+        case .custom(let id):
+            if reconcileCustomGatewaysFromKVSCache() { postSettingsDidChangeRemotely() }
+            var list = persistedCustomGateways()
+            guard !name.isEmpty, let index = list.firstIndex(where: { $0.id == id }),
+                  list[index].name == previous else { return false }
+            list[index].name = name
+            return persistCustomGateways(list)
+        }
     }
 
     /// Change decoration only if the row still exists. A check in the view model
@@ -5347,6 +5390,9 @@ actor SettingsManager {
         defaults.removeObject(forKey: Constants.remoteAgentLastChatSuccessKey(for: ref))
         defaults.removeObject(forKey: Self.streamOverridePrefix + ref.storageKeySuffix)
         clearCoordinatorProfile(for: ref)
+        if case .builtin(let backend) = ref {
+            setRemoteAgentDisplayName(nil, for: backend, forgetting: true)
+        }
 
         // The retired single-config slot. A built-in Forget that leaves it
         // behind lets `migrateRemoteAgentToPerBackend` (or the legacy read
@@ -5644,6 +5690,7 @@ actor SettingsManager {
     /// (see `RemoteAgentInventory.swift`'s header for why the two differ).
     /// Callers add roster membership and the Keychain token themselves.
     private func hasRemovableRemoteAgentSlots(_ ref: RemoteAgentRef) -> Bool {
+        if case .builtin(let backend) = ref, getRemoteAgentDisplayName(for: backend) != nil { return true }
         let suffix = ref.storageKeySuffix
         for key in Self.gatewayUserStateKeyPrefixes.map({ $0 + suffix }) {
             if defaults.object(forKey: key) != nil { return true }
@@ -6155,8 +6202,7 @@ actor SettingsManager {
         guard let snapshot = remoteAgentSnapshot(for: defaultRef) else {
             return nil
         }
-        // Custom-only display fields (built-ins pass nil for all four). A
-        // one-release-old Watch that gates the legacy single envelope through
+        // A one-release-old Watch that gates the legacy single envelope through
         // `RemoteAgentBackend(rawValue:)` still routes a built-in default and
         // simply ignores a custom default (graceful degradation).
         let custom: CustomGateway? = defaultRef.customID.flatMap { customGateway(id: $0) }
@@ -6168,7 +6214,7 @@ actor SettingsManager {
         return RemoteAgentBroadcastEnvelope(
             backendRef: defaultRef.rawString,
             url: snapshot.url,
-            name: custom?.name,
+            name: broadcastGatewayName(for: defaultRef, custom: custom),
             // Model comes from the RESOLVED snapshot (not `custom?.model`) so a
             // built-in hosted backend's model (OpenRouter) reaches the Watch.
             // The snapshot's `.custom` arm already mirrors `gateway.model`, so
@@ -6291,8 +6337,6 @@ actor SettingsManager {
             guard let snapshot = remoteAgentSnapshot(for: ref) else {
                 return nil
             }
-            // Built-ins pass nil for all four custom display fields; a custom
-            // pulls them from its roster entry (already loaded above).
             let custom: CustomGateway? = ref.customID.flatMap { id in
                 customs.first { $0.id == id }
             }
@@ -6304,7 +6348,7 @@ actor SettingsManager {
             return RemoteAgentBroadcastEnvelope(
                 backendRef: ref.rawString,
                 url: snapshot.url,
-                name: custom?.name,
+                name: broadcastGatewayName(for: ref, custom: custom),
                 // Model from the RESOLVED snapshot (mirrors the single-envelope
                 // builder) so a built-in hosted backend's model (OpenRouter)
                 // reaches the Watch; customs already mirror `gateway.model` via
@@ -6371,6 +6415,13 @@ actor SettingsManager {
             // fallback as a choice and sends there.
             defaultBackendChosen: watchDefault.chosen ? nil : false
         )
+    }
+
+    private func broadcastGatewayName(for ref: RemoteAgentRef, custom: CustomGateway?) -> String? {
+        switch ref {
+        case .builtin(let backend): getRemoteAgentDisplayName(for: backend)
+        case .custom: custom?.name
+        }
     }
 
     // MARK: - iCloud Keychain migration (Part B2)
@@ -6873,9 +6924,8 @@ actor SettingsManager {
     /// second device, this hydrates settings from the cloud before any view
     /// reads from UserDefaults.
     ///
-    /// Two tiers, split by the `iCloudAvailable` guard: the custom-gateway and
-    /// custom-voice-endpoint reconciles run UNGATED first — they are pure cache
-    /// reads, and they are the only cold-launch paths that land a peer's delete
+    /// Two tiers, split by the `iCloudAvailable` guard: the roster and built-in
+    /// name reconciles run first as pure cache reads, and they land a peer's change
     /// when the live KVS change notification was missed (app quit while
     /// `syncdefaultsd` applied the delta — no notification is replayed at next
     /// launch) or the ubiquity token is nil (iCloud Drive off) while KVS still
@@ -6892,13 +6942,11 @@ actor SettingsManager {
         // stores already agree and its own change check stays quiet. A no-op
         // reconcile posts nothing, so a clean launch broadcasts nothing.
         //
-        // BOTH rosters reconcile, and both verdicts are collected before the
-        // post — written as two statements rather than one `||` so the
-        // short-circuit cannot skip the voice pass on a launch where the
-        // gateway pass already adopted something.
+        // Collect every reconcile result before deciding whether to post.
         let adoptedGateways = reconcileCustomGatewaysFromKVSCache()
         let adoptedVoiceEndpoints = reconcileCustomVoiceEndpointsFromKVSCache()
-        if adoptedGateways || adoptedVoiceEndpoints {
+        let adoptedBuiltinNames = mirrorBuiltinDisplayNames()
+        if adoptedGateways || adoptedVoiceEndpoints || adoptedBuiltinNames {
             postSettingsDidChangeRemotely()
         }
 
@@ -7300,17 +7348,17 @@ actor SettingsManager {
 
     /// Foreground catch-up: flush + adopt any KVS delta `syncdefaultsd` applied
     /// silently while the app was backgrounded (a long-lived macOS menu-bar
-    /// process can miss the live change notification entirely). Covers BOTH
-    /// synced rosters — custom gateways and custom voice endpoints. Posts
+    /// process can miss the live change notification entirely). Covers the
+    /// custom gateway and voice rosters alongside built-in gateway names. Posts
     /// `settingsDidChangeRemotely` ONLY when something actually changed — the
     /// post wakes `PhoneSessionManager` into a token-bearing Watch broadcast,
-    /// which must not fire on every activation. Both reconciles run before the
-    /// verdict is read, so neither can be short-circuited by the other.
+    /// which must not fire on every activation.
     func catchUpSyncedRostersOnActivate() {
         iCloudStore.synchronize()
         let adoptedGateways = reconcileCustomGatewaysFromKVSCache()
         let adoptedVoiceEndpoints = reconcileCustomVoiceEndpointsFromKVSCache()
-        if adoptedGateways || adoptedVoiceEndpoints {
+        let adoptedBuiltinNames = mirrorBuiltinDisplayNames()
+        if adoptedGateways || adoptedVoiceEndpoints || adoptedBuiltinNames {
             postSettingsDidChangeRemotely()
         }
     }
@@ -7527,7 +7575,7 @@ actor SettingsManager {
         // a local `available=true` no longer proves this device tested locally.
         ensureFileServerTestedLocallySeeded()
 
-        var didChange = false
+        var didChange = mirrorBuiltinDisplayNames(changedKeys: changedKeys)
 
         if changedKeys.contains(Constants.sttPreferredLanguageKVSKey) {
             if let value = iCloudStore.string(forKey: Constants.sttPreferredLanguageKVSKey),

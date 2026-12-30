@@ -62,8 +62,6 @@ extension GatewayFileLaneStatus {
             // result is gone, is indistinguishable from one nobody ever tested — so
             // the history claim is not knowable, while the remedy always is.
             return LocalizedStringResource("fileTransfer.status.saved.short.v2", defaultValue: "Test required", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-        case .recommended:
-            return LocalizedStringResource("fileTransfer.status.recommended.short", defaultValue: "Recommended", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .optional:
             return LocalizedStringResource("fileTransfer.status.optional.short", defaultValue: "Optional", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .unsupported:
@@ -108,15 +106,10 @@ extension GatewayFileLaneStatus {
                 "fileTransfer.status.saved.meaning",
                 defaultValue: "The address and password are saved. Test the server before sending files."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-        case .recommended:
-            return LocalizedStringResource(
-                "fileTransfer.status.recommended.meaning",
-                defaultValue: "Set up a file server so this agent can work with files."
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .optional:
             return LocalizedStringResource(
-                "fileTransfer.status.optional.meaning",
-                defaultValue: "Set this up only if you want this gateway to use files."
+                "fileTransfer.status.optional.meaning.v2",
+                defaultValue: "To exchange files, your agent needs file tools and access to a shared folder on a file server."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .unsupported:
             return nil
@@ -150,11 +143,6 @@ extension GatewayFileLaneStatus {
                 "fileTransfer.status.saved.title.v2",
                 defaultValue: "File server test required"
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-        case .recommended:
-            return LocalizedStringResource(
-                "fileTransfer.status.recommended.title",
-                defaultValue: "Set up file transfer"
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .optional:
             return LocalizedStringResource(
                 "fileTransfer.status.optional.title",
@@ -176,7 +164,7 @@ extension GatewayFileLaneStatus {
         // changed from a waiting statement ("Not tested yet") to a demand ("Test
         // required"), and a glyph telling the user to sit tight contradicts it.
         case .saved: return "exclamationmark.circle"
-        case .recommended, .optional: return "externaldrive.badge.plus"
+        case .optional: return "externaldrive.badge.plus"
         case .unsupported: return nil
         }
     }
@@ -188,7 +176,6 @@ extension GatewayFileLaneStatus {
         // the user set it up for does not.
         case .readyUploadsOnly: return AppColors.warning
         case .needsAttention: return AppColors.error
-        case .recommended: return AppColors.brandAmber
         case .saved, .optional, .unsupported: return AppColors.textTertiary
         }
     }

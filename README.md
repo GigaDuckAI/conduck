@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>A native Apple client for your own AI.</strong><br />
-  Connect to an OpenAI-compatible server or OpenRouter from iPhone, iPad, Mac, Apple Watch and CarPlay.
+  Connect your own AI agent or model server, or use a hosted model, from iPhone, iPad, Mac, Apple Watch and CarPlay.
 </p>
 
 <p align="center">
@@ -36,7 +36,7 @@ Your device connects directly to the server or provider you choose. You bring th
 - **One chat, several gateways.** [Set up Coordinator](#use-several-gateways-in-one-coordinator-chat) to suggest who should handle each message. Review the destination before sending or pick a task yourself to continue where you left off.
 - **Clearer controls across devices.** A failed setup check is easier to recover from, Work spells out what happens to files when you delete a project, and Watch recording controls adapt to the screen size.
 
-This is the source release. Check the [App Store listing](https://apps.apple.com/app/id6773045286) for the version available on your device. If you subscribed to Conduck Pro in an earlier version, [check or cancel renewal with Apple](https://support.apple.com/en-us/118428). Installing 2.1 does not cancel an existing subscription.
+[2.1 build 26](https://github.com/GigaDuckAI/conduck/releases/tag/v2.1-26) is the published source release. The connection steps below describe build 27 in this checkout. Check the [App Store listing](https://apps.apple.com/app/id6773045286) for the version available on your device. If you subscribed to Conduck Pro in an earlier version, [check or cancel renewal with Apple](https://support.apple.com/en-us/118428). Installing 2.1 does not cancel an existing subscription.
 
 ### Highlights from 2.0
 
@@ -66,13 +66,21 @@ This is the source release. Check the [App Store listing](https://apps.apple.com
 
 ## Connect your AI
 
-| If you use… | Start here |
-|---|---|
-| **OpenRouter** | Choose **Sign in with OpenRouter** or paste an API key, then pick a hosted model. |
-| **Ollama, LM Studio or another OpenAI-compatible server** | Add a reachable server address and model for chat and inline attachments. |
-| **OpenClaw, Hermes or a custom agent** | Pair with [conduck-connect](https://github.com/GigaDuckAI/conduck-connect). Work file exchange requires an agent gateway and a separate file server. |
+On iPhone, iPad or Mac, open **Settings → Personal AI**. Choose **Guided Setup** (the wand) for your first connection or **Add connection** if you have one already. **My connections** shows saved connections, including ones still syncing. You can give each connection a name you recognize.
 
-The [setup guide](https://conduck.com/setup/) walks through each option.
+In **Connect your AI**, choose **Connect a server** for your own agent or model server.
+
+- Choose **Use a setup code** to paste a code or scan its QR code on iPhone or iPad.
+- Choose **Enter a server address** to enter a reachable OpenAI-compatible address and any credentials it requires.
+- Open **Help me set up my server** for guided setup with [conduck-connect](https://github.com/GigaDuckAI/conduck-connect). The tool runs on the Mac or Linux machine hosting your AI, detects OpenClaw and Hermes, and checks other compatible servers before generating a setup code. Open **Manual presets** here for server-specific settings.
+
+For a hosted model, choose **Use OpenRouter** from **Connect your AI**, then sign in or enter an API key and pick a model.
+
+If your app shows **Where does your AI live?**, choose your server type, then **I already have a code**. To enter an address in that version, go to **Personal AI → Set up a custom server**.
+
+Connect directly to an OpenAI-compatible server such as Ollama, LM Studio, LiteLLM or vLLM. An agent without a compatible HTTP API needs an [adapter](https://conduck.com/setup/adapter/v1/) that exposes the connection Conduck expects. The [setup guide](https://conduck.com/setup/) covers compatibility checks and troubleshooting.
+
+Model servers and hosted models support chat and inline attachments that the selected model can read. Agent tools depend on the agent you connect. Two-way file exchange requires a separate file server that shares a folder the agent can read and write with its file tools.
 
 Requires iOS, iPadOS, macOS or watchOS 26.5 or later. Mac requires Apple silicon. CarPlay runs through the iPhone app.
 
@@ -82,7 +90,7 @@ Open **Settings → Personal AI → Coordinator**. Choose a routing model, give 
 
 Under **Routing model**, choose the service that decides where to send each request. This setting is local to this device. Your answering models and default gateway stay the same.
 
-- **OpenRouter Decisions** starts with Gemini Decision 2. Pick a different decision model or type its ID. Both OpenRouter options use the key from Personal AI → OpenRouter.
+- **OpenRouter Decisions** starts with Gemini Decision 2. Pick a different decision model or type its ID. Both OpenRouter options use the key from your OpenRouter connection in Personal AI.
 - **OpenRouter Chat** offers chat models with structured outputs. You confirm each suggested destination.
 - **Custom endpoint** works without OpenRouter. Enter an OpenAI-compatible model server URL, a model ID and a separate key, or explicitly turn off key authentication for a keyless server. Conduck uses the chat completions endpoint with a strict JSON schema. Use a model server without tools. An agent server could act on the routing question itself. Saving another provider removes the previous custom key. You confirm each suggestion.
 

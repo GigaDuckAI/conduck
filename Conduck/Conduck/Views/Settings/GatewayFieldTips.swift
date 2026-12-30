@@ -5,7 +5,7 @@
 //
 // Single source of truth for every `InfoTipButton`'s popover copy — the gateway
 // editor's field tips, the file-transfer rows, and the guided flow's one
-// concept tip. Mirrors `GatewayGroupCopy`: a pure `enum` of constants, shared
+// concept tip. A pure `enum` of constants, shared
 // iOS + macOS, so the two shells can't drift and a copy change lands in one
 // place.
 //
@@ -244,14 +244,7 @@ enum GatewayFieldTips {
     // Keys carry the `gatewaySetup.readiness.` prefix of the step that shows it; it
     // lives here so all tip copy has ONE home.
 
-    /// What "a server" means, for someone who has never run one. Says the two
-    /// requirements the app actually enforces — the OpenAI-compatible chat API, and
-    /// https — but pairs each with the reason it isn't a wall: the API is what AI
-    /// servers already speak, and the setup step can supply the https.
-    ///
-    /// Deliberately names no products: the answer cards below it carry Ollama and
-    /// LM Studio, at the point the choice is made. The tip owns the RULE, the cards
-    /// own the EXAMPLES.
+    /// The API and address requirements for the shared readiness screen.
     static var runningAsServer: GatewayFieldTip { GatewayFieldTip(
         symbol: "server.rack",
         accessibilityLabel: LocalizedStringResource(
@@ -263,8 +256,8 @@ enum GatewayFieldTips {
             defaultValue: "Running as a server"
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
         message: LocalizedStringResource(
-            "gatewaySetup.readiness.tip.server.message",
-            defaultValue: "A program that stays on and answers requests at a web address — not something you start, use, and close when you're done. It has to speak the OpenAI-compatible chat API, which is what most AI servers already use. Conduck only connects over https, and the setup step can put that in front of your server for you."
+            "gatewaySetup.readiness.tip.server.connection",
+            defaultValue: "A server runs your AI and answers requests through an OpenAI-compatible chat API. Use HTTPS for remote connections. A local-only address can use HTTP."
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     ) }
 

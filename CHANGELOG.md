@@ -8,6 +8,16 @@ for the version available on your device.
 Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
+## [2.1-27] — pending
+
+- **Settings → Personal AI → My connections** brings all saved connections
+  together, including ones still syncing. Built-in connections can have
+  a name you choose. Updating keeps your connections, credentials and chat history.
+- **Guided Setup** and **Add connection** open the same choice between
+  **Connect a server** and **Use OpenRouter**. The server path lets you paste
+  or scan a setup code, enter an address or get setup help. Find server-specific
+  settings under **Help me set up my server → Manual presets**.
+
 ## [2.1-26] — all features free, Coordinator and updated controls
 
 ### All features are free

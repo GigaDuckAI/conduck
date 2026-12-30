@@ -74,6 +74,7 @@ final class SettingsViewModelPairingImportTests: XCTestCase {
             let ref = RemoteAgentRef.builtin(backend)
             for key in [
                 Constants.remoteAgentURLKey(for: ref),
+                Constants.remoteAgentDisplayNameKey(for: backend),
                 Constants.remoteAgentCertFingerprintKey(for: ref),
                 Constants.remoteAgentAuthSchemeKey(for: ref),
                 Constants.remoteAgentTransportHintKey(for: ref),
@@ -200,6 +201,53 @@ final class SettingsViewModelPairingImportTests: XCTestCase {
 
         XCTAssertEqual(plan, .ready(target: openclaw),
                        "A builtin payload with an empty URL slot must resolve to .ready at that builtin's ref.")
+    }
+
+    func testRenameDuringPairingChangesReviewWithoutTouchingPartialCredentials() async throws {
+        let manager = SettingsManager.shared
+        let oldURL = try XCTUnwrap(URL(string: "https://first.example.test"))
+        await manager.setRemoteAgentURL(oldURL, for: openclaw)
+        await manager.setRemoteAgentActiveSession("existing")
+        let vm = await makeVM()
+        let payload = try makePayload(kind: "openclaw")
+        let before = await vm.pairingReview(for: payload, target: openclaw, freshlyMinted: false)
+        XCTAssertEqual(before.targetName, "OpenClaw")
+        let renamed = await vm.renameSavedConnection(openclaw, from: "", to: "Home")
+        XCTAssertTrue(renamed)
+        let updated = await vm.pairingReview(for: payload, target: openclaw, freshlyMinted: false)
+        XCTAssertNotEqual(updated, before, "A pending confirmation must be refreshed.")
+        XCTAssertEqual(updated.targetName, "Home")
+        XCTAssertEqual(updated.previousGatewayDestination, oldURL.absoluteString)
+        let session = await manager.getRemoteAgentActiveSession()
+        XCTAssertEqual(session, "existing")
+        let token = await manager.getRemoteAgentToken(for: openclaw)
+        XCTAssertNil(token)
+        XCTAssertFalse(vm.isRemoteAgentConfigured(openclaw))
+        let stale = await vm.renameSavedConnection(openclaw, from: "", to: "Other")
+        XCTAssertFalse(stale)
+        await vm.clearRemoteAgent(for: openclaw)
+        let forgotten = await vm.renameSavedConnection(openclaw, from: "", to: "Revived")
+        XCTAssertFalse(forgotten)
+    }
+
+    func testCustomRenamePreservesNewerModelAndCannotRestoreRemovedConnection() async throws {
+        let manager = SettingsManager.shared
+        var item = CustomGateway(id: UUID(), name: "Study", model: "first", colorID: "teal")
+        await manager.upsertCustomGateway(item)
+        let vm = await makeVM()
+        item.model = "second"
+        await manager.upsertCustomGateway(item)
+        let result = await vm.renameSavedConnection(item.ref, from: "Study", to: "  Office  ")
+        XCTAssertTrue(result)
+        item.name = "Office"
+        let stored = await manager.customGateway(id: item.id)
+        XCTAssertEqual(stored, item)
+        XCTAssertEqual(vm.displayName(for: item.ref), "Office")
+        await manager.deleteCustomGateway(id: item.id)
+        let stale = await vm.renameSavedConnection(item.ref, from: "Office", to: "Work")
+        XCTAssertFalse(stale)
+        let roster = await manager.customGateways()
+        XCTAssertTrue(roster.isEmpty)
     }
 
     func testPlanConfiguredURLNeedsOverwriteConfirm() async throws {

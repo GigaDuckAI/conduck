@@ -332,7 +332,7 @@ final class DefaultGatewayNoticeTests: XCTestCase {
 }
 
 /// The two selector flags the Personal AI screens read, asserted on a plain
-/// `SettingsViewModel`. Mirrors `GuidedSetupPrimerTests.DefaultSelectorDisplayNameTests`:
+/// `SettingsViewModel`. Mirrors `DefaultSelectorDisplayNameTests`:
 /// the synchronous set + assert cannot race the VM's async load task, because both
 /// are MainActor-isolated and no `await` yields the actor mid-test.
 @MainActor
@@ -351,6 +351,9 @@ final class DefaultSelectorUnavailableNameTests: XCTestCase {
         XCTAssertEqual(vm.defaultSelectorUnavailableName, vm.defaultRemoteAgentDisplayName,
                        "The callout names the gateway the row flags, never another one.")
 
+        XCTAssertEqual(vm.missingDefaultPreset, .builtin(.openclaw))
+        vm.removableRemoteAgentRefSet.insert(.builtin(.openclaw))
+        XCTAssertNil(vm.missingDefaultPreset, "A repairable row already exists.")
         vm.configuredRemoteAgentRefSet = [.builtin(.openclaw)]
         XCTAssertFalse(vm.defaultSelectorNeedsSetup)
         XCTAssertNil(vm.defaultSelectorUnavailableName)
@@ -609,41 +612,17 @@ final class DefaultSelectorUnavailableNameTests: XCTestCase {
                        + "here would hide it.")
     }
 
-    /// NEITHER gateway list may draw a readiness status other than the green
-    /// check. The catalog is a menu of optional connections, so its vocabulary is
-    /// "connected" and "not connected" — nothing in between, and in particular
-    /// nothing that reads as an unfinished task.
-    ///
-    /// This inverts a guard that used to require the opposite: the rows once drew
-    /// "Needs setup" and had to derive it from the same gated flag as the selector
-    /// so the two could not disagree. Consistency was the right fix for the wrong
-    /// mark; the mark itself is what is gone now, so the guard checks that neither
-    /// row reaches for a status expression at all.
-    ///
-    /// A source guard because the expression lives inside a SwiftUI `body`: the
-    /// macOS twin is `#if os(macOS)` and this suite never compiles it, and neither
-    /// row is reachable without a mounted hierarchy.
+    /// Both platform hosts use the same list. A saved entry may be waiting
+    /// on Keychain, so the list never labels it as an unfinished setup.
     func testNeitherGatewayListDrawsAReadinessStatusBeyondTheCheck() throws {
-        let rows = [
-            "Conduck/Views/Settings/PersonalAISettingsView.swift",
-            "Conduck/Views/Settings/MacPersonalAICategory.swift"
-        ]
-        for path in rows {
-            let source = try RefusalLaneSource.source(at: path)
-            XCTAssertTrue(source.contains("SettingsStatusMark("),
-                          "Control: this really is the row that draws the mark, or the assertions below "
-                          + "are checking a ghost.")
-            XCTAssertFalse(source.contains("incomplete:"),
-                           "\(path): a third row state is back. A gateway you have not connected is not "
-                           + "an unfinished chore, and the storage cannot tell an abandoned setup from a "
-                           + "key still crossing iCloud — so the list says nothing at all.")
-            XCTAssertFalse(source.contains("defaultSelectorFlagsUnavailable"),
-                           "\(path): something here derives from the unavailable flag again. That flag "
-                           + "is a licence to NAME the pointer where the user went looking (the picker "
-                           + "callout, the root summary) — not to stamp a status on a list they are "
-                           + "merely scanning, and not to reserve layout for a line that no longer "
-                           + "exists. Name it through `defaultSelectorUnavailableName` where naming is "
-                           + "wanted.")
+        for host in ["PersonalAISettingsView", "MacPersonalAICategory"] {
+            let source = try RefusalLaneSource.source(at: "Conduck/Views/Settings/\(host).swift")
+            XCTAssertTrue(source.contains("PersonalAIConnections("))
+            XCTAssertFalse(source.contains("SettingsStatusMark("))
         }
+        let rows = try RefusalLaneSource.source(at: "Conduck/Views/Settings/PersonalAIConnectSection.swift")
+        XCTAssertTrue(rows.contains("SettingsStatusMark("))
+        XCTAssertFalse(rows.contains("incomplete:"))
+        XCTAssertFalse(rows.contains("defaultSelectorFlagsUnavailable"))
     }
 }

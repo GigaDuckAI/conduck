@@ -10,14 +10,11 @@
 // `emphasis` promotes the card to a PRIMARY pick: a larger title and an
 // accent-tinted border on the glass card — the same action color the card's
 // icon and every primary CTA already speak (never amber, which the guided flow
-// reserves for its one true caution). The gateway fork uses it for the
-// walk-me-through primary card; the STT chooser leaves every card at the
-// default (no emphasis), so its visual language is unchanged.
+// reserves for its one true caution). The connection chooser gives each
+// method equal emphasis.
 //
 // `badge` is an OPTIONAL short capsule tag rendered trailing the title (e.g.
-// "Recommended" / "Fastest"). Defaults to nil, so existing callers are
-// unchanged. The gateway chooser uses it to flag the recommended + fastest
-// picks without spending a whole subtitle line on it.
+// "Recommended" / "Fastest"). Defaults to nil.
 
 import SwiftUI
 
@@ -106,16 +103,15 @@ struct OnboardingChoiceCard: View {
 
         VStack(spacing: 14) {
             OnboardingChoiceCard(
-                icon: "server.rack",
-                title: "Connect my own server",
-                subtitle: "OpenClaw, Hermes, or any OpenAI-compatible server.",
-                emphasis: true,
+                icon: "link",
+                title: LocalizedStringResource("gatewaySetup.chooser.address", defaultValue: "Enter a server address"),
+                subtitle: LocalizedStringResource("gatewaySetup.chooser.address.subtitle", defaultValue: "Use your server’s URL and a key if needed."),
                 action: {}
             )
             OnboardingChoiceCard(
                 icon: "cloud",
-                title: "Use a hosted model",
-                subtitle: "No server needed — just an OpenRouter API key.",
+                title: LocalizedStringResource("gatewaySetup.chooser.openRouter", defaultValue: "Use OpenRouter"),
+                subtitle: LocalizedStringResource("gatewaySetup.chooser.openRouter.subtitle", defaultValue: "Sign in or enter an API key."),
                 action: {}
             )
         }

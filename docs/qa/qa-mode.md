@@ -26,7 +26,8 @@ from the machine under test.
    indicator. There is no status pill and no visible word "Configured": the
    checkmark carries "Configured" as its VoiceOver label and nothing more, so
    looking for that text on screen finds nothing. The named custom row gets
-   the same checkmark. Use "Set up a custom server" to add another.
+   the same checkmark. To add another, choose **Add connection → Connect a server → Enter a server address**.
+   From **Connect a server**, open **Help me set up my server → Manual presets** for server-specific settings.
 2. **Seeds three sample conversations** — one bound to OpenClaw, one bound to
    Hermes, and a second OpenClaw thread that is a long Markdown-heavy
    scroll-stress transcript (headings, nested lists, inline code, fenced code

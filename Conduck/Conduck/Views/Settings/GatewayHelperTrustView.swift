@@ -14,18 +14,11 @@
 // collapsed "is it safe?" question (surfacing the question primes doubt; a calm
 // declarative statement plus a tap-to-read-the-source link build more trust).
 //
-// Lane-agnostic copy: both lanes (full-agent + custom) run the same helper, so
-// the body text is identical. `lane` is carried only to keep the sub-step view
-// contract uniform across the guided flow (see `GatewaySetupLane`).
-
 import SwiftUI
 
 /// Guided-setup step that primes the user on the `conduck-connect` helper and
 /// the trust model, then hands control back to the container via `proceed`.
 struct GatewayHelperTrustView: View {
-    /// Which self-hosted lane the flow is walking. Copy is the same for both
-    /// lanes today; kept for a uniform sub-step contract (`GatewaySetupLane`).
-    let lane: GatewaySetupLane
     /// Advance to the commands step.
     let proceed: () -> Void
 
@@ -144,9 +137,8 @@ struct GatewayHelperTrustView: View {
 
     /// Lead sentence with ONLY "conduck-connect" as an inline tappable link to the
     /// public, auditable source repo — the strongest trust signal, at the exact
-    /// moment the helper is named. Mirrors `GatewayReadinessView.getServerSentence`:
-    /// a localized markdown template with the URL substituted, plain-text fallback
-    /// if the markdown ever fails to parse.
+    /// moment the helper is named. The localized markdown falls back to plain text
+    /// if it fails to parse.
     private var leadSentence: AttributedString {
         let url = Constants.conduckConnectRepoURL.absoluteString
         let template = String(localized: LocalizedStringResource(
@@ -211,6 +203,6 @@ struct GatewayHelperTrustView: View {
         )
         .ignoresSafeArea()
 
-        GatewayHelperTrustView(lane: .fullAgent, proceed: {})
+        GatewayHelperTrustView(proceed: {})
     }
 }

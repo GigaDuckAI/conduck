@@ -57,7 +57,7 @@ final class GatewaySetupSuccessFileRowTests: XCTestCase {
     /// Everything that is not a passing lane reads Off. The screen reports; it does
     /// not diagnose — the File transfer page one tap away does that.
     func testEveryUnprovenLaneReadsOff() {
-        for status: GatewayFileLaneStatus in [.needsAttention, .saved, .recommended, .optional] {
+        for status: GatewayFileLaneStatus in [.needsAttention, .saved, .optional] {
             XCTAssertEqual(text(status), "File transfer · Off",
                            "\(status) has not proved the lane, so the summary must not imply it has.")
             XCTAssertEqual(GatewaySetupSuccessView.fileRowTint(status), AppColors.textSecondary)

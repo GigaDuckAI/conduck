@@ -700,17 +700,12 @@ struct MainWindowView: View {
                     viewModel: settingsVM,
                     initialPath: presentation.initialPath,
                     onDismiss: { guidedHost.dismiss() },
-                    // Primer "Set up manually" → the Personal AI list. Ensure
-                    // Settings is open (so `MacPersonalAICategory` is mounted), then
-                    // dismiss the overlay onto it. The guided lanes carry no manual escape.
-                    onPrimerManual: {
-                        if !showingSettings {
-                            settingsInitialCategory = .personalAI
-                            showingSettings = true
-                        }
+                    onEnterServerAddress: { preset in
+                        guard showingSettings, !settingsVM.editorHasUnsavedChanges else { return }
+                        settingsInitialCategory = .personalAI
+                        guidedHost.manualTarget = settingsVM.manualConnectionTarget(preset: preset)
                         guidedHost.dismiss()
-                    },
-                    showPrimer: !SettingsManager.hasSeenGatewayPrimer() && !settingsVM.hasAnyConfiguredRemoteAgent
+                    }
                 )
                 .transition(.opacity)
                 .zIndex(1)
@@ -775,6 +770,9 @@ struct MainWindowView: View {
                 // would claim a drop is gone; discard rather than strand.
                 cancelDropWork()
             } else {
+                // A notification or New Chat can close Settings under the overlay.
+                // Its pending editor belongs to that presentation only.
+                guidedHost = GuidedGatewayHostState()
                 Task { await refreshConfiguredBackends() }
                 if settingsClosedForConversationAction {
                     settingsClosedForConversationAction = false
@@ -2164,8 +2162,7 @@ struct MainWindowView: View {
 
     /// The one door from an unconfigured empty state — Chats' and Work's —
     /// into guided setup. Deep-links straight into it, opening Settings on
-    /// Personal AI too (so the primer's "Set up manually" has the list to land
-    /// on), then presents the overlay — this view owns `guidedHost`, no latch.
+    /// Personal AI so the address option can open its editor in the same stack.
     private func openGuidedSetupFromEmptyState() {
         settingsInitialCategory = .personalAI
         showingSettings = true

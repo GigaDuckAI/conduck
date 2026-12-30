@@ -108,15 +108,10 @@ struct SettingsView: View {
                 viewModel: viewModel,
                 initialPath: presentation.initialPath,
                 onDismiss: { guidedHost.dismiss() },
-                // Primer "Set up manually" → the Personal AI list is already pushed
-                // underneath (via `initialCategory`/the connect row), so dismissing
-                // the cover lands there. The guided lanes carry no manual escape.
-                onPrimerManual: { guidedHost.dismiss() },
-                // First-run primer only for an unconfigured first-timer. State is
-                // authoritative here: the auto-open path presents only after
-                // hydration (the `.task`), and the manual connect-row lives on the
-                // load-gated Personal AI screen.
-                showPrimer: !SettingsManager.hasSeenGatewayPrimer() && !viewModel.hasAnyConfiguredRemoteAgent
+                onEnterServerAddress: { preset in
+                    guidedHost.manualTarget = viewModel.manualConnectionTarget(preset: preset)
+                    guidedHost.dismiss()
+                }
             )
         }
         // Honor a deep-link (e.g. the mic-gate redirect → Voice) on first appear.

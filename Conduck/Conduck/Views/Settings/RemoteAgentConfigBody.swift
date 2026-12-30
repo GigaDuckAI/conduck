@@ -19,7 +19,7 @@
 //   1. Quick connect — one row into the guided cover, deep-linked to THIS ref
 //      (`GatewayPath.quickConnect`). Self-hosted + custom lanes only; dirty-
 //      gated (an import writing under unsaved edits would corrupt both).
-//   2. Connection — reuse callout (OpenRouter) · name (custom) · URL · auth
+//   2. Connection — reuse callout (OpenRouter) · name · URL · auth
 //      toggle · token row (`SecretEntrySheet`) · Test Connection + remedy ·
 //      Server certificate row.
 //   3. Model — its own section (OpenRouter required + discovery; custom
@@ -72,10 +72,8 @@
 // (`.textContentType(.URL)`, `.keyboardType`, `.textInputAutocapitalization`)
 // stay `#if os(iOS)`-gated.
 //
-// Type-checker-budget discipline: `nameField` / `modelField` / `colorSwatch`
-// / `monogramField` are separate `@ViewBuilder` sub-views guarded by
-// `if case .custom = ref`, NOT inlined ternaries, so each mode's section
-// stays inside the SwiftUI expression budget.
+// Keep the field builders separate to stay within the SwiftUI expression
+// budget. Every connection has a name. Badge customization is custom-only.
 
 import SwiftUI
 
@@ -154,7 +152,7 @@ struct RemoteAgentConfigBody: View {
     /// never paired) simply means we judge on the host string alone.
     @State private var transportHint: String?
 
-    /// Local name buffer (custom only) — seeded from the roster `onAppear`.
+    /// Local name buffer — seeded from the saved connection `onAppear`.
     @State private var pendingName: String = ""
 
     // MARK: Buffered non-connection edits (nil = untouched → mirror storage)
@@ -199,6 +197,8 @@ struct RemoteAgentConfigBody: View {
     /// A typed token also marks dirty.
     @State private var originalURL: String = ""
     @State private var originalName: String = ""
+    @State private var editingSavedConnection = false
+    @State private var renameFailed = false
     @State private var originalModel: String = ""
     @State private var originalCert: String = ""
     /// Appear-time keyless state, for Cancel's dirty check (mirrors the others).
@@ -366,7 +366,7 @@ struct RemoteAgentConfigBody: View {
             // re-fires on the way back).
             if !didInitialize {
                 didInitialize = true
-                if let gateway = customGateway { pendingName = gateway.name }
+                pendingName = savedName
                 // Snapshot the editable buffers for Cancel's dirty detection.
                 rebaselineOriginals()
             }
@@ -400,6 +400,11 @@ struct RemoteAgentConfigBody: View {
         // Freeze input while the guided-return rehydrate's storage reads land —
         // see `rehydratingAfterGuidedReturn`.
         .disabled(rehydratingAfterGuidedReturn)
+        .alert(Text(LocalizedStringResource(
+            "settings.remoteAgent.name.stale",
+            defaultValue: "Couldn’t rename this connection. Reopen it and try again.",
+            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)),
+            isPresented: $renameFailed) {}
         .alert(forgetAlertTitle, isPresented: $showingForgetConfirm) {
             Button(forgetButtonTitle, role: .destructive) {
                 Task {
@@ -409,20 +414,9 @@ struct RemoteAgentConfigBody: View {
                     pendingImageHistory = nil
                     pendingBadgeColorID = nil
                     pendingMonogram = nil
-                    if isCustom {
-                        // A custom is GONE after forget — skip the cancel
-                        // safety-net and pop back to the list.
-                        suppressCancelOnExit = true
-                        dismiss()
-                    } else {
-                        // A built-in stays open (re-enter to reconfigure). The
-                        // clear already persisted, so re-baseline the snapshot to
-                        // the now-empty config — avoids a spurious "Discard
-                        // changes?" prompt on the way out. (Centralized helper also
-                        // re-baselines the keyless flag, which the old inline block
-                        // missed — a cleared keyless built-in read dirty.)
-                        rebaselineOriginals()
-                    }
+                    // Forget removes the saved row, regardless of provider.
+                    suppressCancelOnExit = true
+                    dismiss()
                 }
             }
             Button(
@@ -484,7 +478,7 @@ struct RemoteAgentConfigBody: View {
     }
 
     /// Name the connection and match the action that opened the alert. A
-    /// custom entry is deleted. A built-in stays in the list for future setup.
+    /// custom entry is deleted. A built-in can be added from its preset again.
     private var forgetAlertTitle: LocalizedStringResource {
         let name = viewModel.displayName(for: ref)
         if isCustom {
@@ -766,7 +760,7 @@ struct RemoteAgentConfigBody: View {
     /// The Save-scoped credentials zone, ending in Test Connection and the
     /// Server certificate row. Each sub-view guards itself off the descriptor:
     /// `urlField`/`authToggle` hide for OpenRouter (fixed
-    /// endpoint, locked auth); `nameField` is custom-only; the certificate row
+    /// endpoint, locked auth); the certificate row
     /// hides for `.systemTrustOnly`. The Model field lives in its own Save-scoped
     /// section directly below — for hosted/custom lanes whose model suggestions
     /// are loaded BY Test Connection, the catalog-backed picker appears BELOW the
@@ -783,7 +777,11 @@ struct RemoteAgentConfigBody: View {
             endpointRemedyCallout
             serverCertificateRow
         } header: {
-            Text(LocalizedStringResource("settings.remoteAgent.connection.header", defaultValue: "Connection", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            if let descriptor = builtinDescriptor {
+                Text(verbatim: descriptor.displayName)
+            } else {
+                Text(LocalizedStringResource("settings.remoteAgent.connection.header", defaultValue: "Connection", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            }
         } footer: {
             connectionFooterView
         }
@@ -1052,70 +1050,64 @@ struct RemoteAgentConfigBody: View {
         }
     }
 
-    // MARK: - Name field (custom-only)
+    // MARK: - Connection name
 
-    @ViewBuilder
+    private var savedName: String {
+        if case .builtin(let backend) = ref {
+            return BuiltinGatewayDisplayNames.shared[backend] ?? ""
+        }
+        return customGateway?.name ?? ""
+    }
+
+    private var namePrompt: Text {
+        if let descriptor = builtinDescriptor { return Text(verbatim: descriptor.displayName) }
+        return Text(LocalizedStringResource(
+            "settings.remoteAgent.name.placeholder", defaultValue: "My server",
+            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+    }
+
     private var nameField: some View {
-        if case .custom(let id) = ref {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(LocalizedStringResource("settings.remoteAgent.custom.name.label", defaultValue: "Name", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.textPrimary)
-                TextField(
-                    "",
-                    text: $pendingName,
-                    prompt: Text(LocalizedStringResource(
-                        "settings.remoteAgent.custom.name.placeholder",
-                        defaultValue: "My gateway"
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                )
-                    .labelsHidden()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.words)
-                    #endif
-                    .autocorrectionDisabled()
-                    .textFieldStyle(.roundedBorder)
-                if viewModel.remoteAgentNameClashes(pendingName, excludingID: id) {
-                    Label(
-                        LocalizedStringResource(
-                            "settings.remoteAgent.custom.name.duplicate",
-                            defaultValue: "Another gateway already uses this name."
-                        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                        systemImage: "exclamationmark.triangle"
-                    )
+        VStack(alignment: .leading, spacing: 4) {
+            let label = LocalizedStringResource("settings.remoteAgent.custom.name.label", defaultValue: "Name", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.textPrimary)
+            TextField(text: Binding(
+                get: { pendingName },
+                set: { pendingName = String($0.prefix(RemoteAgentRefMetadata.connectionNameLimit)) }
+            ), prompt: namePrompt) { Text(label) }
+                .labelsHidden()
+                #if os(iOS)
+                .textInputAutocapitalization(.words)
+                #endif
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+            if RemoteAgentRefMetadata.containsDisplayControls(pendingName) {
+                Label(LocalizedStringResource(
+                    "settings.remoteAgent.name.invalid",
+                    defaultValue: "Use a single line without hidden control characters.",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                      systemImage: "exclamationmark.triangle")
                     .font(.caption2)
                     .foregroundStyle(AppColors.warning)
-                } else if isDirty, pendingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    // A name is REQUIRED to save a custom, so an empty one greys
-                    // Save out — say why, beside the field that owns the problem
-                    // rather than in the save-blocker slot, which lives in the
-                    // Model section two zones down.
-                    //
-                    // Dirty-gated so it reads as an unmet requirement, not a
-                    // scolding: a pristine draft opens with this field legitimately
-                    // empty and its placeholder already showing, and a hint there
-                    // would name only one of the two empty required fields. Once
-                    // the user has actually started, it is the live answer to "why
-                    // can't I save?". Same copy as the VM's own save guard, so the
-                    // pre-emptive hint and the post-failure message cannot diverge.
-                    Label(
-                        LocalizedStringResource(
-                            "remoteAgent.custom.name.required",
-                            defaultValue: "Give this gateway a name."
-                        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                        systemImage: "info.circle"
-                    )
+            } else if viewModel.remoteAgentNameClashes(pendingName, excluding: ref) {
+                Label(LocalizedStringResource(
+                    "settings.remoteAgent.custom.name.duplicate",
+                    defaultValue: "Another gateway already uses this name.",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption2)
+                    .foregroundStyle(AppColors.warning)
+            } else if isCustom, isDirty, pendingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Label(LocalizedStringResource(
+                    "remoteAgent.custom.name.required", defaultValue: "Give this gateway a name.",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                      systemImage: "info.circle")
                     .font(.caption2)
                     .foregroundStyle(AppColors.textSecondary)
-                }
             }
-            // A label + field + hints block is a place to TYPE, not one row
-            // action: it takes the card row's inset and height floor and no
-            // wash. The stacked label is also why nothing here depends on a
-            // `Form` laying a label column out — the block reads the same in a
-            // hand-drawn card as it does in the iOS grouped Form.
-            .settingsCardPassiveRow()
         }
+        .settingsCardPassiveRow()
     }
 
     // MARK: - URL field
@@ -1747,13 +1739,13 @@ struct RemoteAgentConfigBody: View {
             // machines — this gateway, the file server, and a voice endpoint —
             // so a PASS never said which machine answered. This one names the
             // instance it actually reached.
-            Label(
-                LocalizedStringResource(
+            let title = isCustom && !editingSavedConnection
+                ? LocalizedStringResource("settings.remoteAgent.testConnection.button", defaultValue: "Test Connection", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                : LocalizedStringResource(
                     "settings.remoteAgent.testConnection.button.instance",
-                    defaultValue: "Test \(viewModel.displayName(for: ref))"
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                systemImage: "checkmark.shield"
-            )
+                    defaultValue: "Test \(viewModel.displayName(for: ref))",
+                    locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            Label(title, systemImage: "checkmark.shield")
             .font(.subheadline.weight(.semibold))
             .labelStyle(AccentGlyphActionLabelStyle())
         }
@@ -1775,7 +1767,7 @@ struct RemoteAgentConfigBody: View {
             pendingImageHistory = nil
             pendingBadgeColorID = nil
             pendingMonogram = nil
-            if let gateway = customGateway { pendingName = gateway.name }
+            pendingName = savedName
             rebaselineOriginals()
             rehydratingAfterGuidedReturn = false
         }
@@ -1788,6 +1780,7 @@ struct RemoteAgentConfigBody: View {
     /// `originalAuthKeyless`, so a cleared keyless built-in still read dirty).
     private func rebaselineOriginals() {
         originalName = pendingName
+        editingSavedConnection = viewModel.hasStoredRemoteAgentState(ref)
         originalURL = viewModel.remoteAgentURLStrings[ref] ?? ""
         originalModel = viewModel.remoteAgentModelStrings[ref] ?? ""
         originalCert = viewModel.remoteAgentCertFingerprints[ref] ?? ""
@@ -1909,7 +1902,8 @@ struct RemoteAgentConfigBody: View {
     private var isValidForSave: Bool {
         let urlOK = !(viewModel.remoteAgentURLStrings[ref] ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let nameOK = !isCustom || !pendingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let nameOK = !RemoteAgentRefMetadata.containsDisplayControls(pendingName)
+            && (!isCustom || !pendingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         // A hosted backend whose `model` is `.required` (OpenRouter) can't be
         // saved until a model is picked or typed — makes the `.required` policy
         // live and prevents a silent fall-back to the provider's account-default
@@ -1925,7 +1919,7 @@ struct RemoteAgentConfigBody: View {
             || stagedVoiceKeyReuse
             || !pendingToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || viewModel.remoteAgentMaskedTails[ref] != nil
-        return urlOK && nameOK && modelOK && tokenOK
+        return nameOK && (isRenameOnly || (urlOK && modelOK && tokenOK))
     }
 
     /// Persist all buffers; on success either prompt to set this as the default
@@ -1937,8 +1931,24 @@ struct RemoteAgentConfigBody: View {
         // duration rather than merely ignoring the second tap.
         guard !saving else { return }
         saving = true
+        if isRenameOnly {
+            let name = pendingName
+            Task {
+                defer { saving = false }
+                guard await viewModel.renameSavedConnection(ref, from: originalName, to: name) else {
+                    renameFailed = true
+                    return
+                }
+                suppressCancelOnExit = true
+                rebaselineOriginals()
+                dismiss()
+            }
+            return
+        }
         let staged = stagedToken
-        let name = isCustom ? pendingName : nil
+        // A nil preset name means "leave it alone", including when another
+        // device changed it while this editor was open. Empty explicitly resets.
+        let name = isCustom || pendingName != originalName ? pendingName : nil
         // Snapshot the pre-save state the make-default decision keys off, BEFORE
         // the save mutates the configured set / default pointer.
         let hadAnyConfiguredBefore = viewModel.hasAnyConfiguredRemoteAgent
@@ -2013,10 +2023,16 @@ struct RemoteAgentConfigBody: View {
     /// editor is seeded, so the guard is safe by construction, and without it
     /// `canSave` flashes enabled on every pristine open.
     private var isDirty: Bool {
-        guard didInitialize else { return false }
+        didInitialize && (pendingName != originalName || hasOtherEdits)
+    }
+
+    private var isRenameOnly: Bool {
+        editingSavedConnection && pendingName != originalName && !hasOtherEdits
+    }
+
+    private var hasOtherEdits: Bool {
         if stagedVoiceKeyReuse { return true }
         if !pendingToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
-        if isCustom, pendingName != originalName { return true }
         if (viewModel.remoteAgentURLStrings[ref] ?? "") != originalURL { return true }
         if (isCustom || builtinDescriptor?.showsModelField == true),
            (viewModel.remoteAgentModelStrings[ref] ?? "") != originalModel { return true }

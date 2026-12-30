@@ -266,13 +266,6 @@ enum Constants {
     /// hint" flag.
     static let screenshotAskTipSeenKey = "screenshot_ask_tip_seen"
 
-    /// Device-local: whether the first-run gateway "primer" — the orientation
-    /// step 0 of `GuidedGatewaySetupView` that resets the "you bring your own AI"
-    /// expectation — has been acknowledged. App Groups UserDefaults, NOT
-    /// iCloud-synced (a per-machine "you've seen this screen" flag, mirroring
-    /// `onboardingCompletedKey` / `screenshotAskTipSeenKey`).
-    static let gatewayPrimerSeenKey = "gateway_primer_seen"
-
     /// Device-local claim for the introduction on the first Chats → Work
     /// selection. App-Group defaults only: each device has different capture
     /// controls and gets its own introduction. Existing acknowledgments of an
@@ -475,21 +468,6 @@ enum Constants {
     /// view of the same workflow, linked beside the contract from the adapter
     /// escape hatch and the custom-gateway help sheet).
     static let adapterBuildGuideURL = "https://conduck.com/setup/adapter/build/"
-
-    /// Lane-correct "continue on your computer" handoff pages. The full-agent
-    /// page leads with `--setup`; the custom-server page leads with
-    /// `--check-server`, whose interactive PASS can continue into setup. The
-    /// in-app Commands step itself always uses the direct `--setup` action.
-    static func setupCommandPageURL(custom: Bool) -> String {
-        custom ? "https://conduck.com/setup/custom/" : "https://conduck.com/setup/agent/"
-    }
-
-    /// Short typeable display form of `setupCommandPageURL(custom:)` for the
-    /// guided flow's heads-up step (no scheme, no trailing slash — something a
-    /// user can read off a phone and type on a computer).
-    static func setupCommandPageURLDisplay(custom: Bool) -> String {
-        custom ? "conduck.com/setup/custom" : "conduck.com/setup/agent"
-    }
 
     /// Privacy policy URL (hosted publicly for App Store + in-app link)
     static let privacyPolicyURL = "https://conduck.com/privacy/"
@@ -1336,6 +1314,13 @@ enum Constants {
     /// `handleICloudChange` mirror prefix-scans on this (suffixes are dynamic —
     /// custom gateways carry a uuid), so the two cannot drift.
     static let remoteAgentModelKeyPrefix = "remoteAgent.model."
+
+    /// Optional user-facing name for a built-in connection. App Group and
+    /// iCloud KVS on iPhone/iPad/Mac, where an empty string marks a reset.
+    /// Watch mirrors the phone's envelope locally.
+    nonisolated static func remoteAgentDisplayNameKey(for backend: RemoteAgentBackend) -> String {
+        "remoteAgent.displayName." + backend.rawValue
+    }
 
     /// Per-BACKEND auth-scheme key overload (built-in suffix == raw value),
     /// mirroring `remoteAgentURLKey(for backend:)` for the Watch cold-launch

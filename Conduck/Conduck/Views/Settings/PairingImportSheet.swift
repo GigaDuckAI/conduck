@@ -47,7 +47,7 @@ struct PairingImportSheet: View {
     ///
     /// Safe for both of today's inputs, and the reason is worth stating because
     /// nothing in the type system enforces it:
-    ///   - `lockedTarget` comes from `GuidedGatewaySetupView.quickConnectTarget`,
+    ///   - `lockedTarget` comes from `GuidedGatewaySetupView.pairingTarget(initialPath:)`,
     ///     derived from its `initialPath` init parameter — immutable for that
     ///     view's lifetime, so there is no later value to miss.
     ///   - the hooks capture `@State` storage in the presenting view, which is

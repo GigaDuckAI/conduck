@@ -618,7 +618,7 @@ private struct CoordinatorProfileEditor: View {
         let title = LocalizedStringResource("coordinator.settings.alias", defaultValue: "Spoken name (optional)", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         return Section {
             TextField("", text: Binding(get: { draft.voiceAlias ?? "" }, set: { draft.voiceAlias = $0.isEmpty ? nil : $0 }),
-                      prompt: Text(verbatim: candidate.name))
+                      prompt: Text(verbatim: candidate.defaultVoiceName))
                 .labelsHidden()
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()

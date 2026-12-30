@@ -63,7 +63,7 @@ This is not in tension with having no backend of our own. The always-on server i
 
 A user with no gateway can point Conduck at a hosted model service under their own key and have working multi-turn chat immediately. This lane is deliberately limited: no agent tools, no agent loop, and no file lane. Attachments still work — an image or a text file rides inline to the model exactly as it does everywhere else — but there is no file server to upload a binary to, and no way for the agent to hand a file back. Those need a real gateway.
 
-**Why:** the alternative to an on-ramp is that a curious user has to stand up a server before they can find out whether they like the app. But the lane must stay visibly second-class, or the product quietly becomes a thin wrapper around someone else's hosted API — which is not what it is for.
+Setup leads with the user's own server and offers hosted chat separately so a user can try the app without running a server.
 
 Conversation history is explicitly *not* one of the limits: it is client-owned on every lane, so nothing here depends on a gateway remembering anything.
 
@@ -213,11 +213,11 @@ Each device holds its own pointer at the gateway new conversations begin on, and
 
 ### A gateway you have not connected is an offer, not an unfinished task
 
-The list of gateways is a menu of things you *may* connect. Not connecting one is not a defect, has nothing to finish, and is never described as though it were: no warning mark, no "needs setup", no place in any count of things needing attention. A row is either connected — a quiet green check — or it is not, and a row that is not simply says nothing.
+The gateway list is a record of what the user has saved, including incomplete connections they may need to recover. Unused providers have no row and contribute no fault. Adding a gateway starts with how the user wants to connect. Provider presets belong in setup.
 
 **Why it cannot be described as unfinished even when something is stored:** the app cannot tell the two apart. A key still crossing iCloud Keychain and a configuration abandoned months ago read identically, so any word stronger than "this device cannot send on it right now" is a guess. The app says the weaker thing that is always true, and lets the situation resolve itself where it can.
 
-**A gateway is only ever offered as a default if it can send.** The chooser lists what works; connecting something new happens in the gateway list, which is the screen that owns the whole catalog. A chooser that offered an unconnected gateway would be offering a choice that changes nothing.
+**A gateway is only ever offered as a default if it can send.** The chooser lists what works. To connect something new, the user opens the setup flow from the gateway list. A chooser that offered an unconnected gateway would be offering a choice that changes nothing.
 
 **Where the app does say a stored default is unavailable, and where it stays quiet.** The sentence is owed only where the user went looking for it: the chooser they opened, the summary line that leads there, and the gateway's own screen. A conversation window says nothing — an unconnected gateway becomes a chore precisely by being mentioned on every launch, and the pointer is untouched, so it starts working again on its own if it was only waiting on iCloud. Anything the user *pressed* — a Shortcut, the Action Button, CarPlay, the watch — still names the gateway in its refusal, because there a silent failure is worse than a named one.
 

@@ -25,6 +25,27 @@ final class RemoteAgentRefMetadataTests: XCTestCase {
         XCTAssertEqual(RemoteAgentRefMetadata.displayName(for: .builtin(.hermes), customs: []), "Hermes")
     }
 
+    func testBuiltinAliasChangesOnlyPresentation() {
+        let names = BuiltinGatewayDisplayNames(defaults: InMemoryDefaultsStore())
+        let ref = RemoteAgentRef.builtin(.openrouter)
+        names.set("Personal research models", for: .openrouter)
+
+        XCTAssertEqual(RemoteAgentRefMetadata.displayName(for: ref, customs: [], builtinNames: names),
+                       "Personal research models")
+        XCTAssertEqual(RemoteAgentRefMetadata.shortDisplayName(for: ref, customs: [], builtinNames: names),
+                       "Personal resear…")
+        XCTAssertEqual(RemoteAgentRefMetadata.monogram(for: ref, customs: [], builtinNames: names), "PE")
+        XCTAssertEqual(RemoteAgentRefMetadata.displayName(for: .builtin(.hermes), customs: [], builtinNames: names),
+                       "Hermes")
+        XCTAssertEqual(ref.rawString, "openrouter")
+        XCTAssertEqual(RemoteAgentBackend.openrouter.displayName, "OpenRouter")
+
+        names.set("🚀", for: .openrouter)
+        XCTAssertEqual(RemoteAgentRefMetadata.monogram(for: ref, customs: [], builtinNames: names), "OR")
+        names.set(nil, for: .openrouter)
+        XCTAssertEqual(RemoteAgentRefMetadata.displayName(for: ref, customs: [], builtinNames: names), "OpenRouter")
+    }
+
     func testDisplayNameCustom() {
         let gateway = custom("Home vLLM")
         let name = RemoteAgentRefMetadata.displayName(for: gateway.ref, customs: [gateway])

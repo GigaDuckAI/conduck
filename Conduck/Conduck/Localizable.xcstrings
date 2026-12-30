@@ -59,31 +59,31 @@
         }
       }
     },
-    "coordinator.provider.setup" : {
+    "coordinator.provider.setup.addConnection" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Set up an API key in Personal AI → OpenRouter to use this provider."
+            "value" : "In Personal AI, open Guided Setup or Add connection, then choose Use OpenRouter."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para usar este proveedor, configura una clave de API en IA personal → OpenRouter."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要使用此提供商，请在“个人 AI”→“OpenRouter”中设置 API 密钥。"
+            "value" : "En IA personal, abre «Configuración guiada» o «Añadir conexión» y elige «Usar OpenRouter»."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このプロバイダを使うには、「パーソナルAI」→「OpenRouter」でAPIキーを設定してください。"
+            "value" : "「パーソナルAI」で「ガイド付き設定」または「接続先を追加」を開き、「OpenRouterを使う」を選びます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“个人 AI”中打开“引导设置”或“添加连接”，然后选择“使用 OpenRouter”。"
           }
         }
       }
@@ -7120,28 +7120,6 @@
         }
       }
     },
-    "An AI you built — or a custom server" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你构建的 AI 或自定义服务器"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una IA que creaste o un servidor personalizado"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自作のAI、またはカスタムサーバー"
-          }
-        }
-      }
-    },
     "Answering…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7160,28 +7138,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回答中…"
-          }
-        }
-      }
-    },
-    "Anything OpenAI-compatible: Ollama, LiteLLM, and the like." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "任何兼容 OpenAI 的服务，例如 Ollama、LiteLLM 等。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cualquier servicio compatible con OpenAI: Ollama, LiteLLM y similares."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ollama、LiteLLMなどのOpenAI互換サーバーに対応。"
           }
         }
       }
@@ -8241,50 +8197,6 @@
         }
       }
     },
-    "Conduck is a client, not an AI service — it has no AI of its own. Think of it like a remote control that talks to the AI you set up and run yourself." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck 是客户端，本身不提供 AI 服务。你可以把它当作遥控器，用来与自己设置和运行的 AI 通信。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck es un cliente, no un servicio de IA: no tiene una IA propia. Es como un mando a distancia que habla con la IA que tú configuras y ejecutas."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ConduckはAIサービスではなく、独自のAIを持たないクライアントです。自分で設定・運用するAIを操作するリモコンのように使えます。"
-          }
-        }
-      }
-    },
-    "Conduck needs your AI running as a server." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck 需要你的 AI 以服务器形式运行。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck necesita que tu IA funcione como servidor."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduckを使うには、AIをサーバーとして稼働させる必要があります。"
-          }
-        }
-      }
-    },
     "Conduck needs your Microphone and Speech Recognition to turn speech into text." : {
       "localizations" : {
         "zh-Hans" : {
@@ -8416,35 +8328,6 @@
         }
       }
     },
-    "Connect my own server" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect my own server"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接我自己的服务器"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conectar mi propio servidor"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自分のサーバーに接続"
-          }
-        }
-      }
-    },
     "Connect to any OpenAI-compatible gateway." : {
       "localizations" : {
         "zh-Hans" : {
@@ -8463,50 +8346,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenAI互換のゲートウェイに接続できます。"
-          }
-        }
-      }
-    },
-    "Connect your AI server" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接 AI 服务器"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conectar tu servidor de IA"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AIサーバーに接続"
-          }
-        }
-      }
-    },
-    "Connect your own server" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接自己的服务器"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conectar tu propio servidor"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自分のサーバーに接続"
           }
         }
       }
@@ -10113,28 +9952,6 @@
         }
       }
     },
-    "Guide me through it" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "引导我设置"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guiarme paso a paso"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手順を案内"
-          }
-        }
-      }
-    },
     "Hear back from your AI" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10182,28 +9999,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ホスト型"
-          }
-        }
-      }
-    },
-    "How Conduck works" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck 的工作原理"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cómo funciona Conduck"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduckの仕組み"
           }
         }
       }
@@ -10332,28 +10127,6 @@
         }
       }
     },
-    "Is your AI running as a server?" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI 是否以服务器形式运行？"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Tu IA funciona como servidor?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AIはサーバーとして稼働していますか？"
-          }
-        }
-      }
-    },
     "Is your server running?" : {
       "localizations" : {
         "zh-Hans" : {
@@ -10372,28 +10145,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバーは稼働していますか？"
-          }
-        }
-      }
-    },
-    "It doesn't have to be reachable from this device yet — the next step sets that up." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目前无需从此设备访问它，下一步会设置。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún no tiene que ser accesible desde este dispositivo: el siguiente paso lo configura."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このデバイスからまだ接続できなくても大丈夫です。次の手順で設定します。"
           }
         }
       }
@@ -11294,57 +11045,6 @@
         }
       }
     },
-    "No server needed — just an OpenRouter API key." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No server needed — just an OpenRouter API key."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无需服务器，只需 OpenRouter API 密钥。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No necesita servidor: solo una clave de API de OpenRouter."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サーバー不要。OpenRouter APIキーだけで使えます。"
-          }
-        }
-      }
-    },
-    "No, or I'm not sure" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有，或不确定"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No, o no estoy seguro"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "いいえ、または分かりません"
-          }
-        }
-      }
-    },
     "Not now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11428,28 +11128,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OK"
-          }
-        }
-      }
-    },
-    "Ollama, LM Studio, or a server you set up yourself." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ollama、LM Studio，或自己设置的服务器。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ollama, LM Studio o un servidor que hayas configurado tú."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ollama、LM Studio、または自分で設定したサーバー。"
           }
         }
       }
@@ -11607,57 +11285,6 @@
         }
       }
     },
-    "OpenClaw or Hermes server" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenClaw 或 Hermes 服务器"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Servidor OpenClaw o Hermes"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenClawまたはHermesサーバー"
-          }
-        }
-      }
-    },
-    "OpenClaw, Hermes, or any OpenAI-compatible server." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenClaw, Hermes, or any OpenAI-compatible server."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenClaw、Hermes，或任意兼容 OpenAI 的服务器。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenClaw, Hermes o cualquier servidor compatible con OpenAI."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenClaw、Hermes、またはOpenAI互換のサーバー。"
-          }
-        }
-      }
-    },
     "OpenRouter is connected" : {
       "localizations" : {
         "zh-Hans" : {
@@ -11698,28 +11325,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenRouterは設定済み"
-          }
-        }
-      }
-    },
-    "OpenRouter with your key" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用自己的密钥连接 OpenRouter"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenRouter con tu clave"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自分のキーでOpenRouterを使用"
           }
         }
       }
@@ -12011,28 +11616,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conduckを終了"
-          }
-        }
-      }
-    },
-    "Read the setup guide ↗" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "阅读设置指南 ↗"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leer la guía de configuración ↗"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定ガイドを読む ↗"
           }
         }
       }
@@ -12491,28 +12074,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保存済み"
-          }
-        }
-      }
-    },
-    "Scan or paste a code from conduck-connect." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "扫描或粘贴 conduck-connect 的代码。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escanea o pega un código de conduck-connect."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "conduck-connectのコードをスキャンまたは貼り付けてください。"
           }
         }
       }
@@ -13613,28 +13174,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "話す言語"
-          }
-        }
-      }
-    },
-    "Start chatting in about a minute, no server setup required." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "约一分钟即可开始聊天，无需设置服务器。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Empieza a chatear en un minuto, sin configurar un servidor."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サーバー設定なしで、約1分でチャットを始められます。"
           }
         }
       }
@@ -15415,28 +14954,6 @@
         }
       }
     },
-    "Where does your AI live?" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的 AI 在哪里运行？"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Dónde está tu IA?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AIはどこで稼働していますか？"
-          }
-        }
-      }
-    },
     "Work" : {
       "localizations" : {
         "zh-Hans" : {
@@ -15477,28 +14994,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "すべてのApple Watchで使えます"
-          }
-        }
-      }
-    },
-    "Yes — it's already running" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "是，已经在运行"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sí: ya está en funcionamiento"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "はい、すでに稼働しています"
           }
         }
       }
@@ -15547,28 +15042,6 @@
         }
       }
     },
-    "You built your own AI, or it's a script — not a server." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你构建的 AI 或脚本，尚未以服务器形式运行。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Creaste tu propia IA o es un script, no un servidor."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自作のAIやスクリプトで、サーバーではありません。"
-          }
-        }
-      }
-    },
     "You can enable this later in Settings → Privacy." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15594,28 +15067,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "後で設定 → プライバシーとセキュリティから有効にできます。"
-          }
-        }
-      }
-    },
-    "You'll need OpenClaw or Hermes already running on an always-on computer — a Mac mini, a Raspberry Pi, or a small cloud server. The next step won't install it for you." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你需要在常开电脑上运行 OpenClaw 或 Hermes，例如 Mac mini、Raspberry Pi 或小型云服务器。下一步不会代为安装它们。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Necesitas OpenClaw o Hermes ya en funcionamiento en un ordenador siempre encendido: un Mac mini, una Raspberry Pi o un pequeño servidor en la nube. El siguiente paso no lo instalará por ti."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "常時稼働するコンピュータ（Mac mini、Raspberry Pi、小さなクラウドサーバーなど）でOpenClawまたはHermesがすでに稼働している必要があります。次の手順ではインストールしません。"
           }
         }
       }
@@ -15951,28 +15402,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "メッセージは届いていません。Conduckを開いて再試行してください。"
-          }
-        }
-      }
-    },
-    "Your own AI" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你自己的 AI"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu propia IA"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自分のAI"
           }
         }
       }
@@ -29005,31 +28434,31 @@
         }
       }
     },
-    "fileTransfer.status.optional.meaning" : {
+    "fileTransfer.status.optional.meaning.v2" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Set this up only if you want this gateway to use files."
+            "value" : "To exchange files, your agent needs file tools and access to a shared folder on a file server."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅在希望此网关使用文件时设置。"
+            "value" : "要交换文件，你的智能体需要具备文件工具，并能访问文件服务器上的共享文件夹。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configura esto solo si quieres que esta pasarela use archivos."
+            "value" : "Para intercambiar archivos, tu agente necesita herramientas para trabajar con ellos y acceso a una carpeta compartida en un servidor de archivos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このゲートウェイでファイルを使う場合のみ設定してください。"
+            "value" : "ファイルをやり取りするには、エージェントにファイル操作ツールがあり、ファイルサーバー上の共有フォルダにアクセスできる必要があります。"
           }
         }
       }
@@ -31412,6 +30841,470 @@
         }
       }
     },
+    "gatewaySetup.browseCompatibleSystems" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse compatible systems"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看兼容的系统"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver sistemas compatibles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対応システムを見る"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.address" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a server address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入服务器地址"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introducir la dirección del servidor"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーアドレスを入力"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.address.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use your server’s URL and a key if needed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introduce la URL del servidor y la clave si hace falta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーのURLと、必要に応じてキーを入力します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入服务器网址，必要时再输入密钥。"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.openRouter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use OpenRouter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar OpenRouter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouterを使う"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 OpenRouter"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.openRouter.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in or enter an API key."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión o introduce una clave de API."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインするか、APIキーを入力します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录或输入 API 密钥。"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.preset.hermes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes manual setup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动设置 Hermes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurar Hermes manualmente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesを手動で設定"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.preset.openClaw" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenClaw manual setup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动设置 OpenClaw"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurar OpenClaw manualmente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenClawを手動で設定"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar un servidor"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーに接続"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接服务器"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.server.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a setup code or enter an address."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un código de configuración o introduce una dirección."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定コードを使うか、アドレスを入力します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用设置代码或输入地址。"
+          }
+        }
+      }
+    },
+    "gatewaySetup.server.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help me set up my server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayúdame a configurar mi servidor"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーの設定方法を見る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帮我设置服务器"
+          }
+        }
+      }
+    },
+    "gatewaySetup.server.manualPresets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual presets"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustes predefinidos para la configuración manual"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動設定用プリセット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动设置预设"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.setupCode" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a setup code"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用设置代码"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar un código de configuración"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定コードを使う"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.setupCode.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan or paste a code you already have."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扫描或粘贴已有的设置代码。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanea o pega un código que ya tengas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お持ちのコードをスキャンするか、貼り付けてください。"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.setupCode.subtitle.mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste a code you already have."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴已有的设置代码。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pega un código que ya tengas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お持ちのコードを貼り付けてください。"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.setupGuide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setup guide"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置指南"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guía de configuración"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定ガイド"
+          }
+        }
+      }
+    },
+    "gatewaySetup.chooser.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect your AI"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接你的 AI"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar tu IA"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AIに接続"
+          }
+        }
+      }
+    },
     "gatewaySetup.fork.title.named" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -31441,31 +31334,31 @@
         }
       }
     },
-    "gatewaySetup.headsUp.body" : {
-      "extractionState" : "extracted_with_value",
+    "gatewaySetup.fork.title.server" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "The next steps have you run a command in a terminal on your server. You can do everything from this phone — but it's easier from a computer."
+            "state" : "translated",
+            "value" : "Connect your server"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "接下来需要在服务器的终端中运行命令。你可以用这部手机完成全部步骤，但用电脑更方便。"
+            "value" : "连接你的服务器"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los siguientes pasos te piden ejecutar un comando en una terminal de tu servidor. Puedes hacerlo todo desde este teléfono, pero es más fácil desde un ordenador."
+            "value" : "Conectar tu servidor"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "次の手順ではサーバーのターミナルでコマンドを実行します。このiPhoneでもすべてできますが、コンピュータのほうが簡単です。"
+            "value" : "サーバーに接続"
           }
         }
       }
@@ -31499,31 +31392,31 @@
         }
       }
     },
-    "gatewaySetup.headsUp.pageLead" : {
-      "extractionState" : "extracted_with_value",
+    "gatewaySetup.headsUp.terminalBody" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Everything you'll need is on this page:"
+            "state" : "translated",
+            "value" : "Run the setup command in a terminal on the computer that hosts your AI. Open this page on that computer to follow along."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所需内容都在本页："
+            "value" : "在运行 AI 的电脑上打开终端，执行设置命令。在那台电脑上打开此页面，即可按步骤操作。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Todo lo que necesitas está en esta página:"
+            "value" : "Ejecuta el comando de configuración en una terminal del ordenador donde se ejecuta tu IA. Abre esta página en ese ordenador para seguir los pasos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "必要なものはすべてこのページにあります："
+            "value" : "AIを動かしているコンピュータのターミナルで設定コマンドを実行してください。そのコンピュータでこのページを開くと、手順を確認しながら進められます。"
           }
         }
       }
@@ -31818,31 +31711,176 @@
         }
       }
     },
-    "gatewaySetup.readiness.getServer" : {
-      "extractionState" : "extracted_with_value",
+    "gatewaySetup.readiness.adapter" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Don't have one yet? Get [OpenClaw](%1$@) or [Hermes](%2$@)."
+            "state" : "translated",
+            "value" : "I need an adapter"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没有？获取 [OpenClaw](%1$@) 或 [Hermes](%2$@)。"
+            "value" : "我需要适配器"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Aún no tienes uno? Consigue [OpenClaw](%1$@) o [Hermes](%2$@)."
+            "value" : "Necesito un adaptador"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "まだありませんか？[OpenClaw](%1$@)または[Hermes](%2$@)を入手してください。"
+            "value" : "アダプターが必要"
+          }
+        }
+      }
+    },
+    "gatewaySetup.readiness.adapter.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a script or an AI without a compatible API."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接没有兼容 API 的脚本或 AI。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta un script o una IA que no tenga una API compatible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "互換APIのないスクリプトやAIを接続します。"
+          }
+        }
+      }
+    },
+    "gatewaySetup.readiness.localServer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A local server is fine. The setup helper can make it reachable from this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以使用本地服务器。设置助手可让此设备访问该服务器。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También sirve un servidor local. El asistente de configuración puede habilitar el acceso desde este dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルサーバーでも構いません。設定用の補助ツールを使うと、このデバイスから接続できます。"
+          }
+        }
+      }
+    },
+    "gatewaySetup.readiness.running.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue to create a setup code."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续创建设置代码。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continúa para crear un código de configuración."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次に進んで設定コードを作成します。"
+          }
+        }
+      }
+    },
+    "gatewaySetup.readiness.serverRequired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start with a running OpenAI-compatible server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始前，请先启动兼容 OpenAI 的服务器。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para empezar, pon en marcha un servidor compatible con OpenAI."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まず、OpenAI互換のサーバーを起動してください。"
+          }
+        }
+      }
+    },
+    "gatewaySetup.readiness.serverRunning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Is your AI server running?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 AI 服务器正在运行吗？"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Está en funcionamiento tu servidor de IA?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AIサーバーは稼働していますか？"
           }
         }
       }
@@ -31876,31 +31914,31 @@
         }
       }
     },
-    "gatewaySetup.readiness.tip.server.message" : {
-      "extractionState" : "extracted_with_value",
+    "gatewaySetup.readiness.tip.server.connection" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "A program that stays on and answers requests at a web address — not something you start, use, and close when you're done. It has to speak the OpenAI-compatible chat API, which is what most AI servers already use. Conduck only connects over https, and the setup step can put that in front of your server for you."
+            "state" : "translated",
+            "value" : "A server runs your AI and answers requests through an OpenAI-compatible chat API. Use HTTPS for remote connections. A local-only address can use HTTP."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "程序持续运行，并通过网络地址响应请求，而不是使用完就关闭。它必须支持兼容 OpenAI 的聊天 API，大多数 AI 服务器已经使用此接口。Conduck 仅通过 https 连接，设置步骤可为服务器配置此访问方式。"
+            "value" : "服务器运行你的 AI，并通过兼容 OpenAI 的聊天 API 响应请求。远程连接请使用 HTTPS。仅限本地访问的地址可以使用 HTTP。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un programa que permanece encendido y responde a solicitudes en una dirección web, en lugar de algo que abres, usas y cierras al terminar. Debe usar la API de chat compatible con OpenAI, que es la que ya usa la mayoría de servidores de IA. Conduck solo conecta mediante https y el paso de configuración puede añadirlo delante de tu servidor."
+            "value" : "Un servidor ejecuta tu IA y responde a las solicitudes mediante una API de chat compatible con OpenAI. Usa HTTPS para las conexiones remotas. Las direcciones accesibles solo desde la red local pueden usar HTTP."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "必要なときだけ起動して終了するアプリではなく、常時稼働してWebアドレスでリクエストに応答するプログラムです。多くのAIサーバーがすでに使うOpenAI互換のチャットAPIに対応する必要があります。Conduckはhttpsでのみ接続し、設定手順でサーバーの前にhttps接続を追加できます。"
+            "value" : "サーバーはAIを動かし、OpenAI互換のチャットAPIでリクエストに応答します。リモート接続にはHTTPSを使ってください。ローカルネットワーク内でのみアクセスできるアドレスにはHTTPも使えます。"
           }
         }
       }
@@ -33450,31 +33488,31 @@
         }
       }
     },
-    "onboarding.gatewayChooser.selfHosted.subtitle" : {
+    "pairing.export.instructions.addConnection" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Runs on your own server — tools and file access."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
             "state" : "translated",
-            "value" : "在自己的服务器上运行，支持工具和文件访问。"
+            "value" : "On the new device, open Settings → Personal AI, then Guided Setup or Add connection. Choose Connect a server → Use a setup code. In older versions, choose your server type → I already have a code."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se ejecuta en tu propio servidor: herramientas y acceso a archivos."
+            "value" : "En el dispositivo nuevo, ve a Ajustes → IA personal y abre «Configuración guiada» o «Añadir conexión». Elige «Conectar un servidor» → «Usar un código de configuración». En versiones anteriores, elige el tipo de servidor y «Ya tengo un código»."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自分のサーバーで稼働。ツールとファイルへのアクセスに対応。"
+            "value" : "新しいデバイスの「設定」→「パーソナルAI」で「ガイド付き設定」または「接続先を追加」を開き、「サーバーに接続」→「設定コードを使う」を選びます。旧バージョンでは、サーバーの種類を選んでから「コードを持っています」を選びます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在新设备上打开“设置”→“个人 AI”。轻点“引导设置”或“添加连接”，然后选择“连接服务器”→“使用设置代码”。在旧版中，先选择服务器类型，再选择“我已有代码”。"
           }
         }
       }
@@ -43026,35 +43064,6 @@
         }
       }
     },
-    "settings.pairing.export.scanHint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "On the new device, open Settings → Personal AI → Guided Setup. Choose the connection type, then “I already have a code”."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在新设备上打开“设置”→“个人 AI”→“引导设置”。选择连接类型，再选“我已有代码”。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En el dispositivo nuevo, abre Ajustes → IA personal → Configuración guiada. Elige el tipo de conexión y «Ya tengo un código»."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新しいデバイスで「設定」→「パーソナルAI」→「ガイド付き設定」を開き、接続の種類を選んでから「コードを持っています」を選びます。"
-          }
-        }
-      }
-    },
     "settings.pairing.export.showAgain" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44505,6 +44514,35 @@
         }
       }
     },
+    "settings.personalAI.addConnection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加连接"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir conexión"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続先を追加"
+          }
+        }
+      }
+    },
     "settings.personalAI.connect.guidedSetup.label" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44563,31 +44601,31 @@
         }
       }
     },
-    "settings.personalAI.connect.header" : {
+    "settings.personalAI.connections" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Connect"
+            "state" : "translated",
+            "value" : "My connections"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "连接"
+            "value" : "我的连接"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conectar"
+            "value" : "Mis conexiones"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "接続"
+            "value" : "自分の接続先"
           }
         }
       }
@@ -45114,35 +45152,6 @@
         }
       }
     },
-    "settings.personalAI.fullAgent.footer" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Tools and file attachments. Conduck sends each chat's context with every message."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "支持工具和文件附件。Conduck 每次发送消息时都会附上该对话的上下文。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herramientas y archivos adjuntos. Conduck envía el contexto de cada chat con cada mensaje."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ツールとファイル添付に対応。Conduckはメッセージごとに会話の履歴を送信します。"
-          }
-        }
-      }
-    },
     "settings.personalAI.fullAgent.header" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45168,35 +45177,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完全なエージェントゲートウェイ"
-          }
-        }
-      }
-    },
-    "settings.personalAI.fullAgent.header.v2" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Runs on your own server"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在自己的服务器上运行"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se ejecuta en tu propio servidor"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自分のサーバーで稼働"
           }
         }
       }
@@ -45259,35 +45239,6 @@
         }
       }
     },
-    "settings.personalAI.hostedModel.footer.v2" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Conduck talks straight to the provider. No tools, no file transfer."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck 直接与服务商通信，不支持工具或文件传输。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck habla directamente con el proveedor. Sin herramientas ni transferencia de archivos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduckはプロバイダーに直接接続します。ツールやファイル転送はありません。"
-          }
-        }
-      }
-    },
     "settings.personalAI.hostedModel.header" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45317,31 +45268,31 @@
         }
       }
     },
-    "settings.personalAI.hostedModel.header.v2" : {
+    "settings.personalAI.newConnection" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "No server needed"
+            "state" : "translated",
+            "value" : "New connection"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无需服务器"
+            "value" : "新连接"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No necesita servidor"
+            "value" : "Nueva conexión"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバー不要"
+            "value" : "新しい接続先"
           }
         }
       }
@@ -45375,31 +45326,31 @@
         }
       }
     },
-    "settings.personalAI.section.customHeader.v2" : {
+    "settings.personalAI.reviewDefault" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "You supply the address"
+            "state" : "translated",
+            "value" : "Review %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由你提供地址"
+            "value" : "查看 %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tú proporcionas la dirección"
+            "value" : "Revisar %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アドレスを自分で指定"
+            "value" : "%@を確認"
           }
         }
       }
@@ -46995,35 +46946,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバーの確認を実行"
-          }
-        }
-      }
-    },
-    "settings.remoteAgent.customGateway.add.v2" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Set up a custom server"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置自定义服务器"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurar un servidor personalizado"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "カスタムサーバーを設定"
           }
         }
       }
@@ -49054,6 +48976,93 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "条件に一致するモデルはありません。"
+          }
+        }
+      }
+    },
+    "settings.remoteAgent.name.invalid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a single line without hidden control characters."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在一行内输入，不要使用隐藏的控制字符。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa una sola línea sin caracteres de control ocultos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示の制御文字を使わずに、1行で入力してください。"
+          }
+        }
+      }
+    },
+    "settings.remoteAgent.name.placeholder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我的服务器"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mi servidor"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分のサーバー"
+          }
+        }
+      }
+    },
+    "settings.remoteAgent.name.stale" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t rename this connection. Reopen it and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法重命名此连接。请重新打开后再试。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo cambiar el nombre de esta conexión. Vuelve a abrirla e inténtalo de nuevo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この接続先の名前を変更できませんでした。開き直して、もう一度お試しください。"
           }
         }
       }

@@ -83,7 +83,7 @@ struct FileTransferTestSignature: Equatable, Sendable {
 
 /// First-class "Files and outputs" row status on the redesigned gateway editor.
 /// A user-facing refinement of `FileTransferSetupState` that also folds in the
-/// gateway's recommendation level and the failure signal: `.savedNeedsTest`
+/// failure signal for a saved file server: `.savedNeedsTest`
 /// alone can't tell "saved but never tested" from "tested and failed" — the
 /// failure comes from `fileServerValidationStates`. Computed by
 /// `SettingsViewModel.fileLaneStatus(for:)`.
@@ -108,10 +108,7 @@ enum GatewayFileLaneStatus: Equatable {
     case needsAttention
     /// Saved (URL + credential) but not yet tested — neutral "run a test".
     case saved
-    /// Not set up, on a built-in full-agent gateway (OpenClaw/Hermes) where the
-    /// file lane is core value + usually auto-configured by the setup code.
-    case recommended
-    /// Not set up, on a file-capable custom gateway — purely optional.
+    /// Optional on every server. A working chat is no proof of file tools.
     case optional
     /// Backend has no file lane (OpenRouter hosted model) — row hidden entirely.
     case unsupported
@@ -518,7 +515,7 @@ final class SettingsViewModel {
     var remoteAgentAuthSchemes: [RemoteAgentRef: RemoteAgentAuthScheme] = [:]
 
     /// Snapshot of which refs currently have a COMPLETE config
-    /// (token AND URL — Decision E). Mirrors STT `storedPresetIDs`.
+    /// (the device has the credentials and fields required to send).
     /// Reloaded after every save / clear so the list re-renders without
     /// blocking on `SettingsManager` actor hops mid-render.
     var configuredRemoteAgentRefSet: Set<RemoteAgentRef> = []
@@ -527,7 +524,7 @@ final class SettingsViewModel {
     /// synced in while its token did not, a required model that hasn't landed, a
     /// malformed saved URL, a configuration the user abandoned.
     ///
-    /// NEVER rendered in a list. The gateway catalog shows two states (green
+    /// The saved list shows two states (green
     /// check or nothing), because a set of optional connections has no third
     /// "unfinished" reading to offer — and because the storage cannot tell a key
     /// still crossing iCloud Keychain from a setup abandoned months ago, so any
@@ -2207,6 +2204,15 @@ final class SettingsViewModel {
         defaultSelectorFlagsUnavailable ? defaultRemoteAgentDisplayName : nil
     }
 
+    /// When another device forgets a preset, the synced configuration
+    /// may vanish while this device still points to it. Keep a repair
+    /// action next to the named warning without inventing a saved row.
+    var missingDefaultPreset: RemoteAgentRef? {
+        guard defaultSelectorFlagsUnavailable, defaultRemoteAgentRef.isBuiltin,
+              !hasStoredRemoteAgentState(defaultRemoteAgentRef) else { return nil }
+        return defaultRemoteAgentRef
+    }
+
     /// Whether no default has been chosen yet and the device cannot honestly
     /// infer one — gateways work, but two or more are candidates, or one is and
     /// another is still waiting on a token.
@@ -2387,7 +2393,10 @@ final class SettingsViewModel {
     /// Display name for any ref (built-in or custom), resolved against the
     /// cached roster — pure, no actor hop. Used by detail / nav titles.
     func displayName(for ref: RemoteAgentRef) -> String {
-        RemoteAgentRefMetadata.displayName(for: ref, customs: customGateways)
+        let name = RemoteAgentRefMetadata.displayName(for: ref, customs: customGateways)
+        if !name.isEmpty { return name }
+        return String(localized: "settings.personalAI.newConnection", defaultValue: "New connection",
+                      bundle: AppLocalization.bundle, locale: AppLocalization.locale)
     }
 
     /// Set the default ref (the one new conversations bind to). Mirrors
@@ -2446,10 +2455,8 @@ final class SettingsViewModel {
 
     // MARK: - Gateway list + "+ Add" surface (custom gateways)
 
-    /// The ordered gateway list for the Settings master: built-ins first (in
-    /// `RemoteAgentBackendRegistry.all` order — Hermes still feature-gated),
-    /// then every custom in roster order. Precomputed so the View iterates a
-    /// dumb array (no actor hop, no built-in-vs-custom branching in `body`).
+    /// All available options, including unused presets the hosted and Watch
+    /// editors may need to resolve. Personal AI only renders savedConnectionRows.
     var personalAIRows: [PersonalAIRow] {
         // No row carries the "chosen" check when nothing has been chosen. The
         // projection would otherwise put it on the built-in fallback — a gateway
@@ -2461,7 +2468,7 @@ final class SettingsViewModel {
             let ref = RemoteAgentRef.builtin(metadata.id)
             rows.append(PersonalAIRow(
                 ref: ref,
-                displayName: metadata.displayName,
+                displayName: displayName(for: ref),
                 configured: configuredRemoteAgentRefSet.contains(ref),
                 isDefault: chosenRef == ref
             ))
@@ -2470,14 +2477,31 @@ final class SettingsViewModel {
             let ref = RemoteAgentRef.custom(gateway.id)
             rows.append(PersonalAIRow(
                 ref: ref,
-                displayName: gateway.name.isEmpty
-                    ? String(localized: "New gateway", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-                    : gateway.name,
+                displayName: gateway.name.isEmpty ? displayName(for: ref) : gateway.name,
                 configured: configuredRemoteAgentRefSet.contains(ref),
                 isDefault: chosenRef == ref
             ))
         }
         return rows
+    }
+
+    /// Keep a partially synced or broken configuration reachable for repair
+    /// or Forget. Neither a catalog entry nor an unsaved draft is a connection.
+    /// The selected default leads, followed by names independent of provider.
+    var savedConnectionRows: [PersonalAIRow] {
+        personalAIRows.filter { hasStoredRemoteAgentState($0.ref) }.sorted { left, right in
+            if left.isDefault != right.isDefault { return left.isDefault }
+            let order = left.displayName.compare(
+                right.displayName, options: [.caseInsensitive, .numeric], locale: AppLocalization.locale)
+            return order == .orderedSame ? left.ref.rawString < right.ref.rawString : order == .orderedAscending
+        }
+    }
+
+    /// The generic address option always creates a separate draft. Only an
+    /// explicit preset choice may open an existing built-in connection.
+    func manualConnectionTarget(preset: RemoteAgentBackend?) -> RemoteAgentRef {
+        if let preset { return .builtin(preset) }
+        return .custom(newCustomGatewayDraftID())
     }
 
     /// Mint a fresh custom-gateway draft: insert an in-memory `CustomGateway`
@@ -2989,6 +3013,18 @@ final class SettingsViewModel {
         remoteAgentValidationStates[ref] = configuredRemoteAgentRefSet.contains(ref) ? .valid : .unset
     }
 
+    /// A label edit leaves the current session, credentials, connection
+    /// test result and any active conversation untouched.
+    func renameSavedConnection(_ ref: RemoteAgentRef, from previous: String, to name: String) async -> Bool {
+        guard await SettingsManager.shared.renameSavedConnection(ref, from: previous, to: name) else {
+            return false
+        }
+        if case .custom = ref {
+            customGateways = await SettingsManager.shared.customGateways()
+        }
+        return true
+    }
+
     /// Commit ALL gateway buffers for a ref — the SINGLE persistence point (no
     /// test required; Save commits even if untested). Mirrors
     /// `saveCustomVoiceEndpoint` for the custom-voice editor. Reuses the same
@@ -3032,7 +3068,10 @@ final class SettingsViewModel {
                 )
                 return false
             }
-            trimmedName = String(candidate.prefix(40))
+            // Preserve a longer name synced from another version when only
+            // editing the server. Newly typed labels share the editor limit.
+            let unchanged = customGateways.contains { $0.ref == ref && $0.name == candidate }
+            trimmedName = unchanged ? candidate : String(candidate.prefix(RemoteAgentRefMetadata.connectionNameLimit))
         }
 
         // Built-in descriptor (drives URL-fix + auth-lock + model-field
@@ -3194,7 +3233,7 @@ final class SettingsViewModel {
             // Only the editor's explicit keep intent may reuse a Keychain slot.
             token: stagedToken == .stored ? nil : trimmedToken,
             fingerprint: effectiveFingerprint, model: trimmedModel,
-            customGateway: updatedCustomGateway
+            customGateway: updatedCustomGateway, builtinName: ref.isBuiltin ? name : nil
         )
         let urlChanged: Bool
         switch commit {
@@ -3389,22 +3428,15 @@ final class SettingsViewModel {
         ].joined(separator: "\u{1F}")
     }
 
-    /// Whether `name` clashes (case-insensitively) with any OTHER configured
-    /// gateway — a built-in display name or another custom's roster name.
-    /// Drives the editor's inline duplicate-name WARNING (warn, don't block;
-    /// the save still proceeds). `excludingID` skips the gateway being edited.
-    func remoteAgentNameClashes(_ name: String, excludingID: UUID?) -> Bool {
-        let candidate = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    /// Names can repeat, but the editor warns before a user creates an
+    /// ambiguous choice. An unused preset is deliberately absent here too.
+    func remoteAgentNameClashes(_ name: String, excluding ref: RemoteAgentRef) -> Bool {
+        let candidate = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else { return false }
-        for backend in RemoteAgentBackend.allCases where backend.displayName.lowercased() == candidate {
-            return true
+        return personalAIRows.contains {
+            $0.ref != ref && hasStoredRemoteAgentState($0.ref)
+                && $0.displayName.caseInsensitiveCompare(candidate) == .orderedSame
         }
-        for gateway in customGateways where gateway.id != excludingID {
-            if gateway.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == candidate {
-                return true
-            }
-        }
-        return false
     }
 
     /// The editor's single Test Connection entry — resolves the staged token
@@ -4504,26 +4536,13 @@ final class SettingsViewModel {
     /// the coarse `fileTransferSetupState`, and — for a saved-but-not-ready
     /// gateway — the failure signal from the staged `fileTransferTestResults` (so a
     /// failed staged test reads "Needs attention" while a never-tested one reads
-    /// the neutral "Saved"). A not-yet-set-up gateway is `.recommended` on the
-    /// built-in full agents (OpenClaw/Hermes) and `.optional` on customs. Pure /
-    /// no actor hop, so the View re-renders reactively.
+    /// the neutral "Saved").
+    /// Setup is optional for every connection that accepts a file server.
     func fileLaneStatus(for ref: RemoteAgentRef) -> GatewayFileLaneStatus {
-        let fileCapable: Bool
-        let recommendedWhenMissing: Bool
-        switch ref {
-        case .builtin(let backend):
-            let descriptor = RemoteAgentBackendRegistry.lookup(id: backend)
-            fileCapable = descriptor.fileTransferSupported
-            // The built-in full agents (self-hosted category) are where the file
-            // lane is core value; the hosted model has no lane at all.
-            recommendedWhenMissing = descriptor.category == .selfHostedAgent
-        case .custom:
-            // Customs are OpenAI-compatible servers that MAY have file tools —
-            // file-capable, but we ship no opinion, so "optional", not recommended.
-            fileCapable = true
-            recommendedWhenMissing = false
+        if case .builtin(let backend) = ref,
+           !RemoteAgentBackendRegistry.lookup(id: backend).fileTransferSupported {
+            return .unsupported
         }
-        guard fileCapable else { return .unsupported }
 
         switch fileTransferSetupState(for: ref) {
         case .ready:
@@ -4549,7 +4568,7 @@ final class SettingsViewModel {
             }
             return .saved
         case .missing:
-            return recommendedWhenMissing ? .recommended : .optional
+            return .optional
         }
     }
 

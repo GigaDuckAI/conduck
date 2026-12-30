@@ -437,7 +437,7 @@ final class WatchSessionManager: NSObject, WCSessionDelegate, ObservableObject {
             // envelope can supply a routable custom connection.
             WatchSettingsReader.shared.updateRemoteAgent(
                 backend: backend, url: single.url, fingerprint: single.certFingerprintHex,
-                authScheme: single.authScheme, model: single.model, token: single.token,
+                authScheme: single.authScheme, name: single.name, model: single.model, token: single.token,
                 sessionID: single.activeSessionID, timestamp: single.timestamp
             )
         }

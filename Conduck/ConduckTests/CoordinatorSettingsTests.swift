@@ -42,6 +42,34 @@ final class CoordinatorSettingsTests: XCTestCase {
     #endif
 
     @MainActor
+    func testRenamedAgentRetainsItsRoleAndVetoesConflictingDestinations() async throws {
+        let manager = makeManager()
+        await manager.setRemoteAgentURL(address, for: agent)
+        await manager.setRemoteAgentAuthScheme(.none, for: agent)
+        var role = profile
+        role.voiceAlias = "Studio"
+        await manager.setCoordinatorProfile(role, for: agent)
+        try await manager.setRemoteAgentToken("example-hosted", for: hosted)
+        await manager.setRemoteAgentModel("example/model", for: hosted)
+        await manager.setCoordinatorProfile(.init(included: true, capabilities: [.writing]), for: hosted)
+        await manager.setCoordinatorEnabled(true)
+        let before = await manager.coordinatorRoster()
+        let saved = await manager.renameSavedConnection(agent, from: "", to: "Home")
+        XCTAssertTrue(saved)
+        let after = await manager.coordinatorRoster()
+        XCTAssertFalse(before.stillMatches(after), "Refresh a pending review when its displayed label changes.")
+        XCTAssertEqual(before.eligible.compactMap(\.role), after.eligible.compactMap(\.role))
+        let destination = try XCTUnwrap(after.eligible.first { $0.ref == agent })
+        XCTAssertEqual(destination.name, "Home")
+        XCTAssertEqual(destination.voiceName, "Studio")
+        let other = try XCTUnwrap(after.eligible.firstIndex { $0.ref == hosted })
+        let route = CoordinatorRoute(gatewayIndex: other, task: nil, canSendAutomatically: true)
+        for label in ["Home", "Hermes", "Studio"] {
+            XCTAssertFalse(CoordinatorRouter.agreesWithNames(route, text: "Ask \(label)", roster: after))
+        }
+    }
+
+    @MainActor
     func testModeChangeInvalidatesPreviousRouteWithoutRedirectingOrdinaryCapture() async throws {
         let cloud = InMemoryUbiquitousStore()
         let local = SettingsDependencies.inMemory(ubiquitous: cloud, cloudAvailable: true)

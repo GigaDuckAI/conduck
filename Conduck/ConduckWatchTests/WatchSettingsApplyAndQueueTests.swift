@@ -65,6 +65,39 @@ final class WatchSettingsApplyAndQueueTests: XCTestCase {
 
     // MARK: - iPhone→Watch settings APPLY contract (+ monotonic stale guard)
 
+    func testBuiltinNameIsDurableAndClearedByANewerGatewayEnvelope() throws {
+        let dependencies = SettingsDependencies.inMemory()
+        let reader = WatchSettingsReader(dependencies: dependencies)
+        let url = try XCTUnwrap(URL(string: "https://home.example.test"))
+        let ref = RemoteAgentRef.builtin(.openclaw)
+
+        func envelope(_ name: String?, _ timestamp: TimeInterval) -> RemoteAgentMultiBroadcastEnvelope {
+            let gateway = RemoteAgentBroadcastEnvelope(
+                backendRef: ref.rawString, url: url, name: name, model: nil, colorID: nil, monogram: nil,
+                token: nil, authScheme: .none, certFingerprintHex: nil, activeSessionID: nil, timestamp: timestamp
+            )
+            return RemoteAgentMultiBroadcastEnvelope(backends: [gateway], defaultBackendRef: ref.rawString,
+                                                    timestamp: timestamp, sessionPolicy: nil)
+        }
+
+        XCTAssertTrue(reader.updateRemoteAgents(multi: envelope("Home assistant", 20)))
+        XCTAssertEqual(reader.builtinDisplayNames[.openclaw], "Home assistant")
+        let relaunched = WatchSettingsReader(dependencies: dependencies)
+        XCTAssertEqual(relaunched.builtinDisplayNames[.openclaw], "Home assistant")
+        XCTAssertFalse(reader.updateRemoteAgents(multi: envelope(nil, 19)))
+        XCTAssertEqual(reader.builtinDisplayNames[.openclaw], "Home assistant")
+
+        XCTAssertTrue(reader.updateRemoteAgents(multi: envelope(nil, 21)))
+        XCTAssertNil(reader.builtinDisplayNames[.openclaw])
+        XCTAssertEqual(reader.remoteAgentConfig(for: ref.rawString)?.url, url)
+        XCTAssertTrue(reader.updateRemoteAgents(multi: envelope("Home again", 22)))
+        let teardown = RemoteAgentMultiBroadcastEnvelope(
+            backends: [], defaultBackendRef: ref.rawString, timestamp: 23, sessionPolicy: nil, clearAll: true
+        )
+        XCTAssertTrue(reader.updateRemoteAgents(multi: teardown))
+        XCTAssertNil(relaunched.builtinDisplayNames[.openclaw])
+    }
+
     func testContentSyncPreferenceSurvivesLegacyAndOutOfOrderSettingsDeliveries() async throws {
         let dependencies = SettingsDependencies.inMemory()
         let preferences = ContentSyncPreferenceStore(dependencies: dependencies)

@@ -33,27 +33,15 @@ enum OnboardingStep: Int, CaseIterable {
     case completion
 }
 
-/// Which gateway lane the user picked on the chooser. No longer used by
-/// onboarding (gateway setup is deferred), but retained as the shared
-/// setup-routing type for the Settings → Personal AI "Guided Setup" flow
-/// (`GuidedGatewaySetupView`, `PersonalAISettingsView`, `MacPersonalAICategory`).
+/// An optional destination when Settings opens the connection guide.
 enum GatewayPath {
     case selfHosted
     case hostedModel
     case later
-    /// Deep link from a SAVED gateway's editor: open the guided flow in the
-    /// target's lane, and lock the pairing import to that ref (a `.custom` target
-    /// imports into the SAME custom gateway).
-    ///
-    /// `needsSetup` — the target has NO complete config yet (CALLER-RESOLVED, at
-    /// the tap, from `isRemoteAgentConfigured`: the same read that decides whether
-    /// the row says "Set up" or "Set up again"). It rides INSIDE the path rather
-    /// than arriving as a separate view parameter so destination and eligibility
-    /// commit as one value — the same reason `GuidedGatewayPresentation` carries
-    /// the path itself. A `.custom` target that needs setup enters its lane at the
-    /// FORK, so a user already holding a setup code reaches the paste box in one
-    /// tap; a configured one opens straight on Commands, which is the whole point
-    /// of a *quick* re-pair. Ignored for built-in targets.
+    /// A gateway's editor opens this path and locks the importer to its ref.
+    /// An unconfigured custom connection opens on the fork so someone who
+    /// already has a code can use it in one tap. A configured custom
+    /// connection and the self-hosted presets open on Commands.
     case quickConnect(target: RemoteAgentRef, needsSetup: Bool)
 }
 

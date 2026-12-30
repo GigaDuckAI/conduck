@@ -103,10 +103,29 @@ nonisolated struct CoordinatorCandidate: Sendable {
     let snapshot: SettingsManager.RemoteAgentSnapshot
     let name: String
     let profile: CoordinatorProfile
+    /// Retain the name a user might type before the roster numbers duplicates.
+    let savedName: String
+
+    init(snapshot: SettingsManager.RemoteAgentSnapshot, name: String, profile: CoordinatorProfile,
+         savedName: String? = nil) {
+        self.snapshot = snapshot
+        self.name = name
+        self.profile = profile
+        self.savedName = savedName ?? name
+    }
 
     var ref: RemoteAgentRef { snapshot.ref }
     var role: String? { profile.role(for: ref) }
-    var voiceName: String { profile.voiceAlias ?? name }
+
+    /// Keep a usable spoken default when a display name is too long or
+    /// contains punctuation. An explicit spoken name always takes priority.
+    var defaultVoiceName: String {
+        if case .builtin(let backend) = ref, !CoordinatorVoiceSession.canUse([name]) {
+            return backend.displayName
+        }
+        return name
+    }
+    var voiceName: String { profile.voiceAlias ?? defaultVoiceName }
 }
 
 extension CoordinatorCandidate: @MainActor Identifiable {
@@ -144,7 +163,8 @@ nonisolated struct CoordinatorRoster: Sendable {
                 numbers[key, default: 0] += 1
                 name = "\(candidate.name) · \(numbers[key, default: 0])"
             } while !used.insert(Self.key(name)).inserted
-            return CoordinatorCandidate(snapshot: candidate.snapshot, name: name, profile: candidate.profile)
+            return CoordinatorCandidate(snapshot: candidate.snapshot, name: name, profile: candidate.profile,
+                                        savedName: candidate.savedName)
         }
     }
 
@@ -185,7 +205,8 @@ nonisolated struct CoordinatorRoster: Sendable {
         let original = eligible
         let live = current.eligible
         return original.count == live.count && zip(original, live).allSatisfy { a, b in
-            a.profile == b.profile && a.name == b.name && a.snapshot.hasSameDispatchDestination(as: b.snapshot)
+            a.profile == b.profile && a.name == b.name && a.savedName == b.savedName
+                && a.snapshot.hasSameDispatchDestination(as: b.snapshot)
         }
     }
 }

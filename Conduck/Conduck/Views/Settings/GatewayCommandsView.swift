@@ -5,25 +5,9 @@
 //
 // Guided-setup step that shows the one-paste `conduck-connect` command to run on
 // the user's always-on server, then hands off to scan/paste the resulting setup
-// code. Renders the SHORT one-paste command (download to disk then `bash`, same
-// form as the per-gateway editor's quick connect). Every lane uses `--setup`;
-// the script reports detected gateways and asks which one to configure.
-//
-// The command card leads on every platform and the neutral what-happens-next
-// panel names where the code gets entered — THIS device — without presuming the
-// user walked off to a computer. It cannot presume it, because quick connect
-// enters this lane DIRECTLY on this screen (a built-in, or a custom already set
-// up: a re-pair of something known to work), skipping the heads-up step that
-// sends people to a computer. (The "easier from a computer" pointer — the
-// lane-correct site page — is that step's job when it runs; this screen repeats no
-// handoff. An UNCONFIGURED custom quick connect does get it: that one enters at
-// the lane fork and walks the full lane, heads-up included.) The footer stays the
-// screen's single FILLED CTA on every platform — this step is visited twice, and
-// on the return visit (QR code in hand) that button is the sole completion door.
-//
-// The container owns routing; this view only reports the "scan or paste" tap.
-// Mirrors `GatewayChooserStepView`'s mascot + title + `.onboardingStepLayout`
-// structure.
+// code. The same command is used when Quick Connect opens here from an
+// existing editor, so the instructions name the server and this device
+// without assuming the user followed the other setup steps.
 
 import SwiftUI
 

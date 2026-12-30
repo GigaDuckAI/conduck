@@ -3,41 +3,87 @@
 // Conduck
 // PersonalAIConnectSection.swift
 //
-// The "Connect" section on the populated Personal AI screen — shared iOS + macOS
-// so the setup affordance lives in ONE place. A single "Guided Setup" row (the
-// lane chooser entry) — the front door for someone who doesn't yet know which
-// gateway lane they want. Scanning/pasting a setup code is NOT a list-level row:
-// the chooser's guided flow owns that step, while a gateway detail's Quick
-// connect row deep-links the same flow to that specific ref.
-//
-// PROMINENCE IS CONDITIONAL (`emphasized`). This row is PERMANENT — it stays in
-// Settings for a user who already has three gateways wired up — so it earns its
-// loudness only while there is nothing configured, where it IS the primary action
-// (and pairs with the amber "Not configured" default row directly above it). Once
-// a gateway exists it relaxes to a calm blue utility row: a tinted, glinting
-// "Guided Setup" CTA nagging a user who already connected would read as a banner,
-// not an affordance.
-//
-// Emphasized = a blue-tinted row card (a cool card in a field of warm-grey ones)
-// plus ONE sheen sweep on appear — a foil catching the light once, then still. A
-// looping shimmer is deliberately avoided: perpetual motion in a settings list is
-// visual noise, and the static treatment must carry the weight anyway because the
-// sweep is suppressed under Reduce Motion.
-//
-// Presentation only: the action is owned by the caller (the platform file flips
-// its guided-setup presentation @State).
+// The same saved list and connection actions appear on iPhone, iPad and
+// Mac. Use the platform card for Mac pointer targets and a grouped Section
+// for iOS. Only the empty list needs the introductory hint and emphasis.
 
 import SwiftUI
 
-/// The guided-setup row for the "Connect" section. Stateless w.r.t. app data; the
-/// parent owns the action (present `GuidedGatewaySetupView` with `initialPath: nil`)
-/// and resolves `emphasized`.
+struct PersonalAIConnections: View {
+    let viewModel: SettingsViewModel
+    let onAdd: () -> Void
+    let onEdit: (RemoteAgentRef) -> Void
+
+    var body: some View {
+        #if os(macOS)
+        SettingsCard { rows } header: { header }
+        #else
+        Section { rows } header: { header }
+        #endif
+    }
+
+    private var header: some View {
+        Text(LocalizedStringResource(
+            "settings.personalAI.connections", defaultValue: "My connections",
+            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        let saved = viewModel.savedConnectionRows
+        ForEach(saved) { row in
+            Button { onEdit(row.ref) } label: {
+                HStack(spacing: 12) {
+                    GatewayBadge(ref: row.ref, customs: viewModel.customGateways)
+                        .accessibilityHidden(true)
+                    Text(verbatim: row.displayName)
+                        .font(.body)
+                        .foregroundStyle(row.configured ? AppColors.textPrimary : AppColors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    SettingsStatusMark(
+                        configured: row.configured,
+                        caption: row.isDefault && viewModel.hasAnyConfiguredRemoteAgent
+                            ? LocalizedStringResource("settings.remoteAgent.list.pill.default", defaultValue: "Default", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                            : nil
+                    )
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(AppColors.textTertiary)
+                        .accessibilityHidden(true)
+                }
+                #if os(iOS)
+                .padding(.vertical, 2)
+                #endif
+                .contentShape(Rectangle())
+            }
+            .settingsCardRowButton()
+            .accessibilityIdentifier("settings.personalAI.row.\(row.ref.rawString)")
+        }
+        PersonalAIConnectRows(emphasized: saved.isEmpty, onGuidedSetup: onAdd)
+    }
+}
+
+/// Only the explicit default warning offers this action, outside the list.
+struct MissingDefaultAction: View {
+    let name: String
+    let edit: () -> Void
+
+    var body: some View {
+        Button(action: edit) {
+            Label(LocalizedStringResource(
+                "settings.personalAI.reviewDefault", defaultValue: "Review \(name)",
+                locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                systemImage: "slider.horizontal.3")
+                .foregroundStyle(AppColors.guidedSetupBlue)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .settingsCardRowButton()
+    }
+}
+
 struct PersonalAIConnectRows: View {
-    /// Emphasize the row (tinted card + one-shot sheen). Callers pass
-    /// `hasLoadedRemoteAgentState && configuredRemoteAgentRefSet.isEmpty` — the
-    /// hydration flag is load-bearing: `configuredRemoteAgentRefSet` is empty
-    /// until the VM loads, so without it a CONFIGURED user would see the row
-    /// flash emphasized (and fire a stray sweep) before settling.
     let emphasized: Bool
     /// Present the guided-setup chooser (`GuidedGatewaySetupView`, `initialPath: nil`).
     let onGuidedSetup: () -> Void
@@ -52,34 +98,33 @@ struct PersonalAIConnectRows: View {
     var body: some View {
         Button(action: onGuidedSetup) {
             HStack(spacing: 12) {
-                Image(systemName: "wand.and.stars")
+                Image(systemName: emphasized ? "wand.and.stars" : "plus.circle.fill")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(AppColors.guidedSetupBlue)
                     .frame(width: 24)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(
-                        LocalizedStringResource(
+                    Text(emphasized
+                        ? LocalizedStringResource(
                             "settings.personalAI.connect.guidedSetup.label",
-                            defaultValue: "Guided Setup"
-                        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                    )
+                            defaultValue: "Guided Setup",
+                            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                        : LocalizedStringResource(
+                            "settings.personalAI.addConnection",
+                            defaultValue: "Add connection",
+                            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(AppColors.guidedSetupBlue)
 
-                    // Gives the row mass. Without it, "Guided Setup" is a short
-                    // label floating alone in a tall card while every neighbouring
-                    // row carries a value + chevron — which is most of why it read
-                    // as passive text rather than the screen's primary action.
-                    Text(
-                        LocalizedStringResource(
+                    if emphasized {
+                        Text(LocalizedStringResource(
                             "settings.personalAI.connect.guidedSetup.subtitle",
-                            defaultValue: "Connect your AI in a few steps."
-                        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                            defaultValue: "Connect your AI in a few steps.",
+                            locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 Spacer(minLength: 8)
@@ -114,23 +159,7 @@ struct PersonalAIConnectRows: View {
             .contentShape(Rectangle())
         }
         #if os(macOS)
-        // The same style — and the same baked-in `SettingsCardMetrics.rowInset`
-        // (14pt) — every neighbour on this screen takes
-        // (`DefaultGatewaySelectorRow`, `MacPersonalAICategory.gatewayRow`), so
-        // this row's left and right edges line up with theirs.
-        // `ChoiceCardButtonStyle` has no horizontal inset to give (its `CardBody`
-        // never pads before framing, unlike `SettingsRowButtonStyle.RowBody`),
-        // which is why it cannot serve here.
-        // minHeight 64: single-line rows get a 48pt floor around a ~16pt line —
-        // ~16pt of breathing space per side. The same allowance around this
-        // 31pt two-line block is 31 + 16 + 16 = 63, rounded to 64.
-        // The squared wash (`washCornerRadius` 0) comes along for free and
-        // matches every `SettingsCard` row: the card's own `.clipShape` rounds
-        // this row's true top and bottom edges (it is this card's only row), so
-        // squaring costs nothing today and avoids the untinted notch a future
-        // second row in this section would otherwise show where the two washes
-        // meet.
-        .settingsCardRowButton(minHeight: 64)
+        .settingsCardRowButton(minHeight: emphasized ? 64 : SettingsCardMetrics.rowMinHeight)
         #else
         .choiceCardButton(cornerRadius: 10)
         #endif

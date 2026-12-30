@@ -3,7 +3,7 @@
 // Conduck
 // RemoteAgentRefMetadata.swift
 //
-// Custom-gateways. One PURE resolver for the display identity of a
+// One resolver for the display identity of a
 // `RemoteAgentRef` (built-in or custom), reused by every surface — the
 // per-conversation pickers, the Settings list, the Watch badge/Ask chooser,
 // and the CarPlay gateway switcher — so built-in-vs-custom labeling is never
@@ -23,10 +23,48 @@
 // Watch list applies the identical rule, so a new file would be the wrong home
 // for it (it would silently miss the Watch target).
 
+import Dispatch
+import Observation
 import SwiftUI
 
-/// Display-identity resolver for a `RemoteAgentRef`. Pure functions over a
-/// supplied `[CustomGateway]` snapshot (no actor hop inside a SwiftUI `body`).
+/// Stores the App Group copy of built-in names. Read the stored value on every
+/// access so a fresh process sees it immediately. Observation tracks changes
+/// made by the settings owner in this process without making UI reads async.
+nonisolated final class BuiltinGatewayDisplayNames: Observable, Sendable {
+    static let shared = BuiltinGatewayDisplayNames(defaults: SettingsDependencies.processDefault.defaults)
+    private let defaults: any DefaultsStore
+    private let registrar = ObservationRegistrar()
+
+    init(defaults: any DefaultsStore) {
+        self.defaults = defaults
+    }
+
+    subscript(backend: RemoteAgentBackend) -> String? {
+        registrar.access(self, keyPath: \.[backend])
+        return RemoteAgentRefMetadata.normalizedBuiltinName(
+            defaults.string(forKey: Constants.remoteAgentDisplayNameKey(for: backend)), for: backend
+        )
+    }
+
+    @discardableResult
+    func set(_ name: String?, for backend: RemoteAgentBackend) -> Bool {
+        let key = Constants.remoteAgentDisplayNameKey(for: backend)
+        if let name = RemoteAgentRefMetadata.normalizedBuiltinName(name, for: backend) {
+            guard defaults.string(forKey: key) != name else { return false }
+            defaults.set(name, forKey: key)
+        } else {
+            guard defaults.object(forKey: key) != nil else { return false }
+            defaults.removeObject(forKey: key)
+        }
+        DispatchQueue.main.async {
+            self.registrar.withMutation(of: self, keyPath: \.[backend]) {}
+        }
+        return true
+    }
+}
+
+/// Display identity only. The backend enum still owns the provider brand and
+/// has no dependency on settings.
 enum RemoteAgentRefMetadata {
 
     /// The label a custom gateway carries when its own name is unavailable —
@@ -35,15 +73,41 @@ enum RemoteAgentRefMetadata {
     /// outright or present only as a retired badge.
     static var genericCustomName: String { String(localized: "Custom gateway", bundle: AppLocalization.bundle, locale: AppLocalization.locale) }
 
-    /// The user-facing gateway name. Built-in → its `displayName`; custom →
-    /// its roster `name` (falls back to a generic label if the roster entry
-    /// is missing — e.g. a deleted / not-yet-synced custom).
-    static func displayName(for ref: RemoteAgentRef, customs: [CustomGateway]) -> String {
+    /// The user-facing gateway name, with the built-in brand or a generic
+    /// custom label as the fallback when the connection has no saved name.
+    static func displayName(
+        for ref: RemoteAgentRef, customs: [CustomGateway],
+        builtinNames: BuiltinGatewayDisplayNames = .shared
+    ) -> String {
         switch ref {
         case .builtin(let backend):
-            return backend.displayName
+            return builtinNames[backend] ?? backend.displayName
         case .custom(let id):
             return customs.first(where: { $0.id == id })?.name ?? genericCustomName
+        }
+    }
+
+    nonisolated static let connectionNameLimit = 40
+
+    nonisolated static func normalizedBuiltinName(_ input: String?, for backend: RemoteAgentBackend) -> String? {
+        guard let input else { return nil }
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !containsDisplayControls(input) else { return nil }
+        let name = String(trimmed.prefix(connectionNameLimit)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return name == backend.displayName ? nil : name
+    }
+
+    /// Restrict rendering controls while preserving names in any script.
+    nonisolated static func containsDisplayControls(_ name: String) -> Bool {
+        name.unicodeScalars.contains { scalar in
+            switch scalar.value {
+            // C0, DEL, C1, bidi controls, and line/paragraph separators.
+            case 0x00...0x1F, 0x7F...0x9F, 0x061C, 0x200E...0x200F,
+                 0x2028...0x202E, 0x2066...0x2069:
+                return true
+            default:
+                return false
+            }
         }
     }
 
@@ -66,7 +130,7 @@ enum RemoteAgentRefMetadata {
     /// every character is time a driver spends listening. A name is the one part
     /// of that sentence Conduck does not write, so it is the one part that has to
     /// be bounded.
-    static let shortDisplayNameLimit = 16
+    nonisolated static let shortDisplayNameLimit = 16
 
     /// The user-facing gateway name, bounded by `shortDisplayNameLimit`.
     ///
@@ -74,14 +138,15 @@ enum RemoteAgentRefMetadata {
     /// `displayName` on iPhone, iPad and Mac, where the layout can hold a name in
     /// full and truncating one would be a loss for nothing.
     ///
-    /// Built-in → `RemoteAgentBackend.shortDisplayName` (its own name, with
-    /// `shortCode` as the floor). Custom → its roster name, truncated; a custom
-    /// with no usable name falls back to its monogram and then to the same
-    /// generic label the rest of the app uses, so this never returns "".
-    static func shortDisplayName(for ref: RemoteAgentRef, customs: [CustomGateway]) -> String {
+    /// Uses the saved name when present. A built-in falls back to its brand.
+    /// A custom falls back to its monogram, then to the generic label.
+    static func shortDisplayName(
+        for ref: RemoteAgentRef, customs: [CustomGateway],
+        builtinNames: BuiltinGatewayDisplayNames = .shared
+    ) -> String {
         switch ref {
         case .builtin(let backend):
-            return backend.shortDisplayName
+            return builtinNames[backend].map(truncatedToShortLimit) ?? backend.shortDisplayName
         case .custom(let id):
             let name = (customs.first(where: { $0.id == id })?.name ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -102,7 +167,7 @@ enum RemoteAgentRefMetadata {
     /// different answers for names that differ by one character — which on a
     /// surface the user compares two gateways on is worse than a predictable cut.
     /// Trailing separators are dropped so the result never reads "hermes-vps-…".
-    static func truncatedToShortLimit(_ name: String) -> String {
+    nonisolated static func truncatedToShortLimit(_ name: String) -> String {
         guard name.count > shortDisplayNameLimit else { return name }
         let head = name.prefix(shortDisplayNameLimit - 1)
         let trimmed = String(head).replacingOccurrences(
@@ -112,11 +177,18 @@ enum RemoteAgentRefMetadata {
         return (trimmed.isEmpty ? String(head) : trimmed) + "…"
     }
 
-    /// The 1–2 char badge monogram. Built-in → its `shortCode` ("OC"/"H");
-    /// custom → its explicit `monogram`, else derived from its `name`.
-    static func monogram(for ref: RemoteAgentRef, customs: [CustomGateway]) -> String {
+    /// The badge monogram. Use the saved name when it yields a monogram, or
+    /// the provider short code. Customs may also supply an explicit monogram.
+    static func monogram(
+        for ref: RemoteAgentRef, customs: [CustomGateway],
+        builtinNames: BuiltinGatewayDisplayNames = .shared
+    ) -> String {
         switch ref {
         case .builtin(let backend):
+            if let name = builtinNames[backend] {
+                let derived = deriveMonogram(from: name)
+                if !derived.isEmpty { return String(derived.prefix(2)) }
+            }
             return backend.shortCode
         case .custom(let id):
             guard let gateway = customs.first(where: { $0.id == id }) else { return "" }

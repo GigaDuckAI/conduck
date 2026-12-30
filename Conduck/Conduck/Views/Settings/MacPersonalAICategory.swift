@@ -5,7 +5,7 @@
 // MacPersonalAICategory.swift
 //
 // macOS Settings → Personal AI category. Mirrors the iOS
-// `PersonalAISettingsView`: a top "Default for new chats" selector (the single
+// `PersonalAISettingsView`: a "Default for new chats" selector (the single
 // place to pick which gateway new conversations start on) + a gateway LIST whose
 // rows are configure-only (tap → a roomy per-gateway config detail via a
 // `NavigationStack` inside the full-window Settings mode swap). Status is
@@ -61,19 +61,12 @@ struct MacPersonalAICategory: View {
                     // pads a card horizontally — a card's rows are live to its
                     // edges, and padding applied out here would be dead.
                     VStack(alignment: .leading, spacing: SettingsCardMetrics.sectionSpacing) {
-                        // Always the populated layout — the "New chats use"
-                        // selector, the permanent Connect section, then the
-                        // gateway lists (configured rows get a green check;
-                        // unconfigured ones render dimmed without one). Gated on
-                        // `hasLoadedRemoteAgentState` so nothing flashes before
-                        // state loads.
                         if viewModel.hasLoadedRemoteAgentState {
+                            PersonalAIConnections(viewModel: viewModel, onAdd: { guidedHost.present() }) {
+                                route = .configure($0)
+                            }
                             defaultSelector
-                            connectSection
-                            StreamRepliesSettingsSection(rows: viewModel.personalAIRows)
-                            selfHostedGatewaySection
-                            hostedModelSection
-                            customGatewaySection
+                            StreamRepliesSettingsSection(rows: viewModel.savedConnectionRows)
                         }
                     }
                     .padding(.horizontal, 28)
@@ -86,11 +79,17 @@ struct MacPersonalAICategory: View {
                 // shrink the scroll surface) and after that stack's own padding.
                 .macSettingsRail()
             }
+            // A manual choice returns from the root cover to this stack.
+            .onChange(of: guidedHost.manualTarget, initial: true) { _, target in
+                guard let target else { return }
+                guidedHost.manualTarget = nil
+                route = .configure(target)
+            }
             .navigationDestination(item: $route) { route in
                 switch route {
                 case .defaultChooser:
                     DefaultGatewayPicker(
-                        rows: viewModel.personalAIRows,
+                        rows: viewModel.savedConnectionRows,
                         // `viewModel.setDefaultRemoteAgentRef` routes through
                         // `SettingsManager.applyUserChosenDefault` — the canonical
                         // user-choice writer, which also retires the sticky
@@ -115,28 +114,9 @@ struct MacPersonalAICategory: View {
         }
     }
 
-    // MARK: - Connect (permanent setup affordances)
-
-    /// "Connect" — the prominent guided-setup entry (the lane chooser). Scan/paste
-    /// is no longer a list-level row: it lives inside each gateway's "Guided setup"
-    /// disclosure, and the chooser's guided flow ends in the same step.
-    private var connectSection: some View {
-        SettingsCard {
-            PersonalAIConnectRows(
-                emphasized: viewModel.hasLoadedRemoteAgentState
-                    && viewModel.configuredRemoteAgentRefSet.isEmpty,
-                onGuidedSetup: {
-                    guidedHost.present()   // open at the chooser
-                }
-            )
-        } header: {
-            Text(GatewayGroupCopy.connectHeader)
-        }
-    }
-
     // MARK: - Default selector (the single "which gateway" surface)
 
-    /// The "Default for new chats → <gateway>" selector at the top, the one
+    /// The "Default for new chats → <gateway>" selector, the one
     /// canonical place to choose the gateway new conversations start on (mirrors
     /// the Voice STT/TTS selectors). Tapping opens the chooser.
     @ViewBuilder
@@ -148,6 +128,11 @@ struct MacPersonalAICategory: View {
         if let footer = defaultSelectorFooter {
             SettingsCard {
                 defaultSelectorRow
+                if let missing = viewModel.missingDefaultPreset {
+                    MissingDefaultAction(name: viewModel.displayName(for: missing)) {
+                        route = .configure(missing)
+                    }
+                }
                 coordinatorEntry
             } header: {
                 defaultSelectorHeader
@@ -226,124 +211,6 @@ struct MacPersonalAICategory: View {
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         }
         return nil
-    }
-
-    // MARK: - Gateway list
-
-    /// "Full agent gateways" — the user's own self-hosted backends (OpenClaw /
-    /// Hermes; tools, file attachments). Mirrors
-    /// `PersonalAISettingsView.selfHostedGatewaySection`. Omitted whole when the
-    /// registry yields none: the card is chrome its header NAMES, so a header
-    /// over an empty card reads as a rendering fault rather than as "nothing
-    /// here".
-    @ViewBuilder
-    private var selfHostedGatewaySection: some View {
-        let selfHostedRows = viewModel.personalAIRows.filter {
-            guard case .builtin(let b) = $0.ref else { return false }
-            return RemoteAgentBackendRegistry.lookup(id: b).category == .selfHostedAgent
-        }
-        if !selfHostedRows.isEmpty {
-            SettingsCard {
-                ForEach(selfHostedRows) { row in
-                    gatewayRow(row)
-                }
-            } header: {
-                Text(GatewayGroupCopy.fullAgentHeader)
-            } footer: {
-                Text(GatewayGroupCopy.fullAgentFooter)
-            }
-        }
-    }
-
-    /// "Hosted model" — third-party hosted services (OpenRouter). Hidden when none
-    /// are registered. Mirrors `PersonalAISettingsView.hostedModelSection`.
-    @ViewBuilder
-    private var hostedModelSection: some View {
-        let hostedRows = viewModel.personalAIRows.filter {
-            guard case .builtin(let b) = $0.ref else { return false }
-            return RemoteAgentBackendRegistry.lookup(id: b).category == .hostedModel
-        }
-        if !hostedRows.isEmpty {
-            SettingsCard {
-                ForEach(hostedRows) { row in
-                    gatewayRow(row)
-                }
-            } header: {
-                Text(GatewayGroupCopy.hostedModelHeader)
-            } footer: {
-                Text(GatewayGroupCopy.hostedModelFooter)
-            }
-        }
-    }
-
-    /// "Custom gateways" group — the user-added gateways + the Add row. Shows
-    /// even with zero customs so the Add row always has context — the Add row is
-    /// permanent, so this card is never empty and needs no guard.
-    private var customGatewaySection: some View {
-        SettingsCard {
-            ForEach(viewModel.personalAIRows.filter { !$0.ref.isBuiltin }) { row in
-                gatewayRow(row)
-            }
-            addCustomGatewayCard
-        } header: {
-            Text(GatewayGroupCopy.customHeader)
-        } footer: {
-            Text(GatewayGroupCopy.customFooter)
-        }
-    }
-
-    @ViewBuilder
-    private func gatewayRow(_ row: PersonalAIRow) -> some View {
-        // Single tap → config detail. Discrete, BINARY status: a quiet green check
-        // (+ a tertiary "Default" caption on the default) when configured, nothing
-        // at all otherwise, with the name dimmed. No third state, and none may be
-        // added — see the iOS twin for the argument. The default is chosen in the
-        // top selector; file-transfer readiness lives in the detail (Advanced).
-        let configured = row.configured
-        Button {
-            route = .configure(row.ref)
-        } label: {
-            HStack(spacing: 12) {
-                Text(row.displayName)
-                    .font(.body)
-                    .foregroundStyle(configured ? AppColors.textPrimary : AppColors.textSecondary)
-                Spacer()
-                SettingsStatusMark(
-                    configured: configured,
-                    // The "Default" caption renders on unconfigured rows too —
-                    // a default that cannot send is exactly the row a user has to
-                    // find. Suppressed only when NOTHING is configured: the
-                    // pointer is then the never-chosen built-in fallback, and
-                    // labelling it would advertise the same phantom default the
-                    // selector's empty-set guard exists to kill.
-                    caption: row.isDefault && viewModel.hasAnyConfiguredRemoteAgent
-                        ? LocalizedStringResource("settings.remoteAgent.list.pill.default", defaultValue: "Default", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                        : nil
-                )
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(AppColors.textTertiary)
-            }
-        }
-        .settingsCardRowButton()
-        .accessibilityIdentifier("settings.personalAI.row.\(row.ref.rawString)")
-    }
-
-    private var addCustomGatewayCard: some View {
-        Button {
-            route = .configure(.custom(viewModel.newCustomGatewayDraftID()))
-        } label: {
-            Label {
-                Text(LocalizedStringResource("settings.remoteAgent.customGateway.add.v2", defaultValue: "Set up a custom server", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-            } icon: {
-                Image(systemName: "plus.circle.fill")
-                    .foregroundStyle(AppColors.brandAmber)
-            }
-            .font(.body)
-            .foregroundStyle(AppColors.textPrimary)
-        }
-        .settingsCardRowButton()
-        .accessibilityIdentifier("settings.personalAI.addCustomGateway")
     }
 }
 #endif

@@ -384,8 +384,8 @@ struct PairingExportSheet: View {
             VStack(spacing: 12) {
                 qrContent
                 Text(LocalizedStringResource(
-                    "settings.pairing.export.scanHint",
-                    defaultValue: "On the new device, open Settings → Personal AI → Guided Setup. Choose the connection type, then “I already have a code”."
+                    "pairing.export.instructions.addConnection",
+                    defaultValue: "On the new device, open Settings → Personal AI, then Guided Setup or Add connection. Choose Connect a server → Use a setup code. In older versions, choose your server type → I already have a code."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     .font(.caption)
                     .foregroundStyle(AppColors.textTertiary)

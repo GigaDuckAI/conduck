@@ -3,17 +3,14 @@
 // Conduck
 // GatewayAdapterBriefView.swift
 //
-// Guided-setup escape hatch reached ONLY from the custom lane's readiness step
-// ("Is your server running?") — for the user who built their OWN AI (e.g. with
-// an AI coding tool) and stalls there because that AI is not an HTTP server yet.
+// The shared setup guide offers this from readiness to users whose AI does
+// not yet have an OpenAI-compatible chat API.
 //
 // The reset this screen delivers: you don't rebuild anything. Your AI stays as
 // it is; it just needs a tiny OpenAI-compatible "front door" (an adapter) so
 // Conduck can talk to it — and the AI coding tool you built yours with can write
 // that adapter for you. The bordered copy action leads on every platform; a
-// learn-more sentence links the human build guide and the contract page. (The
-// "easier from a computer" expectation was already set once, by the guided
-// flow's heads-up step — this screen carries no handoff card of its own.) The
+// learn-more sentence links the human build guide and the contract page. The
 // copied brief (`clipboardBrief`) delegates to the hosted build brief — narrowed
 // to stop before exposure/pairing, which this flow owns — with a self-contained
 // fallback for tools without web access; the full normative contract lives on
@@ -25,14 +22,12 @@
 // Like every guided sub-step, the container (`GuidedGatewaySetupView`) paints the
 // gradient + Back/Close chrome and owns routing; this view renders only the
 // mascot / title / content and pins its footer via `.onboardingStepLayout`.
-// `proceed` advances to the helper step (the container wires it to `.helper`);
-// Back returns to the readiness step it escaped from.
+// Back returns to readiness. Continue advances toward running the helper.
 
 import SwiftUI
 
 struct GatewayAdapterBriefView: View {
-    /// Advance to the helper step — the user's adapter is up and they're ready to
-    /// run `conduck-connect` in front of it. The container wires this to `.helper`.
+    /// Continue setup once the adapter is running.
     let proceed: () -> Void
 
     /// Transient "Copied" confirmation on the copy-instructions button (same

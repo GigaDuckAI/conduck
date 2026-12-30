@@ -8,7 +8,7 @@ import Foundation
 /// their auth schemes and pins. KVS syncs independently of Watch credentials.
 @Observable
 final class WatchSettingsReader {
-    static let shared = WatchSettingsReader()
+    static let shared = WatchSettingsReader(builtinDisplayNames: .shared)
 
     private let kvs: any UbiquitousStore
     private let secrets: any SecretStore
@@ -17,14 +17,20 @@ final class WatchSettingsReader {
     /// the cert fingerprint (which iOS keeps per-device, NOT in KVS), so
     /// a cold ControlWidget launch can pin without a live envelope.
     private let appGroupDefaults: any DefaultsStore
+    let builtinDisplayNames: BuiltinGatewayDisplayNames
 
     /// External-change feed for the ubiquitous store.
     private let changes: any KVSChangeSource
 
-    init(dependencies: SettingsDependencies = .processDefault) {
+    init(
+        dependencies: SettingsDependencies = .processDefault,
+        builtinDisplayNames: BuiltinGatewayDisplayNames? = nil
+    ) {
         self.kvs = dependencies.ubiquitous
         self.secrets = dependencies.secrets
         self.appGroupDefaults = dependencies.defaults
+        self.builtinDisplayNames = builtinDisplayNames
+            ?? BuiltinGatewayDisplayNames(defaults: dependencies.defaults)
         self.changes = dependencies.changes
         self.offersCoordinator = dependencies.defaults.bool(forKey: CoordinatorVoiceWire.watchAvailabilityFlag)
 
@@ -570,6 +576,7 @@ final class WatchSettingsReader {
         url: URL,
         fingerprint: String?,
         authScheme: RemoteAgentAuthScheme = .bearer,
+        name: String? = nil,
         model: String? = nil,
         token: String? = nil,
         sessionID: String?,
@@ -616,6 +623,7 @@ final class WatchSettingsReader {
         appGroupDefaults.set(route?.absoluteString, forKey: Constants.remoteAgentURLKey(for: backend))
         remoteAgentModels[ref] = model
         appGroupDefaults.set(model, forKey: Constants.remoteAgentModelKey(for: .builtin(backend)))
+        builtinDisplayNames.set(name, for: backend)
         if let fingerprint, !fingerprint.isEmpty {
             remoteAgentCertFingerprints[ref] = fingerprint
             appGroupDefaults.set(fingerprint, forKey: Constants.remoteAgentCertFingerprintKey(for: backend))
@@ -705,6 +713,7 @@ final class WatchSettingsReader {
         var newURLs: [String: URL] = [:]
         var newCerts: [String: String] = [:]
         var newModels: [String: String] = [:]
+        var newBuiltinNames: [RemoteAgentBackend: String] = [:]
         var newAuthSchemes: [String: RemoteAgentAuthScheme] = [:]
         var newFileTransferReady: [String: Bool] = [:]
         var newFileLaneIDs: [String: String] = [:]
@@ -749,12 +758,11 @@ final class WatchSettingsReader {
             // EXPLICIT auth scheme (default `.bearer` on the wire) — keyless is
             // honored only via this field, never inferred from a missing token.
             newAuthSchemes[ref] = sub.authScheme
-            // Reconstruct the roster entry for a custom sub-envelope (built-ins
-            // carry nil name and are skipped). The name is REQUIRED for a custom
-            // (the iPhone builder always sets it); a nameless custom sub is
-            // treated as malformed and dropped from the roster (its config still
-            // routes via the per-ref slots, but it can't badge/label).
-            if case .custom(let id)? = RemoteAgentRef(rawString: ref), let name = sub.name {
+            // A custom needs a name to enter the roster. A built-in only sends
+            // a name when the user has chosen one.
+            if let backend = RemoteAgentBackend(rawValue: ref) {
+                newBuiltinNames[backend] = sub.name
+            } else if case .custom(let id)? = RemoteAgentRef(rawString: ref), let name = sub.name {
                 newCustoms.append(CustomGateway(
                     id: id,
                     name: name,
@@ -805,6 +813,7 @@ final class WatchSettingsReader {
         for backend in RemoteAgentBackend.allCases {
             let ref = RemoteAgentRef.builtin(backend).rawString
             appGroupDefaults.set(newModels[ref], forKey: Constants.remoteAgentModelKey(for: .builtin(backend)))
+            builtinDisplayNames.set(newBuiltinNames[backend], for: backend)
             if let url = newURLs[ref] {
                 appGroupDefaults.set(url.absoluteString, forKey: Constants.remoteAgentURLKey(for: backend))
             } else {

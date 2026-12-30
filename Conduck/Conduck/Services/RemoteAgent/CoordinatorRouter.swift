@@ -37,7 +37,11 @@ enum CoordinatorRouter {
         }
         let message = " " + words(text) + " "
         for candidate in roster.candidates where candidate.ref != destination {
-            for name in [candidate.name, candidate.voiceName] {
+            // Keep recognizing the original provider after a user renames
+            // their connection. A name can veto a route, never select one.
+            var labels = [candidate.name, candidate.savedName, candidate.voiceName]
+            if case .builtin(let backend) = candidate.ref { labels.append(backend.displayName) }
+            for name in labels {
                 let key = words(name)
                 guard !key.isEmpty else { continue }
                 if message.contains(" " + key + " ") { return false }

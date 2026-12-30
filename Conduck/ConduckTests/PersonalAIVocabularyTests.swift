@@ -215,23 +215,25 @@ final class PersonalAIVocabularyTests: XCTestCase {
         )
     }
 
-    // MARK: - The Personal AI list's section vocabulary
+    // MARK: - Which connections appear
 
-    /// The three section headers state a FACT about the lane instead of asking
-    /// the reader to file their own software under a category ("Full agent
-    /// gateways" / "Hosted model" / "Custom gateways" set "model" and "gateway"
-    /// beside each other as sibling names for one kind of thing).
-    func testSectionHeadersAreCapabilityLinesNotCategories() {
-        let headers = [
-            String(localized: GatewayGroupCopy.fullAgentHeader),
-            String(localized: GatewayGroupCopy.hostedModelHeader),
-            String(localized: GatewayGroupCopy.customHeader)
-        ]
-        XCTAssertEqual(Set(headers).count, 3, "The three headers must stay distinct.")
-        for header in headers {
-            XCTAssertFalse(header.isEmpty)
-            XCTAssertFalse(header.localizedCaseInsensitiveContains("gateway"),
-                           "A picker header is read BEFORE the user has chosen a lane: \(header)")
-        }
+    @MainActor
+    func testOnlySavedConnectionsAppearAndIncompleteOnesCanStillBeRepaired() {
+        let vm = SettingsViewModel()
+        let first = vm.manualConnectionTarget(preset: nil)
+        let second = vm.manualConnectionTarget(preset: nil)
+        XCTAssertNotEqual(first, second)
+        XCTAssertTrue(vm.savedConnectionRows.isEmpty)
+
+        let existing = vm.manualConnectionTarget(preset: .hermes)
+        XCTAssertEqual(existing, .builtin(.hermes))
+        vm.configuredRemoteAgentRefSet = [first]
+        vm.removableRemoteAgentRefSet = [first, existing]
+        vm.unavailableRemoteAgentRefSet = [existing]
+        XCTAssertEqual(Set(vm.savedConnectionRows.map(\.ref)), [existing, first])
+        XCTAssertEqual(vm.savedConnectionRows.filter(\.configured).map(\.ref), [first])
+        XCTAssertFalse(vm.remoteAgentNameClashes("OpenClaw", excluding: first))
+        XCTAssertTrue(vm.remoteAgentNameClashes(vm.displayName(for: existing), excluding: first))
+        XCTAssertFalse(vm.remoteAgentNameClashes(vm.displayName(for: existing), excluding: existing))
     }
 }

@@ -3,28 +3,9 @@
 // Conduck
 // GatewaySetupLane.swift
 //
-// Shared primitives for the redesigned guided gateway-setup flow
-// (`GuidedGatewaySetupView` + its sub-step views). Kept in one tiny file so the
-// container, every sub-step view, and the host wiring (iOS `PersonalAISettingsView`,
-// macOS `MainWindowView` → `MacSettingsView` → `MacPersonalAICategory`) all compile
-// against ONE source of truth without cross-unit edit collisions.
+// Connection-guide presentation state shared by the Settings hosts.
 
-import SwiftUI
-
-/// Which self-hosted lane the guided flow is walking. Both lanes share the SAME
-/// sub-step views (fork → readiness → helper → commands → success); they differ
-/// only in copy, help-page context, and the manual-fallback target. Both run the
-/// same `conduck-connect.sh --setup` command. The hosted-model (OpenRouter) lane is NOT a
-/// `GatewaySetupLane` — it has its own dedicated step view.
-enum GatewaySetupLane: Hashable {
-    /// OpenClaw / Hermes — a full personal-AI server (tools, files).
-    case fullAgent
-    /// Any OpenAI-compatible endpoint the user runs (Ollama / vLLM / LiteLLM…).
-    case custom
-
-    /// Whether lane-specific copy and links should describe a custom server.
-    var isCustom: Bool { self == .custom }
-}
+import Foundation
 
 /// One guided-flow presentation: destination + presence as a SINGLE value.
 /// iOS/iPadOS bind this to `.fullScreenCover(item:)`, whose content closure is
@@ -53,6 +34,9 @@ struct GuidedGatewayHostState {
     /// `if let`s it for the window overlay. Triggers go through
     /// `present(initialPath:)` / `dismiss()`, never field writes.
     var presentation: GuidedGatewayPresentation? = nil
+
+    /// A manual editor to open when the guide hands control back to Settings.
+    var manualTarget: RemoteAgentRef? = nil
 
     /// Whether the guided flow is showing. Read-only on purpose — presenting
     /// must go through `present(initialPath:)` so destination and presence

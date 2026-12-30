@@ -131,6 +131,31 @@ final class CoordinatorDispatchTests: XCTestCase {
         XCTAssertFalse(result.canSendAutomatically)
     }
 
+    func testDuplicateConnectionNameCannotBeRoutedToAThirdDestination() {
+        let options = roster().eligible
+        let people = options.map { CoordinatorCandidate(snapshot: $0.snapshot, name: "Home", profile: $0.profile) }
+        let other = SettingsManager.RemoteAgentSnapshot(
+            backend: .openrouter, ref: .builtin(.openrouter), url: URL(string: "https://example.test")!,
+            token: "fixture", authScheme: .bearer, model: "example",
+            certFingerprintHex: nil, activeSessionID: nil)
+        let roster = CoordinatorRoster(enabled: true, token: "fixture", candidates: people + [
+            CoordinatorCandidate(snapshot: other, name: "Work", profile: .init(included: true, capabilities: [.writing]))
+        ], automatic: true)
+        XCTAssertEqual(roster.eligible.count, 3)
+        XCTAssertNotEqual(roster.eligible[0].name, roster.eligible[1].name)
+        let route = CoordinatorRoute(gatewayIndex: 2, task: nil, canSendAutomatically: true)
+        XCTAssertFalse(CoordinatorRouter.agreesWithNames(route, text: "Ask Home", roster: roster))
+        XCTAssertTrue(CoordinatorRouter.agreesWithNames(route, text: "Ask Work", roster: roster))
+    }
+
+    func testLongConnectionNameLeavesVoiceUsable() {
+        let agent = roster().eligible[1]
+        let named = CoordinatorCandidate(snapshot: agent.snapshot, name: "Personal research models", profile: agent.profile)
+        XCTAssertEqual(named.name, "Personal research models")
+        XCTAssertEqual(named.voiceName, "Hermes")
+        XCTAssertNotNil(CoordinatorVoiceOption(candidate: named))
+    }
+
     func testConflictingNamedRecipientCannotBeOverruledByAModelChoice() {
         let options = roster()
         let office = CoordinatorRoute(gatewayIndex: 0, task: nil, canSendAutomatically: true)

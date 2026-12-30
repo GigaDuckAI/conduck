@@ -1,101 +1,59 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Conduck
-// GuidedSetupPrimerTests.swift
+// GuidedSetupStartTests.swift
 //
-// Coverage for the guided-setup ENTRY wiring:
-//   1. The pure entry-step decision (`GuidedGatewaySetupView.initialStep`) —
-//      the primer precedes the chooser ONLY for an eligible unconfigured
-//      first-timer (`showPrimer`), and a lane deep-link never shows it;
-//      plus quick connect's setup-state branch, where an unconfigured CUSTOM
-//      target enters its lane at the fork while a configured one keeps the
-//      one-screen re-pair, and neither built-in target branches at all.
-//      Extracted as a pure static so it's testable without a View or a live
-//      platform.
-//   2. The fork's gateway-name resolution (`GuidedGatewaySetupView.forkGatewayName`)
-//      — which quick-connect targets name their gateway on the fork screen, and
-//      (the case worth the test) which resolve to nil rather than a blank title.
-//   3. The phantom-default fix (`SettingsViewModel.defaultSelectorDisplayName`) —
-//      "Not configured" when nothing is configured, else the default's name.
+// Connection-guide entry and pairing targets, plus the default gateway label
+// shown in Settings before any gateway is configured.
 
 import XCTest
 @testable import Conduck
 
 final class GuidedSetupStartTests: XCTestCase {
-
-    /// Eligible unconfigured first-timer (`showPrimer`) entering via the chooser
-    /// lane (`nil`/`.later`) → the PRIMER precedes the chooser.
-    func testPrimerShownForEligibleFirstTimer() {
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: nil, showPrimer: true), .primer)
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: .later, showPrimer: true), .primer)
-    }
-
-    /// Ineligible (primer already seen, OR a gateway already configured — both
-    /// resolved by the caller into `showPrimer == false`) → straight to the chooser.
-    func testChooserWhenPrimerNotEligible() {
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: nil, showPrimer: false), .chooser)
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: .later, showPrimer: false), .chooser)
-    }
-
-    /// A lane deep-link jumps straight to that lane and NEVER shows the primer or
-    /// the chooser — regardless of `showPrimer`.
-    func testLaneDeepLinksNeverShowPrimer() {
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: .selfHosted, showPrimer: true), .fork(.fullAgent))
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: .selfHosted, showPrimer: false), .fork(.fullAgent))
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: .hostedModel, showPrimer: true), .hostedModel)
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: .hostedModel, showPrimer: false), .hostedModel)
-    }
-
-    /// Quick connect on a custom gateway that was NEVER set up enters the lane at
-    /// its FORK — the screen that asks whether a setup code already exists. The
-    /// command screen is the wrong door for half of who arrives (it is about
-    /// CREATING a code), and the readiness screen re-asks a question a code already
-    /// answers.
-    func testUnconfiguredCustomQuickConnectStartsAtFork() {
-        let path = GatewayPath.quickConnect(target: .custom(UUID()), needsSetup: true)
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: path, showPrimer: false), .fork(.custom))
-        // Never the primer: a deep-link into a specific gateway is not a first-run
-        // orientation, whatever the caller resolved `showPrimer` to.
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: path, showPrimer: true), .fork(.custom))
-    }
-
-    /// A CONFIGURED custom gateway keeps the one-screen re-pair: straight to the
-    /// command. This is the half of quick connect whose promise is speed.
-    func testConfiguredCustomQuickConnectStillStartsAtCommands() {
-        let path = GatewayPath.quickConnect(target: .custom(UUID()), needsSetup: false)
-        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: path, showPrimer: false), .commands(.custom))
-    }
-
-    /// Built-in (OpenClaw / Hermes) quick connect is UNCHANGED by the custom-lane
-    /// readiness routing — it opens on the command in either setup state. Its lane's
-    /// readiness step is a single "Yes, it's running" CTA with no second answer, so
-    /// entering there would add a screen without adding a decision.
-    func testBuiltinQuickConnectIgnoresNeedsSetup() {
-        for needsSetup in [true, false] {
-            XCTAssertEqual(
-                GuidedGatewaySetupView.initialStep(
-                    initialPath: .quickConnect(target: .builtin(.openclaw), needsSetup: needsSetup),
-                    showPrimer: false
-                ),
-                .commands(.fullAgent),
-                "built-in quick connect must not branch on needsSetup (\(needsSetup))"
-            )
+    func testAddConnectionStartsAtChooserAndImportsWithoutLockedTarget() {
+        let paths: [GatewayPath?] = [nil, .later]
+        for path in paths {
+            XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: path), .chooser)
+            XCTAssertNil(GuidedGatewaySetupView.pairingTarget(initialPath: path))
         }
     }
 
-    /// OpenRouter has no pairing lane at all, so a (never-constructed) hosted quick
-    /// connect maps defensively to its own step — in BOTH setup states, so the new
-    /// `needsSetup` branch can't route it to a meaningless command screen.
-    func testHostedQuickConnectMapsToHostedStepRegardlessOfNeedsSetup() {
+    func testDeepLinksEnterTheirConnectionStepsWithoutLockedTarget() {
+        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: .selfHosted), .fork)
+        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: .hostedModel), .hostedModel)
+        XCTAssertNil(GuidedGatewaySetupView.pairingTarget(initialPath: .selfHosted))
+        XCTAssertNil(GuidedGatewaySetupView.pairingTarget(initialPath: .hostedModel))
+    }
+
+    func testUnconfiguredCustomQuickConnectStartsAtForkAndLocksTarget() {
+        let target = RemoteAgentRef.custom(UUID())
+        let path = GatewayPath.quickConnect(target: target, needsSetup: true)
+        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: path), .fork)
+        XCTAssertEqual(GuidedGatewaySetupView.pairingTarget(initialPath: path), target)
+    }
+
+    func testConfiguredCustomQuickConnectStartsAtCommandsAndLocksTarget() {
+        let target = RemoteAgentRef.custom(UUID())
+        let path = GatewayPath.quickConnect(target: target, needsSetup: false)
+        XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: path), .commands)
+        XCTAssertEqual(GuidedGatewaySetupView.pairingTarget(initialPath: path), target)
+    }
+
+    func testSelfHostedPresetQuickConnectStartsAtCommandsAndLocksTarget() {
+        for target in [RemoteAgentRef.builtin(.openclaw), .builtin(.hermes)] {
+            for needsSetup in [true, false] {
+                let path = GatewayPath.quickConnect(target: target, needsSetup: needsSetup)
+                XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: path), .commands)
+                XCTAssertEqual(GuidedGatewaySetupView.pairingTarget(initialPath: path), target)
+            }
+        }
+    }
+
+    func testHostedQuickConnectOpensHostedStepWithoutLockedTarget() {
         for needsSetup in [true, false] {
-            XCTAssertEqual(
-                GuidedGatewaySetupView.initialStep(
-                    initialPath: .quickConnect(target: .builtin(.openrouter), needsSetup: needsSetup),
-                    showPrimer: false
-                ),
-                .hostedModel,
-                "OpenRouter quick connect must never reach a command step (\(needsSetup))"
-            )
+            let path = GatewayPath.quickConnect(target: .builtin(.openrouter), needsSetup: needsSetup)
+            XCTAssertEqual(GuidedGatewaySetupView.initialStep(initialPath: path), .hostedModel)
+            XCTAssertNil(GuidedGatewaySetupView.pairingTarget(initialPath: path))
         }
     }
 
@@ -118,7 +76,7 @@ final class GuidedSetupStartTests: XCTestCase {
     /// custom gateway" and taken straight into Quick connect has a roster entry whose
     /// `name` is EMPTY — not missing — so any resolver keying off "is the entry
     /// there?" hands back "" and the fork renders the title "Connect ". nil instead,
-    /// which falls back to the generic lane title.
+    /// which falls back to the generic title.
     func testForkFallsBackForUnnamedDraft() {
         let id = UUID()
         for name in ["", "   "] {
@@ -144,9 +102,7 @@ final class GuidedSetupStartTests: XCTestCase {
         )
     }
 
-    /// Every non-custom entry keeps the lane title. Built-ins never reach the fork
-    /// with a target (they enter on commands), and the chooser's fork has no gateway
-    /// chosen yet — so there is nothing to name in any of these.
+    /// Only a specific custom entry supplies a name for the fork.
     func testForkNamesNothingForNonCustomEntries() {
         let paths: [GatewayPath?] = [
             nil,

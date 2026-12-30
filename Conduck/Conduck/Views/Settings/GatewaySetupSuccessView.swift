@@ -3,19 +3,8 @@
 // Conduck
 // GatewaySetupSuccessView.swift
 //
-// Terminal success step of the guided gateway-setup flow: a calm confirmation
-// shown once a gateway is CONNECTED. Shared by EVERY path through the flow —
-// the two self-hosted lanes arrive here when `PairingImportSheet` verifies a
-// `conduck-connect` setup code, and the hosted-model (OpenRouter) lane arrives
-// here when `saveRemoteAgent` completes (`HostedModelGatewayStepView.onConnected`).
-// This screen does NO work — it only reflects the result, so it stays a single
-// summary card with a "Done" CTA.
-//
-// LANE-AGNOSTIC BY CONSTRUCTION: every line it renders derives from `connectedRef`
-// alone, so it carries no lane and branches on none. That property is exactly what
-// lets the hosted lane reuse it verbatim (OpenRouter is not a `GatewaySetupLane`) —
-// do NOT reintroduce a lane parameter to special-case copy; add per-ref facts
-// instead, resolved the way the rows below already are.
+// A verified pairing or completed hosted setup ends on the same
+// confirmation. The connected reference determines the available actions.
 //
 // What it surfaces (gateway name · file-transfer state · default-for-new-chats)
 // is the connected-confirmation summary the guided flow ends on:
@@ -270,7 +259,7 @@ struct GatewaySetupSuccessView: View {
         switch status {
         case .ready: return "folder.fill"
         case .readyUploadsOnly: return "exclamationmark.triangle.fill"
-        case .needsAttention, .saved, .recommended, .optional, .unsupported: return "folder"
+        case .needsAttention, .saved, .optional, .unsupported: return "folder"
         }
     }
 
@@ -287,7 +276,7 @@ struct GatewaySetupSuccessView: View {
             return LocalizedStringResource(
                 "gateway.setup.success.fileSharing.uploadsOnly",
                 defaultValue: "File transfer · Uploads only", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-        case .needsAttention, .saved, .recommended, .optional, .unsupported:
+        case .needsAttention, .saved, .optional, .unsupported:
             return LocalizedStringResource(
                 "gateway.setup.success.fileSharing.off",
                 defaultValue: "File transfer · Off", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)

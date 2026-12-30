@@ -4,7 +4,7 @@
 // HostedModelGatewayStepView.swift
 //
 // Guided gateway-setup — the HOSTED-MODEL branch (OpenRouter), reached when the
-// user picks "Hosted cloud model" on `GatewayChooserStepView`. The no-server
+// user picks "Use OpenRouter" on `GatewayChooserStepView`. The no-server
 // on-ramp: get an OpenRouter key onto the device + pick a model. ONLY used
 // inside the guided-setup flow (`GuidedGatewaySetupView`); onboarding no longer
 // mounts it.

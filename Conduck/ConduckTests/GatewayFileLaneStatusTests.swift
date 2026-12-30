@@ -11,8 +11,7 @@
 // hides the row for OpenRouter), the coarse `fileTransferSetupState`, and — for
 // a saved-but-not-ready gateway — the failure signal from the staged
 // `fileTransferTestResults` (last test ran & failed → `.needsAttention`,
-// never-tested → `.saved`). A not-yet-set-up gateway is `.recommended` on the
-// built-in full agents and `.optional` on customs.
+// never-tested → `.saved`). File exchange is optional on all supported servers.
 
 import XCTest
 @testable import Conduck
@@ -66,24 +65,12 @@ final class GatewayFileLaneStatusTests: XCTestCase {
         XCTAssertEqual(vm.fileLaneStatus(for: ref), .unsupported)
     }
 
-    // MARK: - Not set up → recommended (built-ins) vs optional (custom)
-
-    func testOpenClawMissingIsRecommended() {
-        let ref: RemoteAgentRef = .builtin(.openclaw)
-        let vm = makeVM(for: [ref])
-        XCTAssertEqual(vm.fileLaneStatus(for: ref), .recommended)
-    }
-
-    func testHermesMissingIsRecommended() {
-        let ref: RemoteAgentRef = .builtin(.hermes)
-        let vm = makeVM(for: [ref])
-        XCTAssertEqual(vm.fileLaneStatus(for: ref), .recommended)
-    }
-
-    func testCustomMissingIsOptional() {
-        let ref: RemoteAgentRef = .custom(UUID())
-        let vm = makeVM(for: [ref])
-        XCTAssertEqual(vm.fileLaneStatus(for: ref), .optional)
+    func testMissingFileSetupIsOptionalForAnyServer() {
+        let refs: [RemoteAgentRef] = [.builtin(.openclaw), .builtin(.hermes), .custom(UUID())]
+        let vm = makeVM(for: refs)
+        for ref in refs {
+            XCTAssertEqual(vm.fileLaneStatus(for: ref), .optional)
+        }
     }
 
     // MARK: - Saved (not yet tested) vs needs attention (tested & failed)
@@ -198,7 +185,6 @@ final class GatewayFileLaneStatusTests: XCTestCase {
             .readyUploadsOnly,
             .needsAttention,
             .saved,
-            .recommended,
             .optional
         ] {
             XCTAssertNotNil(status.pageTitle)
@@ -245,6 +231,6 @@ final class GatewayFileLaneStatusTests: XCTestCase {
         configureSaved(vm, openclaw)
         vm.fileTransferAvailableRefSet.insert(openclaw)
         XCTAssertEqual(vm.fileLaneStatus(for: openclaw), .ready)
-        XCTAssertEqual(vm.fileLaneStatus(for: hermes), .recommended)
+        XCTAssertEqual(vm.fileLaneStatus(for: hermes), .optional)
     }
 }

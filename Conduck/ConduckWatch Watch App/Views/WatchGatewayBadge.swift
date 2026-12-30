@@ -45,22 +45,16 @@ struct WatchGatewayBadge: View {
     /// badge also re-renders when either changes.
     private var resolved: (monogram: String, tint: Color, label: String)? {
         guard let ref else { return nil }
-        let customs = WatchSettingsReader.shared.gatewayBadgeRoster
-        switch ref {
-        case .builtin(let backend):
-            return (backend.shortCode, RemoteAgentBadgePalette.color(for: ref, customs: customs), backend.displayName)
-        case .custom(let id):
-            // A custom with no roster entry (deleted / not-yet-synced) → nothing,
-            // mirroring the built-in "unknown backend → render nothing" rule.
-            guard customs.contains(where: { $0.id == id }) else { return nil }
-            let monogram = RemoteAgentRefMetadata.monogram(for: ref, customs: customs)
-            guard !monogram.isEmpty else { return nil }
-            return (
-                monogram,
-                RemoteAgentBadgePalette.color(for: ref, customs: customs),
-                RemoteAgentRefMetadata.displayName(for: ref, customs: customs)
-            )
-        }
+        let reader = WatchSettingsReader.shared
+        let customs = reader.gatewayBadgeRoster
+        let names = reader.builtinDisplayNames
+        let monogram = RemoteAgentRefMetadata.monogram(for: ref, customs: customs, builtinNames: names)
+        guard !monogram.isEmpty else { return nil }
+        return (
+            monogram,
+            RemoteAgentBadgePalette.color(for: ref, customs: customs),
+            RemoteAgentRefMetadata.displayName(for: ref, customs: customs, builtinNames: names)
+        )
     }
 
     var body: some View {
@@ -72,7 +66,7 @@ struct WatchGatewayBadge: View {
                 .padding(.vertical, 2)
                 .background(Capsule().fill(resolved.tint.opacity(0.18)))
                 .overlay(Capsule().stroke(resolved.tint.opacity(0.35), lineWidth: 0.5))
-                .accessibilityLabel(Text(resolved.label))
+                .accessibilityLabel(Text(verbatim: resolved.label))
         }
         // else: unknown/empty ref OR deleted custom → render nothing.
     }
