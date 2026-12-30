@@ -22,7 +22,7 @@ struct CoordinatorReviewSheet: View {
                     case .idle, .loading:
                         HStack(spacing: 12) {
                             ProgressView().controlSize(.small)
-                            Text(LocalizedStringResource("coordinator.chat.finding", defaultValue: "Finding a gateway with OpenRouter…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                            Text(LocalizedStringResource("coordinator.chat.finding", defaultValue: "Finding a gateway…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         }
                         .foregroundStyle(AppColors.textSecondary)
                     case .setup(let issue):
@@ -117,7 +117,7 @@ struct CoordinatorReviewSheet: View {
     private func manualReason(_ failure: CoordinatorClientError) -> LocalizedStringResource {
         switch failure {
         case .unauthorized:
-            LocalizedStringResource("coordinator.chat.auth", defaultValue: "Check your OpenRouter key in Personal AI. You can still choose a gateway.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            LocalizedStringResource("coordinator.chat.auth", defaultValue: "Check your routing credentials in Coordinator settings. You can still choose a gateway.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .invalidInput:
             LocalizedStringResource("coordinator.chat.input", defaultValue: "Couldn’t check this message. Choose a gateway or shorten your draft.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .unavailable, .invalidResponse:

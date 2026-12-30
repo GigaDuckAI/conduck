@@ -16,7 +16,7 @@ extension CoordinatorIssue {
         case .proRequired:
             LocalizedStringResource("coordinator.settings.proRequired", defaultValue: "Use multiple gateways in one chat with Conduck Pro.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .noKey:
-            LocalizedStringResource("coordinator.settings.noKey", defaultValue: "Save an API key and a chat model in Personal AI → OpenRouter. Coordinator uses the same key with its own decision model.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+            LocalizedStringResource("coordinator.settings.noKey", defaultValue: "Check the routing model and its credentials in Coordinator settings.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .tooFew:
             LocalizedStringResource("coordinator.settings.tooFew", defaultValue: "Include at least two gateways and give each a role or description.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .tooMany:
@@ -96,6 +96,14 @@ struct CoordinatorSettingsEntry: View {
     }
 }
 
+extension CoordinatorConfiguration {
+    var displayModel: String {
+        if provider == .decisions, model == Self.defaultModel { return "Gemini Decision 2" }
+        if let host = chatURL?.host { return "\(host) · \(model)" }
+        return model
+    }
+}
+
 struct CoordinatorSettingsView: View {
     var openRouter: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
@@ -107,6 +115,10 @@ struct CoordinatorSettingsView: View {
     @State private var updating = false
     @State private var startsHere = false
     @State private var showingPro = false
+    @State private var showingProvider = false
+    @State private var showingTest = false
+    @State private var removing: CoordinatorRoster?
+    @State private var removalFailed = false
     @State private var editing: CoordinatorCandidate?
     #if os(iOS)
     @State private var showingShortcut = false
@@ -119,10 +131,12 @@ struct CoordinatorSettingsView: View {
             PlatformSettingsForm {
                 if let roster {
                     preference(roster)
+                    if roster.hasPro { routing(roster) }
                     gateways(roster)
                     #if os(iOS)
                     if roster.hasPro { voiceSettings(roster) }
                     #endif
+                    if roster.configuration.provider == .custom { removeEndpoint(roster) }
                 } else {
                     Section { ProgressView().frame(maxWidth: .infinity).settingsCardPassiveRow() }
                 }
@@ -170,6 +184,12 @@ struct CoordinatorSettingsView: View {
         .sheet(isPresented: $showingShortcut) { CoordinatorShortcutGuide() }
         #endif
         .sheet(isPresented: $showingPro, onDismiss: { refreshID += 1 }) { ProPaywallView() }
+        .sheet(isPresented: $showingProvider, onDismiss: { refreshID += 1 }) {
+            if let roster { CoordinatorProviderEditor(roster: roster) }
+        }
+        .sheet(isPresented: $showingTest, onDismiss: { refreshID += 1 }) {
+            if let roster { CoordinatorTestView(roster: roster) }
+        }
         .sheet(item: $editing, onDismiss: { refreshID += 1 }) { candidate in
             CoordinatorProfileEditor(candidate: candidate, customs: customs)
         }
@@ -255,7 +275,7 @@ struct CoordinatorSettingsView: View {
     }
 
     private func deliveryMode(_ roster: CoordinatorRoster) -> some View {
-        let selection = preferenceBinding(roster.automatic) { await SettingsManager.shared.setCoordinatorAutomatic($0) }
+        let selection = preferenceBinding(roster.automatic) { await SettingsManager.shared.setCoordinatorAutomatic($0, for: roster.configuration) }
         return VStack(alignment: .leading, spacing: 8) {
             modePicker(selection)
                 .accessibilityIdentifier("settings.coordinator.mode")
@@ -288,7 +308,7 @@ struct CoordinatorSettingsView: View {
                 )
                 .disabled(updating || (!startsHere && roster.issue != nil))
                 .accessibilityIdentifier("settings.coordinator.start")
-                deliveryMode(roster)
+                if roster.configuration.supportsAutomatic { deliveryMode(roster) }
             }
             if !roster.hasPro {
                 Button { showingPro = true } label: {
@@ -305,13 +325,45 @@ struct CoordinatorSettingsView: View {
                 }
                 .settingsCardRowButton()
             }
-            if !roster.hasKey {
-                Text(CoordinatorIssue.noKey.setupDescription)
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.textSecondary)
+        } header: {
+            HStack(spacing: 0) {
+                Text(LocalizedStringResource("coordinator.settings.device", defaultValue: "On this device", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                InfoTipButton(tip: CoordinatorSettingsCopy.about)
+                    .accessibilityIdentifier("settings.coordinator.about")
+            }
+        } footer: {
+            if roster.hasPro && !roster.enabled {
+                Text(LocalizedStringResource("coordinator.settings.intro", defaultValue: "Choose Coordinator in the top bar to use several gateways in one chat.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            }
+        }
+    }
+
+    private func routing(_ roster: CoordinatorRoster) -> some View {
+        let config = roster.configuration
+        return Section {
+            Button { showingProvider = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: config.provider == .custom ? "server.rack" : "cpu")
+                        .foregroundStyle(AppColors.brandAmber)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(config.provider.title).foregroundStyle(AppColors.textPrimary)
+                        Text(verbatim: config.displayModel)
+                            .font(.subheadline)
+                            .foregroundStyle(AppColors.textSecondary)
+                            .lineLimit(2)
+                    }
                     .fixedSize(horizontal: false, vertical: true)
-                    .settingsCardPassiveRow()
-                if let openRouter {
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppColors.textTertiary)
+                }
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .settingsCardRowButton(minHeight: 60)
+            .accessibilityIdentifier("settings.coordinator.provider")
+            if !roster.hasKey {
+                if config.provider != .custom, let openRouter {
                     Button {
                         openRouter()
                         dismiss()
@@ -322,22 +374,64 @@ struct CoordinatorSettingsView: View {
                             .contentShape(Rectangle())
                     }
                     .settingsCardRowButton()
+                } else {
+                    Text(CoordinatorIssue.noKey.setupDescription)
+                        .font(.footnote).foregroundStyle(AppColors.brandAmber)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .settingsCardPassiveRow()
                 }
+            }
+            if roster.issue == nil {
+                Button { showingTest = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "testtube.2").foregroundStyle(AppColors.brandAmber)
+                            .accessibilityHidden(true)
+                        Text(CoordinatorTestView.title).foregroundStyle(AppColors.textPrimary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppColors.textTertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .settingsCardRowButton()
+                .accessibilityIdentifier("settings.coordinator.test")
             }
         } header: {
-            HStack(spacing: 0) {
-                Text(LocalizedStringResource("coordinator.settings.device", defaultValue: "On this device", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                InfoTipButton(tip: CoordinatorSettingsCopy.about)
-                    .accessibilityIdentifier("settings.coordinator.about")
-            }
+            Text(LocalizedStringResource("coordinator.settings.routingModel", defaultValue: "Routing model", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         } footer: {
             VStack(alignment: .leading, spacing: 5) {
-                if roster.hasPro && !roster.enabled {
-                    Text(LocalizedStringResource("coordinator.settings.intro", defaultValue: "Choose Coordinator in the top bar to use several gateways in one chat.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                if !config.supportsAutomatic {
+                    Text(LocalizedStringResource("coordinator.settings.reviewOnly", defaultValue: "Chat models always ask you to confirm the destination.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 }
-                Text(LocalizedStringResource("coordinator.settings.privacy", defaultValue: "OpenRouter and Gemini Decision 2 see your request, any clues, gateway roles and the first 96 characters of up to four tasks in this chat. Replies stay with their task.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                Text(LocalizedStringResource("coordinator.settings.privacy", defaultValue: "This provider receives your request, clues, gateway roles and the first 96 characters of up to four tasks in this chat. Replies stay with their task.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             }
             .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func removeEndpoint(_ roster: CoordinatorRoster) -> some View {
+        let title = LocalizedStringResource("coordinator.settings.forget", defaultValue: "Forget custom endpoint", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+        return Section {
+            Button(role: .destructive) { removing = roster } label: {
+                Label(title, systemImage: "trash")
+                    .foregroundStyle(AppColors.error)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .settingsCardRowButton()
+            .disabled(updating)
+            .confirmationDialog(Text(title), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { previous in
+                Button(title, role: .destructive) {
+                    updating = true
+                    Task {
+                        removalFailed = !(await SettingsManager.shared.forgetCoordinatorEndpoint(replacing: previous))
+                        updating = false
+                        refreshID += 1
+                    }
+                }
+            } message: { _ in
+                Text(LocalizedStringResource("coordinator.settings.forgetBody", defaultValue: "This removes the custom routing address and key from this device and turns off Coordinator. Your chats and gateway roles stay saved.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            }
+            .alert(LocalizedStringResource("coordinator.settings.forgetFailed", defaultValue: "Couldn’t remove the custom endpoint. Check your settings and try again.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), isPresented: $removalFailed) {}
         }
     }
 
@@ -428,7 +522,7 @@ private struct CoordinatorIdentity: View {
     }
 }
 
-private struct CoordinatorSwitch: View {
+struct CoordinatorSwitch: View {
     let title: LocalizedStringResource
     @Binding var enabled: Bool
 
@@ -687,7 +781,7 @@ struct CoordinatorShortcutGuide: View {
                     step("2", title: LocalizedStringResource("coordinator.settings.guide.assign", defaultValue: "Assign the button", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
                          body: LocalizedStringResource("coordinator.settings.guide.assignBody", defaultValue: "Choose Shortcut in Action Button settings and select your shortcut. For Apple Watch Ultra, enable Show on Apple Watch and keep the paired iPhone reachable.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     step("3", title: LocalizedStringResource("coordinator.settings.guide.again", defaultValue: "Confirm when asked", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                         body: LocalizedStringResource("coordinator.settings.guide.againBody", defaultValue: "Press again on the same device within two minutes. You can also describe the gateway. A clue may trigger another OpenRouter decision.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                         body: LocalizedStringResource("coordinator.settings.guide.againBody", defaultValue: "Press again on the same device within two minutes. You can also describe the gateway. A clue may be sent to your routing model.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                     VStack(alignment: .leading, spacing: 10) {
                         Label(LocalizedStringResource("coordinator.settings.guide.sample", defaultValue: "“Send to Office”", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "waveform")
                             .font(.headline).foregroundStyle(AppColors.brandAmber)

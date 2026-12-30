@@ -9,17 +9,17 @@ import Foundation
 @MainActor
 enum CoordinatorRouter {
     static func route(text: String, roster: CoordinatorRoster,
-                      context: CoordinatorTaskContext) async throws -> CoordinatorRoute? {
+                      context: CoordinatorTaskContext, clarification: String? = nil,
+                      client: CoordinatorClient = .init()) async throws -> CoordinatorRoute? {
         let table = try Table(roster: roster, context: context)
         guard let token = roster.token else { throw CoordinatorClientError.unauthorized }
         try Task.checkCancellation()
-        let request = try CoordinatorClient.taskRequest(
+        let decision = try await client.decide(
             text: text, roles: roster.eligible.compactMap(\.role),
-            tasks: table.topics, token: token
+            tasks: table.topics, token: token, configuration: roster.configuration, clarification: clarification
         )
-        let decision = try await CoordinatorClient().evaluate(request, optionCount: table.count)
-        guard let route = table.resolve(decision) else { return nil }
-        return agreesWithNames(route, text: text, roster: roster) ? route : nil
+        guard let route = table.resolve(decision, clarifying: clarification != nil) else { return nil }
+        return agreesWithNames(route, text: clarification ?? text, roster: roster) ? route : nil
     }
 
     /// The provider chooses among roles and can miss an explicit local
@@ -50,6 +50,7 @@ enum CoordinatorRouter {
         private let gatewayCount: Int
         private let tasks: [CoordinatorTaskRef]
         private let automatic: Bool
+        private let scored: Bool
         let topics: [CoordinatorClient.Topic]
         var count: Int { gatewayCount + topics.count }
 
@@ -69,14 +70,24 @@ enum CoordinatorRouter {
             topics = inputs.map(\.1)
             // Omitting a task (removed, changed or outside the label budget)
             // can make an ambiguous request look deceptively unambiguous.
-            automatic = roster.automatic && !context.hasUnresolvedTasks && tasks.count == context.tasks.count
+            scored = roster.configuration.supportsAutomatic
+            automatic = scored && roster.automatic && !context.hasUnresolvedTasks && tasks.count == context.tasks.count
         }
 
-        func resolve(_ decision: CoordinatorClient.Decision?) -> CoordinatorRoute? {
-            guard let decision, (0..<count).contains(decision.index),
-                  decision.probability >= (tasks.isEmpty ? 0.80 : 0.90) else { return nil }
+        func resolve(_ decision: CoordinatorClient.Decision?, clarifying: Bool = false) -> CoordinatorRoute? {
+            guard let decision, (0..<count).contains(decision.index) else { return nil }
+            // Only a Decisions response has comparable scores. Chat choices
+            // always require confirmation, even if a model claims certainty.
+            let canSend: Bool
+            if scored {
+                let minimum = clarifying ? 0.95 : (tasks.isEmpty ? 0.80 : 0.90)
+                guard let score = decision.probability, (minimum...1).contains(score) else { return nil }
+                canSend = !clarifying && automatic && score >= 0.95
+            } else {
+                guard decision.probability == nil else { return nil }
+                canSend = false
+            }
             let position = decision.index - gatewayCount
-            let canSend = automatic && decision.probability >= 0.95
             guard position >= 0 else {
                 return .init(gatewayIndex: decision.index, task: nil, canSendAutomatically: canSend)
             }

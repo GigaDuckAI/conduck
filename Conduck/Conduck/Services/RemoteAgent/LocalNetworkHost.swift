@@ -168,7 +168,7 @@
 
 import Foundation
 
-enum LocalNetworkHost {
+nonisolated enum LocalNetworkHost {
 
     /// Whether a host string names a destination only the local network can
     /// reach. `.local` is the PREDICTION that iOS will permit plain `http` to

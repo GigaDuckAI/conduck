@@ -195,7 +195,7 @@ The gateway is chosen when a conversation starts. Once the thread has turns in i
 
 **Coordinator groups bound conversations by task.** The client presents their original answers together. A late reply cannot change task focus. A continuation must match the reviewed task, last reply and destination. New assignments inherit no sibling history. Choosing a task directly bypasses routing.
 
-**Routing is optional.** OpenRouter and its decision provider receive the request, included roles, bounded task openings and any routing clue. Review is the default. Automatic routing requires separate opt-in. Unclear choices require confirmation. A shortcut retains an unsent draft temporarily on its originating device. A clue cannot rewrite it. Watch consults the paired phone but owns delivery. Optional cloud speech receives the words spoken.
+**Routing is optional.** The chosen model receives the request, roles, bounded task openings and clues. There is no provider fallback. Automatic routing requires scored decisions and explicit opt-in. Uncertainty requires confirmation. A shortcut retains an unsent draft temporarily on its originating device. A clue cannot rewrite it. Watch consults the paired phone but owns delivery. Optional cloud speech receives the words spoken.
 
 ### The pointer to where a new chat starts is repaired only when there is one honest answer
 

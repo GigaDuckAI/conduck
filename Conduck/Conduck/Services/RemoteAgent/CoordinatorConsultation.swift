@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The phone owns the roles and decision key. A Watch may ask the paired
+// The phone owns the roles and routing settings. A Watch may ask the paired
 // phone for a recommendation or a fresh roster over the interactive channel.
 // The phone cannot send a chat on this channel. Only the original device
 // selects its recent task openings, holds any pending request, interprets
@@ -85,7 +85,7 @@ nonisolated struct CoordinatorVoiceWire: Codable, Sendable {
 
     // A disconnected phone can receive earlier interactive requests on
     // reconnection, after the Watch has already stopped waiting. Reject
-    // them before disclosure to OpenRouter, including after a cold launch.
+    // them before disclosure to the routing provider, including after a cold launch.
     func isCurrent(at now: Date = Date()) -> Bool {
         let age = now.timeIntervalSince(created)
         return age >= -2 && age < Self.responseWindow
@@ -171,13 +171,15 @@ enum CoordinatorConsultation {
         try await resolve(query, permitted: permitted, load: { await SettingsManager.shared.coordinatorRoster() },
                           speak: { await SettingsManager.shared.coordinatorSpeaksPrompts() }) {
             draft, hint, roster, context in
-            guard let hint else {
-                return try await CoordinatorRouter.route(text: draft, roster: roster, context: context)
+            do {
+                return try await CoordinatorRouter.route(text: draft, roster: roster, context: context,
+                                                         clarification: hint)
+            } catch let error as CoordinatorClientError where error != .invalidInput {
+                // Keep the draft and let the user name a gateway. Never
+                // disclose a failed request to a second provider.
+                try Task.checkCancellation()
+                return nil
             }
-            guard let token = roster.token else { throw CoordinatorVoiceProblem.setup }
-            let roles = roster.eligible.compactMap(\.role)
-            let index = try await CoordinatorClient().suggest(text: draft, roles: roles, token: token, clarification: hint)
-            return index.map { CoordinatorRoute(gatewayIndex: $0, task: nil, canSendAutomatically: false) }
         }
     }
 
@@ -185,7 +187,9 @@ enum CoordinatorConsultation {
     /// a different gateway's role can change the meaning of a clarification.
     static func stamp(_ options: [CoordinatorVoiceOption], roster: CoordinatorRoster,
                       token: String) throws -> Data {
-        var parts = ["coordinator.voice.v2", token, roster.automatic ? "automatic" : "review"]
+        let config = roster.configuration
+        var parts = ["coordinator.voice.v3", token, roster.automatic ? "automatic" : "review",
+                     config.provider.rawValue, config.model, config.baseURL, config.auth.rawValue]
         for (option, candidate) in zip(options, roster.eligible) {
             parts += [option.ref, option.name, option.destination.base64EncodedString(),
                       candidate.name, candidate.role ?? ""]

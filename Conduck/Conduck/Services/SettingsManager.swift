@@ -442,6 +442,82 @@ actor SettingsManager {
     nonisolated static let coordinatorAutomaticKey = "coordinator.chat.automatic"
     nonisolated static let coordinatorStartsHereKey = "coordinator.chat.startsHere"
     nonisolated static let coordinatorProfilePrefix = "remoteAgent.coordinatorProfile."
+    nonisolated static let coordinatorRoutingPreference = "coordinator.chat.routing"
+
+    /// Only absence means the original OpenRouter default. An unreadable
+    /// override must never redirect a private request to a hosted provider.
+    private func coordinatorConfiguration() -> CoordinatorConfiguration {
+        guard let stored = defaults.object(forKey: Self.coordinatorRoutingPreference) else { return .init() }
+        guard let data = stored as? Data,
+              let configuration = try? JSONDecoder().decode(CoordinatorConfiguration.self, from: data)
+        else { return .init(provider: .custom, model: "") }
+        return configuration
+    }
+
+    private func coordinatorToken(for configuration: CoordinatorConfiguration) -> String? {
+        guard configuration.isValid else { return nil }
+        if configuration.provider == .custom {
+            guard let url = configuration.chatURL else { return nil }
+            // The empty string is reserved for an explicitly keyless custom
+            // configuration. A missing credential always remains nil.
+            if configuration.auth == .none { return "" }
+            return CoordinatorCredentialStore(secrets: secrets).token(for: url)
+        }
+        let hosted = RemoteAgentRef.builtin(.openrouter)
+        guard getRemoteAgentAuthScheme(for: hosted) == .bearer,
+              let token = getRemoteAgentToken(for: hosted)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !token.isEmpty, token.utf8.allSatisfy({ (33...126).contains($0) }) else { return nil }
+        return token
+    }
+
+    func coordinatorHasHostedKey() -> Bool {
+        coordinatorToken(for: .init()) != nil
+    }
+
+    /// Buffered editor commit. Keep a saved credential only when the previous
+    /// endpoint still matches and the user has left the secret field untouched.
+    @discardableResult
+    func saveCoordinatorConfiguration(_ configuration: CoordinatorConfiguration,
+                                      customToken: String?, replacing original: CoordinatorRoster) -> Bool {
+        let previous = coordinatorConfiguration()
+        guard original.hasPro, proAccess().hasProAccess, configuration.isValid,
+              previous == original.configuration, coordinatorToken(for: previous) == original.token,
+              let data = try? JSONEncoder().encode(configuration) else { return false }
+        let credentials = CoordinatorCredentialStore(secrets: secrets)
+        if configuration.provider == .custom, configuration.auth == .bearer {
+            guard let url = configuration.chatURL else { return false }
+            if let customToken {
+                guard credentials.save(customToken, for: url) else { return false }
+            } else {
+                guard previous.auth == .bearer, previous.chatURL == url, original.hasKey else { return false }
+            }
+        } else if previous.provider == .custom, !credentials.clear() {
+            return false
+        }
+        if configuration != previous {
+            defaults.removeObject(forKey: Self.coordinatorAutomaticKey)
+            defaults.set(data, forKey: Self.coordinatorRoutingPreference)
+        }
+        coordinatorDidChange()
+        return true
+    }
+
+    /// Forget is always available, including after a plan change. Disable
+    /// routing before restoring the default so a private setup cannot switch
+    /// to the hosted service until the user explicitly enables it again.
+    @discardableResult
+    func forgetCoordinatorEndpoint(replacing original: CoordinatorRoster) -> Bool {
+        let current = coordinatorConfiguration()
+        guard current.provider == .custom, current == original.configuration,
+              coordinatorToken(for: current) == original.token,
+              CoordinatorCredentialStore(secrets: secrets).clear() else { return false }
+        let wasEnabled = coordinatorEnabled()
+        setCoordinatorEnabled(false)
+        defaults.removeObject(forKey: Self.coordinatorAutomaticKey)
+        defaults.removeObject(forKey: Self.coordinatorRoutingPreference)
+        if !wasEnabled { coordinatorDidChange() }
+        return true
+    }
 
     /// A named slot can be repointed at a different server or account. Bind
     /// descriptions to the configuration the user actually edited. Persist only
@@ -483,9 +559,12 @@ actor SettingsManager {
     /// the feature itself. Every in-flight decision also checks the live mode.
     func coordinatorAutomatic() -> Bool {
         coordinatorEnabled() && defaults.bool(forKey: Self.coordinatorAutomaticKey)
+            && coordinatorConfiguration().supportsAutomatic
     }
 
-    func setCoordinatorAutomatic(_ enabled: Bool) {
+    func setCoordinatorAutomatic(_ enabled: Bool, for configuration: CoordinatorConfiguration? = nil) {
+        let current = coordinatorConfiguration()
+        guard !enabled || (current.supportsAutomatic && (configuration == nil || configuration == current)) else { return }
         setCoordinatorOption(enabled, key: Self.coordinatorAutomaticKey)
     }
 
@@ -601,8 +680,8 @@ actor SettingsManager {
     }
 
     /// Resolve labels, usage limits, local purposes and actual destinations
-    /// together in one actor turn. The Decisions key is independent of whether
-    /// OpenRouter also has a selected chat model. Never borrow a speech key.
+    /// together in one actor turn. The router is independent of the selected
+    /// chat model and never borrows a speech key.
     func coordinatorRoster() -> CoordinatorRoster {
         let refs = configuredRemoteAgentRefs()
         let customs = customGateways()
@@ -614,12 +693,10 @@ actor SettingsManager {
                 profile: coordinatorProfile(for: snapshot)
             )
         }
-        let hosted = RemoteAgentRef.builtin(.openrouter)
-        let key = getRemoteAgentAuthScheme(for: hosted) == .bearer
-            ? getRemoteAgentToken(for: hosted)?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let configuration = coordinatorConfiguration()
         return CoordinatorRoster(enabled: coordinatorEnabled(), hasPro: proAccess().hasProAccess,
-                                 token: key?.isEmpty == false ? key : nil, candidates: candidates,
-                                 automatic: coordinatorAutomatic())
+                                 token: coordinatorToken(for: configuration), candidates: candidates,
+                                 automatic: coordinatorAutomatic(), configuration: configuration)
     }
 
     // MARK: - Streaming replies (device-local)
@@ -5346,7 +5423,9 @@ actor SettingsManager {
     func clearAuxiliaryRemoteAgentSlots(for ref: RemoteAgentRef) {
         // Forget is explicit. Never re-arm the coordinator just because a
         // replacement key arrives later, even if a Keychain deletion failed.
-        if case .builtin(.openrouter) = ref { setCoordinatorEnabled(false) }
+        if case .builtin(.openrouter) = ref, coordinatorConfiguration().provider != .custom {
+            setCoordinatorEnabled(false)
+        }
         let policyKey = Constants.imageHistoryPolicyKey(for: ref)
         defaults.removeObject(forKey: policyKey)
         iCloudStore.removeObject(forKey: policyKey)

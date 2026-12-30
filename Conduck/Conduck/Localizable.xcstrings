@@ -1,6 +1,1514 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "coordinator.provider.httpWarning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unencrypted. Anyone on this network can read requests and any API key you send."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin cifrado. Cualquier persona en esta red puede leer tus peticiones y las claves de API que envíes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接未加密。此网络上的任何人都能读取你的请求以及你发送的 API 密钥。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暗号化されていません。このネットワーク上の誰でも、送信した依頼内容やAPIキーを読み取れます。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.load" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load models from OpenRouter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargar modelos de OpenRouter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 OpenRouter 加载模型"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter からモデルを読み込む"
+          }
+        }
+      }
+    },
+    "coordinator.provider.setup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up an API key in Personal AI → OpenRouter to use this provider."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para usar este proveedor, configura una clave de API en IA personal → OpenRouter."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要使用此提供商，请在“个人 AI”→“OpenRouter”中设置 API 密钥。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロバイダを使うには、「パーソナルAI」→「OpenRouter」でAPIキーを設定してください。"
+          }
+        }
+      }
+    },
+    "coordinator.settings.forget" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forget custom endpoint"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olvidar punto de conexión personalizado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除自定义端点"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタムエンドポイントの登録を解除"
+          }
+        }
+      }
+    },
+    "coordinator.settings.forgetBody" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This removes the custom routing address and key from this device and turns off Coordinator. Your chats and gateway roles stay saved."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se borrarán de este dispositivo la dirección y la clave de enrutamiento personalizadas y se desactivará el coordinador. Se conservarán tus chats y las funciones de las pasarelas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会从此设备移除自定义路由地址和密钥，并关闭协调器。聊天和网关职责将保留。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスから振り分け用のカスタムアドレスとキーを削除し、コーディネーターをオフにします。チャットとゲートウェイの役割は保持されます。"
+          }
+        }
+      }
+    },
+    "coordinator.settings.forgetFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t remove the custom endpoint. Check your settings and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo eliminar el punto de conexión personalizado. Revisa los ajustes e inténtalo de nuevo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法移除自定义端点。请检查设置后重试。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタムエンドポイントの登録を解除できません。設定を確認して、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "coordinator.test.different" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Different result"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No coincide"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与预期不同"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不一致"
+          }
+        }
+      }
+    },
+    "coordinator.test.about" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit the examples and choose the answers you expect. Only your routing provider receives the examples and gateway roles. Provider charges may apply."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edita los ejemplos y elige los resultados que esperas. Solo el proveedor de enrutamiento recibirá los ejemplos y las funciones de las pasarelas. Puede haber cargos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑示例并选择预期结果。只有路由服务提供商会收到示例和网关职责。服务商可能会收费。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例を編集して期待する結果を選んでください。例と各ゲートウェイの役割は、振り分け先を判定するプロバイダにのみ送られます。料金がかかる場合があります。"
+          }
+        }
+      }
+    },
+    "coordinator.test.ask" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask me"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preguntarme"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "询问我"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信先を聞く"
+          }
+        }
+      }
+    },
+    "coordinator.test.auth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the API key for your routing model."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa la clave de API del modelo de enrutamiento."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查路由模型的 API 密钥。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "振り分けモデルのAPIキーを確認してください。"
+          }
+        }
+      }
+    },
+    "coordinator.test.changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings changed. Reopen the test to use your current setup."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los ajustes han cambiado. Vuelve a abrir la prueba para usar la configuración actual."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置已更改。请重新打开测试以使用当前设置。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定が変更されました。現在の設定を使うには、テストを開き直してください。"
+          }
+        }
+      }
+    },
+    "coordinator.test.examples" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sample requests"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peticiones de ejemplo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "示例请求"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依頼の例"
+          }
+        }
+      }
+    },
+    "coordinator.test.expected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expected"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destino previsto"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预期结果"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "期待する結果"
+          }
+        }
+      }
+    },
+    "coordinator.test.hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each example starts fresh. Conduck skips blank rows and never starts a chat from a test."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada ejemplo empieza sin historial. Conduck omite las filas vacías y no crea chats al ejecutar la prueba."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个示例均不含历史记录。Conduck 会跳过空行，测试不会发起聊天。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各例は履歴なしでテストし、空欄はスキップします。テストでチャットが始まることはありません。"
+          }
+        }
+      }
+    },
+    "coordinator.test.placeholder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a sample request"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe una petición de ejemplo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入示例请求"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依頼の例を入力"
+          }
+        }
+      }
+    },
+    "coordinator.test.response" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model didn’t return a usable choice. Check its compatibility or choose another model."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo no devolvió una opción válida. Comprueba su compatibilidad o elige otro modelo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型没有返回有效选项。请检查兼容性或选择其他模型。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルから有効な選択肢が返されませんでした。互換性を確認するか、別のモデルを選んでください。"
+          }
+        }
+      }
+    },
+    "coordinator.test.result" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matched"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coincide"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "符合预期"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致"
+          }
+        }
+      }
+    },
+    "coordinator.test.run" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run test"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar prueba"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行测试"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テストを実行"
+          }
+        }
+      }
+    },
+    "coordinator.test.running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testing…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probando…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在测试…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テスト中…"
+          }
+        }
+      }
+    },
+    "coordinator.test.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld matched"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aciertos %lld/%lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "符合预期 %lld/%lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致 %lld/%lld"
+          }
+        }
+      }
+    },
+    "coordinator.test.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test Coordinator"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar el coordinador"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试协调器"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コーディネーターをテスト"
+          }
+        }
+      }
+    },
+    "coordinator.test.unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t run the test. Check your connection, endpoint and model ID."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo ejecutar la prueba. Revisa la conexión, el punto de conexión y el ID del modelo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法运行测试。请检查网络连接、端点和模型 ID。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テストを実行できません。通信状況、エンドポイント、モデルIDを確認してください。"
+          }
+        }
+      }
+    },
+    "coordinator.test.code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check yesterday’s server logs for errors."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprueba si hay errores en los registros del servidor de ayer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查昨天的服务器日志中有没有错误。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨日のサーバーログにエラーがないか確認して。"
+          }
+        }
+      }
+    },
+    "coordinator.test.documents" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find the travel policy in our company documents."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca la política de viajes en los documentos de nuestra empresa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在公司文档中查找差旅规定。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "社内文書から出張規程を探して。"
+          }
+        }
+      }
+    },
+    "coordinator.test.home" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Are the kitchen lights on?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Están encendidas las luces de la cocina?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "厨房的灯开着吗？"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キッチンの照明はついてる？"
+          }
+        }
+      }
+    },
+    "coordinator.test.household" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What’s on my shopping list?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué tengo en la lista de la compra?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我的购物清单上有什么？"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "買い物リストに何が入ってる？"
+          }
+        }
+      }
+    },
+    "coordinator.test.mail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Summarize my unread work email."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume los correos del trabajo que no he leído."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总结一下我未读的工作邮件。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仕事用の未読メールを要約して。"
+          }
+        }
+      }
+    },
+    "coordinator.test.personal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check my personal calendar for Sunday."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consulta mi calendario personal para el domingo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看我个人日历中周日的安排。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "個人のカレンダーで日曜の予定を確認して。"
+          }
+        }
+      }
+    },
+    "coordinator.test.sales" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which invoices are overdue?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué facturas están vencidas?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "哪些发票已逾期未付？"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支払期限を過ぎている請求書はどれ？"
+          }
+        }
+      }
+    },
+    "coordinator.test.unclear" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No, the other one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No, la otra."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不，另一个。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "違う、もう一つのほう。"
+          }
+        }
+      }
+    },
+    "coordinator.test.web" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search the web for the latest space news."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca en Internet las últimas noticias sobre el espacio."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上网搜索最新的太空新闻。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宇宙に関する最新ニュースをウェブで調べて。"
+          }
+        }
+      }
+    },
+    "coordinator.test.workCalendar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What’s on my work calendar tomorrow?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué tengo mañana en el calendario del trabajo?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明天我的工作日历上有什么安排？"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明日の仕事のカレンダーには何が入ってる？"
+          }
+        }
+      }
+    },
+    "coordinator.test.writing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write a short poem about the sea."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe un poema breve sobre el mar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写一首关于大海的短诗。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "海をテーマに短い詩を書いて。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.autoReset" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changing models switches sending to Review first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al cambiar de modelo, se activa «Revisar antes»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更换模型后，发送模式会切换为“发送前确认”。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルを変更すると、送信モードは「送信前に確認」に切り替わります。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.chat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter Chat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter Chat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter Chat"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter Chat"
+          }
+        }
+      }
+    },
+    "coordinator.provider.custom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom endpoint"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Punto de conexión personalizado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义端点"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタムエンドポイント"
+          }
+        }
+      }
+    },
+    "coordinator.provider.customHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use an OpenAI-compatible model server with structured outputs. An agent with tools could act on your requests."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un servidor de modelos compatible con OpenAI que admita salidas estructuradas. Un agente con herramientas podría ejecutar tus peticiones."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用兼容 OpenAI 且支持结构化输出的模型服务器。配有工具的智能体可能会直接执行你的请求。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "構造化出力に対応した OpenAI 互換のモデルサーバーを使ってください。ツールを使えるエージェントは依頼を実行するおそれがあります。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.decisions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter Decisions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter Decisions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter Decisions"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter Decisions"
+          }
+        }
+      }
+    },
+    "coordinator.provider.error" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save the routing model"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo guardar el modelo de enrutamiento"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存路由模型"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "振り分けモデルを保存できませんでした"
+          }
+        }
+      }
+    },
+    "coordinator.provider.errorBody" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the connection details. If settings changed elsewhere, reopen this editor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa los datos de conexión. Si los ajustes cambiaron en otro lugar, vuelve a abrir este editor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查连接信息。如果设置已在其他地方更改，请重新打开此编辑器。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続情報を確認してください。別の場所で設定を変更した場合は、この画面を開き直してください。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.header" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provider"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proveedor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提供商"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロバイダ"
+          }
+        }
+      }
+    },
+    "coordinator.provider.hostedHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses your OpenRouter key. Your chat model stays the same."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se usa tu clave de OpenRouter. Tu modelo de chat no cambia."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用你的 OpenRouter 密钥。聊天模型保持不变。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お使いの OpenRouter キーを使用します。チャットモデルは変わりません。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.modelPlaceholder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a model ID"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introduce un ID de modelo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入模型 ID"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルIDを入力"
+          }
+        }
+      }
+    },
+    "coordinator.provider.removesKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving removes the previous custom API key from this device."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al guardar, se eliminará de este dispositivo la clave de API personalizada anterior."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存后，将从此设备移除之前的自定义 API 密钥。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存すると、以前のカスタムAPIキーがこのデバイスから削除されます。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.restore" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Gemini Decision 2"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a Gemini Decision 2"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复为 Gemini Decision 2"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini Decision 2 に戻す"
+          }
+        }
+      }
+    },
+    "coordinator.provider.review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat models suggest a gateway. You confirm every send."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo de chat sugiere una pasarela. Tú confirmas cada envío."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天模型会推荐网关。每次发送前都需要你确认。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットモデルがゲートウェイを提案します。送信のたびに確認が必要です。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routing model"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo de enrutamiento"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "路由模型"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "振り分けモデル"
+          }
+        }
+      }
+    },
+    "coordinator.provider.unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model list unavailable. You can still enter a model ID."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo cargar la lista. Puedes introducir el ID del modelo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载模型列表。你仍可手动输入模型 ID。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデル一覧を取得できません。モデルIDを直接入力できます。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.urlError" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use HTTPS or a local network address. Leave out credentials, queries and fragments."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa HTTPS o una dirección de red local. Omite las credenciales, los parámetros de consulta y los fragmentos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用 HTTPS 或局域网地址。不要包含凭据、查询参数或片段。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS またはローカルネットワークのアドレスを使い、認証情報、クエリ、フラグメントは省いてください。"
+          }
+        }
+      }
+    },
+    "coordinator.provider.urlHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduck adds /v1/chat/completions if needed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduck añade /v1/chat/completions si hace falta."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduck 会按需添加 /v1/chat/completions。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "必要に応じて Conduck が /v1/chat/completions を追加します。"
+          }
+        }
+      }
+    },
+    "coordinator.settings.reviewOnly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat models always ask you to confirm the destination."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con los modelos de chat, siempre tendrás que confirmar el destino."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用聊天模型时，每次都需要你确认发送目标。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットモデルを使う場合は、毎回送信先の確認が必要です。"
+          }
+        }
+      }
+    },
+    "coordinator.settings.routingModel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routing model"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo de enrutamiento"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "路由模型"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "振り分けモデル"
+          }
+        }
+      }
+    },
     "coordinator.chat.edit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1718,25 +3226,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Press again on the same device within two minutes. You can also describe the gateway. A clue may trigger another OpenRouter decision."
+            "value" : "Press again on the same device within two minutes. You can also describe the gateway. A clue may be sent to your routing model."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vuelve a pulsar el botón del mismo dispositivo en menos de dos minutos. También puedes describir la pasarela. Una aclaración puede generar otra consulta a OpenRouter."
+            "value" : "Vuelve a pulsar el botón del mismo dispositivo en menos de dos minutos. También puedes describir la pasarela. Esa aclaración puede enviarse al modelo de enrutamiento."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在两分钟内再次按下同一台设备上的按钮。你也可以描述要用的网关。补充线索可能会再次请求 OpenRouter 判断。"
+            "value" : "请在两分钟内再次按下同一台设备上的按钮。你也可以描述要用的网关。补充线索可能会发送给路由模型。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2分以内に同じデバイスのボタンをもう一度押します。ゲートウェイの特徴を伝えることもできます。補足情報をもとに OpenRouter で再度判定する場合があります。"
+            "value" : "2分以内に同じデバイスのボタンをもう一度押します。ゲートウェイの特徴を伝えることもできます。補足情報は振り分けモデルに送信される場合があります。"
           }
         }
       }
@@ -2385,25 +3893,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ask in Coordinator using OpenRouter. Run again to clarify or confirm when prompted."
+            "value" : "Ask in Coordinator. Run again to clarify or confirm when prompted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Consulta al coordinador a través de OpenRouter. Si te lo pide, vuelve a ejecutar el atajo para aclarar o confirmar tu solicitud."
+            "value" : "Consulta al coordinador. Si te lo pide, vuelve a ejecutar el atajo para aclarar o confirmar tu solicitud."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通过 OpenRouter 向协调器提问。收到提示后，请再次运行快捷指令，补充说明或确认。"
+            "value" : "向协调器提问。收到提示后，请再次运行快捷指令，补充说明或确认。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouter 経由でコーディネーターに質問します。案内に従って再実行し、補足または確認してください。"
+            "value" : "コーディネーターに質問します。案内に従って再実行し、補足または確認してください。"
           }
         }
       }
@@ -2704,25 +4212,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No gateway was contacted. Check OpenRouter and your connection."
+            "value" : "No gateway was contacted. Check your routing model and connection."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se ha contactado con ninguna pasarela. Revisa OpenRouter y tu conexión."
+            "value" : "No se ha contactado con ninguna pasarela. Revisa el modelo de enrutamiento y tu conexión."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未连接任何网关。请检查 OpenRouter 和网络连接。"
+            "value" : "未连接任何网关。请检查路由模型和网络连接。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "どのゲートウェイにも接続していません。OpenRouterと通信状況を確認してください。"
+            "value" : "どのゲートウェイにも接続していません。振り分けモデルと通信状況を確認してください。"
           }
         }
       }
@@ -2994,25 +4502,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check your OpenRouter key in Personal AI. You can still choose a gateway."
+            "value" : "Check your routing credentials in Coordinator settings. You can still choose a gateway."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comprueba tu clave de OpenRouter en IA personal. Aún puedes elegir una pasarela."
+            "value" : "Revisa las credenciales de enrutamiento en los ajustes del coordinador. Aún puedes elegir una pasarela."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在“个人 AI”中检查 OpenRouter 密钥。你仍可手动选择网关。"
+            "value" : "请在协调器设置中检查路由凭据。你仍可手动选择网关。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「パーソナルAI」でOpenRouterのキーを確認してください。ゲートウェイは手動で選べます。"
+            "value" : "コーディネーターの設定で振り分け用の認証情報を確認してください。ゲートウェイは手動で選べます。"
           }
         }
       }
@@ -3081,25 +4589,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finding a gateway with OpenRouter…"
+            "value" : "Finding a gateway…"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buscando una pasarela con OpenRouter…"
+            "value" : "Buscando una pasarela…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在通过 OpenRouter 查找网关…"
+            "value" : "正在查找网关…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouterでゲートウェイを検索中…"
+            "value" : "ゲートウェイを検索中…"
           }
         }
       }
@@ -3371,25 +4879,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "One chat across gateways with your OpenRouter key"
+            "value" : "One chat across gateways with your choice of routing model"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Varias pasarelas en un chat con tu clave de OpenRouter"
+            "value" : "Varias pasarelas en un chat con el modelo de enrutamiento que elijas"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用你的 OpenRouter 密钥在同一聊天中使用多个网关"
+            "value" : "自选路由模型，在同一聊天中使用多个网关"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自分の OpenRouter キーで1つのチャットに複数のゲートウェイをまとめる"
+            "value" : "振り分けモデルを選んで複数のゲートウェイを1つのチャットで利用"
           }
         }
       }
@@ -3835,25 +5343,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save an API key and a chat model in Personal AI → OpenRouter. Coordinator uses the same key with its own decision model."
+            "value" : "Check the routing model and its credentials in Coordinator settings."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guarda una clave de API y un modelo de chat en IA personal → OpenRouter. El coordinador usa la misma clave con su propio modelo de decisión."
+            "value" : "Revisa el modelo de enrutamiento y sus credenciales en los ajustes del coordinador."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在“个人 AI”→“OpenRouter”中保存 API 密钥和聊天模型。协调器使用同一密钥和专用的决策模型。"
+            "value" : "请在协调器设置中检查路由模型及其凭据。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「パーソナルAI」→「OpenRouter」でAPIキーとチャットモデルを保存してください。コーディネーターは同じキーで専用の判定モデルを使います。"
+            "value" : "コーディネーターの設定で振り分けモデルと認証情報を確認してください。"
           }
         }
       }
@@ -3980,25 +5488,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouter and Gemini Decision 2 see your request, any clues, gateway roles and the first 96 characters of up to four tasks in this chat. Replies stay with their task."
+            "value" : "This provider receives your request, clues, gateway roles and the first 96 characters of up to four tasks in this chat. Replies stay with their task."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouter y Gemini Decision 2 reciben tu petición, tus aclaraciones, las funciones de las pasarelas y los primeros 96 caracteres de hasta cuatro tareas de este chat. Cada respuesta se queda en su tarea."
+            "value" : "Este proveedor recibe tu petición, tus aclaraciones, las funciones de las pasarelas y los primeros 96 caracteres de hasta cuatro tareas de este chat. Cada respuesta se queda en su tarea."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouter 和 Gemini Decision 2 会收到你的请求、补充线索、网关职责，以及本聊天中最多四项任务各自的前 96 个字符。回复仅保留在对应任务中。"
+            "value" : "此提供商会收到你的请求、补充线索、网关职责，以及本聊天中最多四项任务各自的前 96 个字符。回复仅保留在对应任务中。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouter と Gemini Decision 2 に、依頼内容、補足情報、各ゲートウェイの役割、このチャットの最大4件のタスクの冒頭96文字ずつが送られます。返信はタスクごとに分けて扱います。"
+            "value" : "このプロバイダに、依頼内容、補足情報、各ゲートウェイの役割、このチャットの最大4件のタスクの冒頭96文字ずつが送られます。返信はタスクごとに分けて扱います。"
           }
         }
       }

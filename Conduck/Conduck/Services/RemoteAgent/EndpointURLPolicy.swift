@@ -143,7 +143,7 @@
 
 import Foundation
 
-enum EndpointURLPolicy {
+nonisolated enum EndpointURLPolicy {
 
     /// Cloudflare Quick Tunnel hostnames are disposable: `cloudflared tunnel
     /// --url` assigns a new `*.trycloudflare.com` address on every restart.

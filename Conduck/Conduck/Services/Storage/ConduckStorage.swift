@@ -26,7 +26,7 @@ import Foundation
 
 /// The `UserDefaults` surface Conduck actually uses against its App Group.
 /// Deliberately narrow — a double only has to reproduce these semantics.
-protocol DefaultsStore: Sendable {
+nonisolated protocol DefaultsStore: Sendable {
     func object(forKey key: String) -> Any?
     func string(forKey key: String) -> String?
     func data(forKey key: String) -> Data?
@@ -132,7 +132,7 @@ protocol CloudAvailability: Sendable {
 /// security-critical, heavily-reviewed attributes such as
 /// `kSecAttrSynchronizable` and `kSecAttrAccessibleAfterFirstUnlock`) instead of
 /// being re-expressed through a lossy convenience API.
-protocol SecretStore: Sendable {
+nonisolated protocol SecretStore: Sendable {
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, result: AnyObject?)
     func add(_ attributes: [String: Any]) -> OSStatus
     func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus

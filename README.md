@@ -75,16 +75,24 @@ Requires iOS, iPadOS, macOS or watchOS 26.5 or later. Mac requires Apple silicon
 
 ## Use several gateways in one Coordinator chat
 
-In this source build, open **Settings → Personal AI → Coordinator**. With Conduck Pro, configure OpenRouter with your own key and a chat model, give at least two gateways distinct roles, then turn on Coordinator. Select common tasks or add a description such as “Handles studio invoices and orders. No personal mail.” A role describes existing capabilities. It grants no permissions.
+In this source build, open **Settings → Personal AI → Coordinator**. With Conduck Pro, choose a routing model, give at least two gateways distinct roles, then turn on Coordinator. Select common tasks or add a description such as “Handles studio invoices and orders. No personal mail.” A role describes existing capabilities. It grants no permissions.
+
+Under **Routing model**, choose the service that decides where to send each request. This setting is local to this device. Your answering models and default gateway stay the same.
+
+- **OpenRouter Decisions** starts with Gemini Decision 2. Pick a different decision model or type its ID. Both OpenRouter options use the key from Personal AI → OpenRouter.
+- **OpenRouter Chat** offers chat models with structured outputs. You confirm each suggested destination.
+- **Custom endpoint** works without OpenRouter. Enter an OpenAI-compatible model server URL, a model ID and a separate key, or explicitly turn off key authentication for a keyless server. Conduck uses the chat completions endpoint with a strict JSON schema. Use a model server without tools. An agent server could act on the routing question itself. Saving another provider removes the previous custom key. You confirm each suggestion.
+
+Use **Test Coordinator** to try sample requests with the saved roles. Edit the examples and expected destinations before running. Conduck asks the chosen model once per nonblank example, compares its suggestions locally and never starts a chat from the results. Requests may incur provider charges. The test uses no existing conversation history.
 
 Choose **Coordinator** in the top bar on iPhone, iPad or Mac. Type or dictate a message. The reply appears under the name of the gateway that answered. A follow-up can return to an earlier task even after another gateway has answered. Use the reply arrow on a message to choose that task yourself and skip the decision service. Open the source conversation for attachments, downloads and recovery.
 
 - **Main chat** is your everyday conversation and the destination of the Coordinator shortcut. You can have it open on launch. Use New Chat inside Coordinator to start a separate topic. Expand a topic in the conversation list to see its individual tasks.
 - **Review first** lets you change the proposed task or gateway before sending. This is the default.
-- **Automatic** can send clear matches immediately. A provider score can be wrong. Use review for sensitive tasks or gateways that can take consequential actions. If the choice is unclear, Conduck asks.
+- **Automatic** is available for Decisions models only. It can send clear matches immediately. Changing the routing model restores Review first. A provider score can be wrong. Use review for sensitive tasks or gateways that can take consequential actions. If the choice is unclear, Conduck asks.
 - **Direct chat** bypasses routing. Switching destinations leaves each conversation with its own history. Clone and continue is a separate action.
 
-When choosing a destination, Gemini Decision 2 through OpenRouter receives your message, the included roles, any routing clue and up to the first 96 characters of each of four recent task openings in this Coordinator chat. This also applies to local destinations. The decision request excludes gateway replies, audio, files and connection details. Your provider may charge for decisions. Only the selected gateway receives the message and its own task history. A new task starts with no other task’s history.
+When choosing a destination, the selected routing provider receives your message, the included roles, any routing clue and up to the first 96 characters of each of four recent task openings in this Coordinator chat. This also applies to local destinations. The decision request excludes gateway replies, audio, files and connection details. Your provider may charge for decisions. If a lookup fails, choose the gateway yourself. Conduck never tries a different routing provider. Only the selected gateway receives the message and its own task history. A new task starts with no other task’s history.
 
 ### Ask Coordinator with the Action Button
 

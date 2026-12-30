@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A spoken name selects exactly one configured destination, independent of
-// the label the app displays or the anonymous role Gemini sees. Watch can
+// the label the app displays or the anonymous role the model sees. Watch can
 // verify the phone's advice against its own live credentials without another
 // copy of any connection detail crossing the paired link.
 

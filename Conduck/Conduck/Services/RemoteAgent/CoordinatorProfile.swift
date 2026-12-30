@@ -125,12 +125,15 @@ nonisolated struct CoordinatorRoster: Sendable {
     let token: String?
     let candidates: [CoordinatorCandidate]
     let automatic: Bool
+    let configuration: CoordinatorConfiguration
 
-    init(enabled: Bool, hasPro: Bool, token: String?, candidates: [CoordinatorCandidate], automatic: Bool = false) {
+    init(enabled: Bool, hasPro: Bool, token: String?, candidates: [CoordinatorCandidate], automatic: Bool = false,
+         configuration: CoordinatorConfiguration = .init()) {
         self.enabled = enabled
         self.hasPro = hasPro
         self.token = token
-        self.automatic = automatic
+        self.configuration = configuration
+        self.automatic = automatic && configuration.supportsAutomatic
         // Disambiguate even if a custom gateway already has the numbered name.
         let counts = Dictionary(grouping: candidates, by: { Self.key($0.name) }).mapValues(\.count)
         var used = Set(counts.keys)
@@ -151,7 +154,11 @@ nonisolated struct CoordinatorRoster: Sendable {
         value.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
     }
 
-    var hasKey: Bool { token?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
+    var hasKey: Bool {
+        guard configuration.isValid, let token else { return false }
+        if configuration.auth == .none { return token.isEmpty }
+        return !token.isEmpty && token.utf8.allSatisfy { (33...126).contains($0) }
+    }
 
     var eligible: [CoordinatorCandidate] {
         candidates.filter { $0.profile.included && $0.role != nil }
@@ -176,7 +183,8 @@ nonisolated struct CoordinatorRoster: Sendable {
     /// A slot can be reused. Match the precise destinations, the roles that
     /// earned the suggestion and the names the user reviewed, in option order.
     @MainActor func stillMatches(_ current: Self) -> Bool {
-        guard issue == nil, current.issue == nil, token == current.token, automatic == current.automatic else { return false }
+        guard issue == nil, current.issue == nil, configuration == current.configuration,
+              token == current.token, automatic == current.automatic else { return false }
         let original = eligible
         let live = current.eligible
         return original.count == live.count && zip(original, live).allSatisfy { a, b in

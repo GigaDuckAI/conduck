@@ -21,7 +21,7 @@ struct CoordinatorIntent: AudioPlaybackIntent {
         LocalizedStringResource("coordinator.voice.action", defaultValue: "Ask Coordinator", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     }
     static var description: IntentDescription {
-        IntentDescription(LocalizedStringResource("coordinator.voice.description", defaultValue: "Ask in Coordinator using OpenRouter. Run again to clarify or confirm when prompted.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+        IntentDescription(LocalizedStringResource("coordinator.voice.description", defaultValue: "Ask in Coordinator. Run again to clarify or confirm when prompted.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
     }
     static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
     #if os(watchOS)
@@ -295,7 +295,7 @@ struct CoordinatorShortcutCard: Sendable {
             case .context:
                 detail = String(localized: "coordinator.voice.contextUnavailable", defaultValue: "Open Coordinator in Conduck to check your recent tasks, then try again.", bundle: bundle, locale: locale)
             default:
-                detail = String(localized: "coordinator.voice.offline", defaultValue: "No gateway was contacted. Check OpenRouter and your connection.", bundle: bundle, locale: locale)
+                detail = String(localized: "coordinator.voice.offline", defaultValue: "No gateway was contacted. Check your routing model and connection.", bundle: bundle, locale: locale)
             }
         }
     }

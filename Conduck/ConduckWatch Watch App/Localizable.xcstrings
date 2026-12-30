@@ -993,25 +993,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ask in Coordinator using OpenRouter. Run again to clarify or confirm when prompted."
+            "value" : "Ask in Coordinator. Run again to clarify or confirm when prompted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Consulta al coordinador a través de OpenRouter. Si te lo pide, vuelve a ejecutar el atajo para aclarar o confirmar tu solicitud."
+            "value" : "Consulta al coordinador. Si te lo pide, vuelve a ejecutar el atajo para aclarar o confirmar tu solicitud."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通过 OpenRouter 向协调器提问。收到提示后，请再次运行快捷指令，补充说明或确认。"
+            "value" : "向协调器提问。收到提示后，请再次运行快捷指令，补充说明或确认。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenRouter 経由でコーディネーターに質問します。案内に従って再実行し、補足または確認してください。"
+            "value" : "コーディネーターに質問します。案内に従って再実行し、補足または確認してください。"
           }
         }
       }
@@ -1312,25 +1312,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No gateway was contacted. Check OpenRouter and your connection."
+            "value" : "No gateway was contacted. Check your routing model and connection."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se ha contactado con ninguna pasarela. Revisa OpenRouter y tu conexión."
+            "value" : "No se ha contactado con ninguna pasarela. Revisa el modelo de enrutamiento y tu conexión."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未连接任何网关。请检查 OpenRouter 和网络连接。"
+            "value" : "未连接任何网关。请检查路由模型和网络连接。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "どのゲートウェイにも接続していません。OpenRouterと通信状況を確認してください。"
+            "value" : "どのゲートウェイにも接続していません。振り分けモデルと通信状況を確認してください。"
           }
         }
       }

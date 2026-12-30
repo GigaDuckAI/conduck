@@ -159,7 +159,7 @@ private struct CoordinatorDetail: View {
                     ProgressView().controlSize(.small)
                     Text(review.busy
                         ? LocalizedStringResource("coordinator.chat.sending", defaultValue: "Sending…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                        : LocalizedStringResource("coordinator.chat.finding", defaultValue: "Finding a gateway with OpenRouter…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                        : LocalizedStringResource("coordinator.chat.finding", defaultValue: "Finding a gateway…", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                         .font(.subheadline).foregroundStyle(AppColors.textSecondary)
                     Spacer()
                     if !review.busy { close { chat.dismissReview() } }

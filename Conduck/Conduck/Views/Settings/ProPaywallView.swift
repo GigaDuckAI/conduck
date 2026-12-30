@@ -173,7 +173,7 @@ struct ProPaywallView: View {
             VStack(alignment: .leading, spacing: 20) {
                 benefit(LocalizedStringResource("pro.benefit.projects", defaultValue: "Unlimited active projects", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "folder")
                 benefit(LocalizedStringResource("pro.benefit.gateways", defaultValue: "Unlimited configured gateways", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "server.rack")
-                benefit(LocalizedStringResource("coordinator.settings.benefit", defaultValue: "One chat across gateways with your OpenRouter key", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "arrow.triangle.branch")
+                benefit(LocalizedStringResource("coordinator.settings.benefit", defaultValue: "One chat across gateways with your choice of routing model", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "arrow.triangle.branch")
                 benefit(LocalizedStringResource("pro.benefit.support", defaultValue: "Support this project", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle), systemImage: "heart")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
