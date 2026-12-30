@@ -211,7 +211,7 @@ here can see the other side.
 
 ## Bugs, feature requests, and security
 
-- Bugs and feature requests: [GitHub issues](../../issues). Include the
+- Bugs and feature requests: [GitHub issues](https://github.com/GigaDuckAI/conduck/issues). Include the
   platform, OS version, and steps to reproduce.
 - Security vulnerabilities: **never via public issues.** See
   [SECURITY.md](SECURITY.md) for how to report privately.
