@@ -2303,7 +2303,6 @@ final class CarPlayRecordingService {
     }
 
     private func startConverseHop(transcript: String, attemptID: UInt64) async {
-        await ProSubscriptionStore.shared.awaitInitialAccess()
         // The appended user row, visible to the catch below. Nil until the
         // append lands; from then on every exit that is not a dispatch has to
         // settle it (see `terminalizeAbandonedUserTurn`).
@@ -2616,10 +2615,8 @@ final class CarPlayRecordingService {
                 await terminalizeAbandonedUserTurn(appendedUserMessageID)
             }
             guard isCurrentListen(attemptID) else { return }
-            // A Work project's refusal (archived, or the free plan's active
-            // choice still pending) is not an `AppError` and used to collapse
-            // into "couldn't reach your AI" below — a lie about the gateway for
-            // a fact about the project. Probe it first and end on ITS line.
+            // An archived project throws outside AppError. Explain how to
+            // restore it before the generic gateway error can mask the cause.
             if let phrase = CarPlayProjectRefusalCopy.phrase(for: error) {
                 endSession(speak: phrase)
                 return

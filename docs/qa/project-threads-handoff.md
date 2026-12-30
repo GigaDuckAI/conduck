@@ -1,10 +1,6 @@
 # QA hand-off — project threads recognisable outside Work
 
-Build state at hand-off: iOS suite, Watch suite and macOS compile results are in the session summary. Not pushed. Three files carrying a concurrent session's QA-mode desk seeding (`AppDelegate.swift`, `RootView.swift`, `QA/QAMode.swift`) were left untouched.
-
-## What changed, in one breath
-
-A conversation started from a Work project now says so wherever it is listed outside Work: a folder (the project's colour, `archivebox` when archived) before the title in Chats, the project name in the date slot while the row is idle, a line under the navigation bar with "Show in Work" once the thread is open, a small folder plus the project name at the right end of the Watch row's date line, and on CarPlay the project name after the date with a trailing folder on the same line. A project that cannot take a new turn (archived, or a free library over its allowance with no choice made) now says why above the composer, with a way to Work, and refuses the send with that same sentence instead of a generic failure, and CarPlay speaks that reason instead of "couldn't reach your AI".
+Project chats show their project name, folder and archive status. Only archived projects block new turns. Restoring one makes the conversation available again regardless of how many projects are active.
 
 ## Setup
 
@@ -31,7 +27,7 @@ A conversation started from a Work project now says so wherever it is listed out
 9. Archive Q3 launch in Work, return to the thread in Chats. On iPhone, iPad and Mac the composer stays where it is and a notice above it reads `Restore this project before continuing its conversations or adding materials.` with a `Show in Work` button; the Retry chip on a failed turn (if any) is gone. Typing or recording still lands in the draft; tapping Send shows the same sentence and keeps the draft. Before archiving, stage an attachment (Mac and iPad) — it must survive the lock and the unlock.
 10. Tap the notice's `Show in Work`: Work opens at Q3 launch. Restore the project; back in Chats the composer is live again and the header line loses "Archived".
 11. iPad: while locked, press ⌘Return with text in the field — nothing sends, the reason shows, the draft stays.
-12. Free plan over the allowance (sign out of Pro or use a free account): with four active projects the notice reads `Choose up to 3 active projects to continue on the free plan…`; its button lands on Work Home with the selection sheet.
+12. Keep four projects active, restore a fifth and send a message in each one. Every message should use its original gateway. No active-project picker should appear.
 13. Archive the project on the Mac while the iPhone is on the thread → within a few seconds the iPhone locks too (sync). Type and send before it does: the send is refused with the same sentence and the draft stays.
 
 ## CarPlay

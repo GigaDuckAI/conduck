@@ -550,9 +550,7 @@ final class PersonalWorkbenchRouter {
     /// `PersonalWorkbenchModel`; a shell without a desk leaves the default
     /// and `canShowInWork` false, so no host draws a dead control.
     @ObservationIgnored var showConversationInWork: @MainActor (UUID) -> Void = { _ in }
-    /// The composer lock's tap: reveal Work where the refusal is resolved — an
-    /// archived project's own scope (Restore lives there), or Home with the
-    /// free plan's active-project choice requested.
+    /// Tapping a locked composer opens the archived project where it can be restored.
     @ObservationIgnored var showWorkForRefusal: @MainActor (UUID, WorkProjectAccessError) -> Void = { _, _ in }
     @ObservationIgnored var canShowInWork = false
 
@@ -1189,7 +1187,7 @@ final class PersonalWorkbenchModel {
                 workspace.selectConversation(conversationID, projectID: projectID)
             }
         }
-        router.showWorkForRefusal = { [weak router, weak workboardViewModel] projectID, refusal in
+        router.showWorkForRefusal = { [weak router, weak workboardViewModel] projectID, _ in
             guard let router, let workboardViewModel else { return }
             let request = router.beginWorkReveal()
             #if os(macOS)
@@ -1206,16 +1204,8 @@ final class PersonalWorkbenchModel {
                 guard stillWanted() else { return }
                 await workspace.organization.reload()
                 guard stillWanted() else { return }
-                switch refusal {
-                case .archived:
-                    guard workspace.organization.project(id: projectID) != nil else { return }
-                    workspace.selectScope(.project(projectID))
-                case .selectionRequired:
-                    workspace.selectScope(.all)
-                    if workspace.organization.requiresFreeProjectSelection {
-                        workspace.organization.projectSelectionRequested = true
-                    }
-                }
+                guard workspace.organization.project(id: projectID) != nil else { return }
+                workspace.selectScope(.project(projectID))
             }
         }
     }

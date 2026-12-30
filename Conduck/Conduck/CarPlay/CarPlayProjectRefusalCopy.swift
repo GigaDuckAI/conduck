@@ -3,17 +3,10 @@
 // Conduck
 // CarPlayProjectRefusalCopy.swift
 //
-// What the car says when a Work project's conversation cannot take a new
-// turn. Two refusals reach CarPlay: an archived project, and a free library
-// with more active projects than the allowance and no choice made yet. The
-// store raises them as `WorkDeskStoreError` from `appendMessage` (the phone's
-// mapping) and answers the pre-flight as `WorkProjectAccessError`; both land
-// on the same two sentences here.
-//
-// Driver-safe by construction: each sentence names the one place the fix
-// lives (Work on the iPhone) and never says "try again" — nothing at the
-// wheel can change a project's standing, so a retry prompt would only send
-// the driver back into the same refusal.
+// A project can be archived before the driver opens a thread or during
+// capture. Give the same spoken guidance on preflight and append failure.
+// Only Work on the phone can restore the project, so never suggest a retry
+// at the wheel.
 
 import Foundation
 
@@ -23,9 +16,6 @@ enum CarPlayProjectRefusalCopy {
         case .archived:
             String(localized: "carplay.project.archived.speak",
                    defaultValue: "This project is archived. Restore it in Work on your iPhone to continue.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings
-        case .selectionRequired:
-            String(localized: "carplay.project.selectionRequired.speak",
-                   defaultValue: "Choose your active projects in Work on your iPhone to continue.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings
         }
     }
 
@@ -36,7 +26,6 @@ enum CarPlayProjectRefusalCopy {
         if let refusal = error as? WorkProjectAccessError { return phrase(refusal) }
         switch error as? WorkDeskStoreError {
         case .projectArchived: return phrase(.archived)
-        case .projectSelectionRequired: return phrase(.selectionRequired)
         default: return nil
         }
     }

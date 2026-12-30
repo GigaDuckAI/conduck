@@ -186,9 +186,9 @@ final class GatewayFileLaneStatusTests: XCTestCase {
         XCTAssertEqual(status.tint, AppColors.warning,
                        "never the success tint — the lane is half of what the user set up")
         let meaning = status.meaning.map { String(localized: $0) } ?? ""
-        XCTAssertTrue(meaning.contains("read it back"), "what works comes first")
+        XCTAssertTrue(meaning.hasPrefix("Conduck uploaded and read back a test file."), "what works comes first")
         XCTAssertTrue(meaning.contains("can't list folders"), "then what does not")
-        XCTAssertTrue(meaning.contains("on the server"),
+        XCTAssertTrue(meaning.contains("files from the server"),
                       "and where the files still are — nothing has been lost, only auto-delivery")
     }
 

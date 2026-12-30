@@ -105,9 +105,6 @@ final class CoordinatorShortcutPresentation {
         let reader = CoordinatorReplyReadout.shared
         let invocation = reader.begin()
         defer { reader.end(invocation) }
-        #endif
-        await ProSubscriptionStore.shared.awaitInitialAccess(maximumWait: .seconds(3))
-        #if os(iOS)
         let approvedVoice = await CoordinatorReplyReadout.approvedVoice()
         #endif
         let origin: CoordinatorVoiceSession.Origin = showShortcutSheet ? .shortcut : .inline(matching: pending)
@@ -289,7 +286,7 @@ struct CoordinatorShortcutCard: Sendable {
             case .names:
                 detail = String(localized: "coordinator.voice.names", defaultValue: "Choose a short, distinct spoken name for each gateway in Personal AI.", bundle: bundle, locale: locale)
             case .setup:
-                detail = String(localized: "coordinator.voice.setup", defaultValue: "Check Pro and Coordinator in Personal AI on your phone or tablet.", bundle: bundle, locale: locale)
+                detail = String(localized: "coordinator.voice.setup", defaultValue: "Check Coordinator in Personal AI on your phone or tablet.", bundle: bundle, locale: locale)
             case .changed:
                 detail = String(localized: "coordinator.voice.changed", defaultValue: "The task or settings changed. Start again.", bundle: bundle, locale: locale)
             case .context:

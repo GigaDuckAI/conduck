@@ -568,15 +568,11 @@ final class WatchAudioUploader: NSObject, @preconcurrency URLSessionDataDelegate
         stream: WatchReplyStream? = nil,
         coordinatorGate: (@MainActor () async -> Bool)? = nil
     ) async throws {
-        await ProSubscriptionStore.shared.awaitInitialAccess()
         guard await coordinatorGate?() != false else { throw AppError.remoteAgentNotConfigured }
         if let stream, stream.cancelled {
             await ConversationStore.shared.markPendingUserTurn(messageID: userMessageID, to: "failed")
             stream.endRecovery()
             return
-        }
-        guard WatchSettingsReader.shared.isRemoteAgentActive(ref) else {
-            throw AppError.invalidRequest(message: GatewayActivationState.inactiveMessage)
         }
         let endpoint = url.appending(path: "v1/chat/completions")
         var request = URLRequest(url: endpoint)

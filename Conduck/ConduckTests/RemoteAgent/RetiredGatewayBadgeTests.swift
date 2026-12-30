@@ -20,7 +20,7 @@
 //     event they already receive — the gateway vanishing from the synced roster.
 //
 //  2. RETIRED ENTRIES ARE DISPLAY-ONLY. `customGateways()` stays the routing /
-//     picker / cap / configured-ref / share-target index. Only
+//     picker / configured-ref / share-target index. Only
 //     `gatewayBadgeRoster()` unions the forgotten ones, so a consumer that does
 //     not know about retirement structurally cannot receive one.
 //
@@ -204,26 +204,13 @@ final class RetiredGatewayBadgeTests: XCTestCase {
         let configured = await SettingsManager.shared.configuredRemoteAgentRefs()
 
         XCTAssertTrue(active.isEmpty,
-                      "The live roster feeds routing, the picker and the cap — a forgotten gateway must never be selectable.")
+                      "A forgotten gateway must never be selectable.")
         XCTAssertEqual(badge.count, 1)
         XCTAssertFalse(configured.contains(.custom(id)))
         XCTAssertEqual(
             RemoteAgentRefMetadata.monogram(for: .custom(id), customs: badge), "LI",
             "This is the whole point: the conversation row can draw its tag again."
         )
-    }
-
-    func testForgottenGatewayDoesNotConsumeACapSlot() async {
-        var ids: [UUID] = []
-        for index in 0..<Constants.maxCustomGateways {
-            ids.append(await addCustom(name: "Gateway \(index)"))
-        }
-        await SettingsManager.shared.retireCustomGatewayBadge(id: ids[0])
-        await SettingsManager.shared.deleteCustomGateway(id: ids[0])
-
-        let count = await SettingsManager.shared.customGatewayCount()
-        XCTAssertEqual(count, Constants.maxCustomGateways - 1,
-                       "Retirement is a display record, not a live gateway — forgetting one must free a slot.")
     }
 
     func testAnActiveGatewayWinsAUUIDCollision() async {
@@ -274,9 +261,7 @@ final class RetiredGatewayBadgeTests: XCTestCase {
     // MARK: - Retention
 
     func testRetentionKeepsTheNewestAndDropsTheOldest() async {
-        // One more gateway than the retention cap, created and forgotten one at
-        // a time — the only way it can actually happen, since `maxCustomGateways`
-        // bounds how many can exist AT ONCE and each Forget frees its slot.
+        // Forget one more gateway than the badge archive can retain.
         var ids: [UUID] = []
         for index in 0...Constants.maxRetiredGatewayBadges {
             let id = await addCustom(name: "Gateway \(index)", monogram: "G\(index % 10)")

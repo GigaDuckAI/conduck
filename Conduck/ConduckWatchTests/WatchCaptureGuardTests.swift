@@ -1370,7 +1370,7 @@ final class WatchCaptureDiscardOutcomeTests: XCTestCase {
 // The Watch compiles the shared persistence gate without WorkDeskStoreError.
 // Exercise its native refusal mapping against an isolated Core Data model.
 extension WatchCaptureGuardTests {
-    func testProjectAdmissionKeepsArchivedWorkPausedOnFreeAndPro() throws {
+    func testProjectAdmissionAcceptsFourActiveProjectsAndKeepsArchivedWorkPaused() throws {
         let entity = NSEntityDescription()
         entity.name = "WorkDeskProject"
         entity.managedObjectClassName = "NSManagedObject"
@@ -1398,15 +1398,11 @@ extension WatchCaptureGuardTests {
             row.setValue(Date(), forKey: "updatedAt")
             if index == 4 { row.setValue(Date(), forKey: "archivedAt") }
         }
-        for hasPro in [false, true] {
-            XCTAssertThrowsError(try ConversationStore.validateWorkProjectActivity(ids[4],
-                access: .init(hasProAccess: hasPro), in: context)) { error in
-                    XCTAssertEqual(error as? WorkProjectAccessError, .archived)
-                }
+        for id in ids.prefix(4) {
+            XCTAssertNoThrow(try ConversationStore.validateWorkProjectActivity(id, in: context))
         }
-        XCTAssertThrowsError(try ConversationStore.validateWorkProjectActivity(ids[0], access: .init(), in: context)) { error in
-            XCTAssertEqual(error as? WorkProjectAccessError, .selectionRequired)
+        XCTAssertThrowsError(try ConversationStore.validateWorkProjectActivity(ids[4], in: context)) { error in
+            XCTAssertEqual(error as? WorkProjectAccessError, .archived)
         }
-        XCTAssertNoThrow(try ConversationStore.validateWorkProjectActivity(ids[0], access: .init(hasProAccess: true), in: context))
     }
 }

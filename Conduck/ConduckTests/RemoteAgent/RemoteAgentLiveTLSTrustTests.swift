@@ -403,7 +403,7 @@ final class RemoteAgentLiveTLSTrustTests: XCTestCase {
         defer { session.invalidateAndCancel() }
 
         do {
-            _ = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            _ = try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .builtin(.openclaw),
                 url: fixture.baseURL(port: fixture.portA),
                 token: Self.bearerToken,
@@ -428,7 +428,7 @@ final class RemoteAgentLiveTLSTrustTests: XCTestCase {
             pinnedFingerprintHex: fixture.ecPin)
         defer { session.invalidateAndCancel() }
 
-        let reply = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+        let reply = try await RemoteAgentClient().send(
             backend: .openclaw, ref: .builtin(.openclaw),
             url: fixture.baseURL(port: fixture.portA),
             token: Self.bearerToken,
@@ -449,7 +449,7 @@ final class RemoteAgentLiveTLSTrustTests: XCTestCase {
         defer { session.invalidateAndCancel() }
 
         do {
-            _ = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            _ = try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .builtin(.openclaw),
                 // `/xredirect/v1/chat/completions` answers 302 → another origin.
                 url: fixture.baseURL(port: fixture.portA).appending(path: "xredirect"),

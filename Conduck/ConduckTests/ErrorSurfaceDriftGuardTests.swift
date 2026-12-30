@@ -335,6 +335,9 @@ final class ErrorSurfaceDriftGuardTests: XCTestCase {
     /// reach this registry, and a control labelled anything else is invisible to
     /// it; see KNOWN LIMITS, and Rule 2b for the prose surfaces.
     private static let retrySurfaces: [String: RetryGate] = [
+        "Conduck/Views/Settings/CoordinatorProviderEditor.swift": .notErrorDriven(
+            reason: "Reloads the public OpenRouter model list. No AppError reaches the picker and no routing request is replayed."
+        ),
         "Conduck/Views/Settings/ContentSyncSettingsSection.swift": .notErrorDriven(
             reason: "Retries a failed local persistent-store transition; no AI request or AppError is retried."
         ),

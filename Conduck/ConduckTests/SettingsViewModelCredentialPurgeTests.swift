@@ -236,9 +236,7 @@ final class SettingsViewModelCredentialPurgeTests: XCTestCase {
 
     func testForgetCustomGatewayPurgesNonSecretFileLane() async throws {
         let vm = await makeVM()
-        guard let draftID = vm.newCustomGatewayDraftID() else {
-            return XCTFail("Custom-gateway draft mint must succeed on an empty roster.")
-        }
+        let draftID = vm.newCustomGatewayDraftID()
         let customRef = RemoteAgentRef.custom(draftID)
         // Explicit per-ref teardown: `wipeAll()` deletes the roster row but a
         // custom's file-lane slots are keyed by its UUID suffix, which nothing

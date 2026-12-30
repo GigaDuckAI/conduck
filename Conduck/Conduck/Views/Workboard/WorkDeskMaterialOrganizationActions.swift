@@ -44,10 +44,10 @@ struct WorkDeskMaterialOrganizationActions {
     }
     var projectID: UUID? { project?.id }
     var destinations: [WorkDeskProjectRecord] {
-        workspace.organization.availableProjectDestinations.filter { WorkDeskLocation.project($0.id) != sourceLocation }
+        workspace.organization.activeProjects.filter { WorkDeskLocation.project($0.id) != sourceLocation }
     }
     var additionalDestinations: [WorkDeskProjectRecord] {
-        workspace.organization.availableProjectDestinations.filter {
+        workspace.organization.activeProjects.filter {
             !workspace.organization.contains(materialID: materialID, at: .project($0.id))
         }
     }

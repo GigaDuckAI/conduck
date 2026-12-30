@@ -148,9 +148,7 @@ final class SettingsViewModelStagedTokenTests: XCTestCase {
     /// guard still fires.
     func testTestConnectionKeylessRoutesToValidate_nameGuardFires() async {
         let vm = await makeVM()
-        guard let id = vm.newCustomGatewayDraftID() else {
-            return XCTFail("Expected a fresh VM to mint a custom-gateway draft below the cap.")
-        }
+        let id = vm.newCustomGatewayDraftID()
         let ref = RemoteAgentRef.custom(id)
         vm.remoteAgentURLStrings[ref] = "https://gw.example.test"
         vm.setRemoteAgentAuthSchemeBuffer(.none, for: ref)

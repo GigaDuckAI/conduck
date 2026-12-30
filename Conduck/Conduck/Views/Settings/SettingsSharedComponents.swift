@@ -151,11 +151,14 @@ struct AppIdentityHeader: View {
             identity
             DisclosureGroup(isExpanded: $showsChanges) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(LocalizedStringResource("settings.whatsNew.stream.completion",
-                        defaultValue: "Fixed a bug that made some streamed replies disappear just as they finished.",
+                    Text(LocalizedStringResource("settings.whatsNew.free",
+                        defaultValue: "All Conduck features are free. Add as many gateways and active Work projects as you like. Your providers may still charge for usage.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    Text(LocalizedStringResource("settings.whatsNew.stream.retry",
-                        defaultValue: "If a reply is interrupted, choose “Send without streaming” to retry just that message. Your settings stay the same. Retrying may repeat an action or charge.",
+                    Text(LocalizedStringResource("settings.whatsNew.coordinator",
+                        defaultValue: "Try Coordinator in Personal AI. Give each gateway a role and review where your message will go before you send it.",
+                        locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    Text(LocalizedStringResource("settings.whatsNew.controls",
+                        defaultValue: "Setup is easier to follow, and recording controls adapt to your Apple Watch screen.",
                         locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                 }
                 .font(.subheadline)

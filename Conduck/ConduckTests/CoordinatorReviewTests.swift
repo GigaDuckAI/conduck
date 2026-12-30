@@ -29,8 +29,8 @@ final class CoordinatorReviewTests: XCTestCase {
     }
 
     private func roster(_ items: [CoordinatorCandidate]? = nil, enabled: Bool = true,
-                        pro: Bool = true, key: String? = "fixture") -> CoordinatorRoster {
-        CoordinatorRoster(enabled: enabled, hasPro: pro, token: key,
+                        key: String? = "fixture") -> CoordinatorRoster {
+        CoordinatorRoster(enabled: enabled, token: key,
                           candidates: items ?? [candidate(work), candidate(home)])
     }
 
@@ -95,7 +95,7 @@ final class CoordinatorReviewTests: XCTestCase {
 
     func testSetupFailuresNeverCallProvider() async {
         let many = (0...CoordinatorClient.maxRoleCount).map { candidate(.custom(UUID()), notes: String($0)) }
-        for unavailable in [roster(enabled: false), roster(pro: false), roster(key: nil),
+        for unavailable in [roster(enabled: false), roster(key: nil),
                             roster([candidate(work)]), roster(many), roster([candidate(home), candidate(home)])] {
             let review = CoordinatorReview(draft: "Test", load: { unavailable }) { _, _, _ in
                 XCTFail("Must not contact provider")
@@ -146,9 +146,9 @@ final class CoordinatorReviewTests: XCTestCase {
         XCTAssertTrue(cancelled.choices.isEmpty)
     }
 
-    func testRevalidationCatchesEditedDraftReplacedSlotNewRolesOrLostAccess() async {
+    func testRevalidationCatchesEditedDraftReplacedSlotNewRolesOrDisabledRouting() async {
         let initial = roster()
-        let changed = [roster(enabled: false), roster(pro: false), roster(key: "another"),
+        let changed = [roster(enabled: false), roster(key: "another"),
                        roster([candidate(work, token: "changed"), candidate(home)]),
                        roster([candidate(work), candidate(home, notes: "Different project")]),
                        roster([candidate(work, label: "Renamed"), candidate(home)]), initial]

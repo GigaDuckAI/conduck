@@ -737,7 +737,7 @@ final class ConversationDetailViewModel {
     /// exactly as truthful as before. Without it the host clears the draft on
     /// acceptance and the trailing control walks Send → mic → Stop on every
     /// iOS send, because the awaits between acceptance and dispatch (permission,
-    /// Pro access, Keychain, history assembly) take a visible beat.
+    /// Keychain, history assembly) take a visible beat.
     var isPreparingLiveTurn = false
 
     /// When a turn dispatched by THIS instance started — the stamp its elapsed
@@ -4228,7 +4228,6 @@ final class ConversationDetailViewModel {
         }
 
         if expectedGatewaySnapshot != nil || target?.coordinatorID != nil || target?.coordinatorSeal != nil {
-            await ProSubscriptionStore.shared.awaitInitialAccess()
             let current = await SettingsManager.shared.remoteAgentSnapshot(forConversationBackend: rawBackend ?? "")
             guard let current, CoordinatorTasks.permits(target, snapshot: current),
                   expectedGatewaySnapshot.map({ $0.hasSameDispatchDestination(as: current) }) ?? true else {
@@ -4320,12 +4319,9 @@ final class ConversationDetailViewModel {
                 coordinatorGuard: coordinatorReview?.appendGuard
             )
             await reload()
-        } catch let refusal as WorkDeskStoreError where refusal == .projectArchived || refusal == .projectSelectionRequired {
-            // The project refused the turn (archived, or the free plan's active
-            // choice is pending) — a typed reason with the draft kept intact,
-            // never the generic line. The composer lock says this before a tap
-            // in the ordinary case; this is the turn that slipped between a
-            // refresh and the tap, and the lock re-syncs off this notice.
+        } catch let refusal as WorkDeskStoreError where refusal == .projectArchived {
+            // A project can be archived between the last refresh and the tap.
+            // Keep the draft and refresh the composer lock with the same reason.
             setSendNotice(refusal.localizedDescription)
             userRecord = nil
         } catch {
@@ -4401,7 +4397,6 @@ final class ConversationDetailViewModel {
         // CLOSED rather than silently sending unauthenticated. Either failure
         // flips the just-appended turn to `failed` (Retry chip) — the text is
         // never lost.
-        await ProSubscriptionStore.shared.awaitInitialAccess()
         let resolvedSnapshot = await SettingsManager.shared.remoteAgentSnapshot(forConversationBackend: rawBackend ?? "")
         let resolvedToken = resolvedSnapshot?.token ?? ""
         guard let snapshot = resolvedSnapshot, let target, CoordinatorTasks.permits(target, snapshot: snapshot),
@@ -5252,7 +5247,6 @@ final class ConversationDetailViewModel {
         // A nil snapshot → `remoteAgentNotConfigured` (no silent reroute).
         let target = try? await ConversationStore.shared.fetchConversation(id: conversationID)
         let rawBackend = target?.backend
-        await ProSubscriptionStore.shared.awaitInitialAccess()
         guard let snapshot = await SettingsManager.shared.remoteAgentSnapshot(forConversationBackend: rawBackend ?? ""),
               let target, CoordinatorTasks.permits(target, snapshot: snapshot) else {
             #if os(macOS)

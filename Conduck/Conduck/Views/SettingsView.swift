@@ -10,7 +10,6 @@
 //   - Smart-Context (macOS only)
 //   - keyboard-shortcut (macOS — re-enable when the MenuBar surface lands)
 //   - data-deletion alerts (BYO-server architecture has no remote data)
-// A permanent Pro entry opens the shared native subscription sheet.
 // Includes:
 //   - STT API key section (paste / validate / clear / status)
 //   - Language hint section (single picker, optional)
@@ -28,7 +27,7 @@ import SwiftUI
 import MessageUI
 #endif
 
-/// Settings screen — device configuration and the optional Pro subscription.
+/// Device settings and setup guides.
 struct SettingsView: View {
     @Bindable var viewModel: SettingsViewModel
     @State private var showSetupGuide = false
@@ -117,8 +116,7 @@ struct SettingsView: View {
                 // authoritative here: the auto-open path presents only after
                 // hydration (the `.task`), and the manual connect-row lives on the
                 // load-gated Personal AI screen.
-                showPrimer: !SettingsManager.hasSeenGatewayPrimer() && !viewModel.hasAnyConfiguredRemoteAgent,
-                customLaneAvailable: viewModel.canAddConfiguredGateway
+                showPrimer: !SettingsManager.hasSeenGatewayPrimer() && !viewModel.hasAnyConfiguredRemoteAgent
             )
         }
         // Honor a deep-link (e.g. the mic-gate redirect → Voice) on first appear.
@@ -150,13 +148,6 @@ struct SettingsView: View {
                 setupSection
                 communitySection
                 aboutSection
-                Section {
-                    ProSettingsEntry()
-                        // The entry owns its padding and rounded background;
-                        // avoid a second inset card from the grouped Form.
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)

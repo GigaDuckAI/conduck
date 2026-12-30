@@ -20,7 +20,7 @@ final class CoordinatorRoutingModelTests: XCTestCase {
         let config = CoordinatorConfiguration(provider: provider, model: model,
                                              baseURL: custom ? "https://routing.example.test" : "",
                                              auth: custom ? .none : .bearer)
-        return .init(enabled: true, hasPro: true, token: custom ? "" : "fixture", candidates: [
+        return .init(enabled: true, token: custom ? "" : "fixture", candidates: [
             candidate(.openclaw, name: "Scout", task: .workMail),
             candidate(.hermes, name: "Office", task: .code)
         ], automatic: true, configuration: config)

@@ -163,8 +163,7 @@ struct IpadSettingsView: View {
                 // Primer "Set up manually" → dismiss to the Personal AI detail
                 // (already selected underneath). The guided lanes carry no manual escape.
                 onPrimerManual: { guidedHost.dismiss() },
-                showPrimer: !SettingsManager.hasSeenGatewayPrimer() && !viewModel.hasAnyConfiguredRemoteAgent,
-                customLaneAvailable: viewModel.canAddConfiguredGateway
+                showPrimer: !SettingsManager.hasSeenGatewayPrimer() && !viewModel.hasAnyConfiguredRemoteAgent
             )
         }
         // A fresh presentation starts with no open editor — clear any stale flag
@@ -315,8 +314,6 @@ struct IpadSettingsView: View {
             Divider().overlay(AppColors.border)
 
             // macOS-style bottom Done bar (mirrors `MacSettingsView`).
-            ProSettingsEntry().padding(.horizontal, 16).padding(.vertical, 12)
-            Divider().overlay(AppColors.border)
             HStack {
                 Spacer()
                 Button {

@@ -13,8 +13,8 @@ final class CoordinatorProviderSettingsTests: XCTestCase {
     private let custom = CoordinatorConfiguration(provider: .custom, model: "local/router",
                                                   baseURL: "https://router.example.test/v1")
 
-    private func manager(_ stores: SettingsDependencies = .inMemory(), pro: Bool = true) -> SettingsManager {
-        SettingsManager(dependencies: stores, proAccess: { ProAccessSnapshot(hasProAccess: pro) })
+    private func manager(_ stores: SettingsDependencies = .inMemory()) -> SettingsManager {
+        SettingsManager(dependencies: stores)
     }
 
     func testSwitchingDecisionModelInvalidatesReviewAndRequiresFreshAutomaticOptIn() async throws {
@@ -124,10 +124,6 @@ final class CoordinatorProviderSettingsTests: XCTestCase {
         var local = custom
         local.baseURL = "http://192.168.1.10:11434"
         local.auth = .none
-        let unpaid = await manager(stores, pro: false).saveCoordinatorConfiguration(
-            local, customToken: nil, replacing: initial
-        )
-        XCTAssertFalse(unpaid)
         let saved = await settings.saveCoordinatorConfiguration(local, customToken: nil, replacing: initial)
         XCTAssertTrue(saved)
         await settings.clearAuxiliaryRemoteAgentSlots(for: hosted)
@@ -143,7 +139,7 @@ final class CoordinatorProviderSettingsTests: XCTestCase {
         XCTAssertFalse(rejected)
     }
 
-    func testForgetAfterDowngradeRejectsStaleKeysAndLeavesHostedRoutingOff() async throws {
+    func testForgetAfterRelaunchRejectsStaleKeysAndLeavesHostedRoutingOff() async throws {
         let stores = SettingsDependencies.inMemory()
         let settings = manager(stores)
         await settings.setCoordinatorEnabled(true)
@@ -159,12 +155,12 @@ final class CoordinatorProviderSettingsTests: XCTestCase {
         XCTAssertTrue(nowHosted)
         let changed = await settings.saveCoordinatorConfiguration(custom, customToken: "fixture-next", replacing: old)
         XCTAssertTrue(changed)
-        let free = manager(stores, pro: false)
-        let stale = await free.forgetCoordinatorEndpoint(replacing: old)
+        let reopened = manager(stores)
+        let stale = await reopened.forgetCoordinatorEndpoint(replacing: old)
         XCTAssertFalse(stale)
-        let current = await free.coordinatorRoster()
+        let current = await reopened.coordinatorRoster()
         XCTAssertEqual(current.token, "fixture-next")
-        let forgotten = await free.forgetCoordinatorEndpoint(replacing: current)
+        let forgotten = await reopened.forgetCoordinatorEndpoint(replacing: current)
         XCTAssertTrue(forgotten)
         let restored = await settings.coordinatorRoster()
         XCTAssertFalse(restored.enabled)

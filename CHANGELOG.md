@@ -8,6 +8,41 @@ for the version available on your device.
 Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
+## [2.1-26] — all features free, Coordinator and updated controls
+
+### All features are free
+
+- Keep unlimited active Work projects and configured gateways. Conduck
+  2.1 has no subscription, paywall or purchase prompts. Your providers
+  may still charge for models, routing, speech or hosting.
+- Existing connections, credentials and chat destinations stay in place.
+  Archived projects stay archived until you restore them. Update your
+  paired devices so they all use the same rules.
+- If you subscribed in an older version, [manage your subscription with
+  Apple](https://support.apple.com/en-us/118428). Updating the app does
+  not cancel it.
+
+### Coordinator
+
+- Give your gateways roles and work with them in one conversation.
+  Follow up on an earlier task or start a new one. Each gateway receives
+  only the history for its own task.
+- Choose a routing model in **Settings → Personal AI → Coordinator**.
+  Try sample requests, check the suggested destination and change it
+  before sending. Review is the default. The routing provider receives
+  your request, roles and limited task context when you ask for a suggestion.
+- Ask Coordinator from Shortcuts on iPhone, iPad and Apple Watch.
+  [Setup and privacy details](README.md#use-several-gateways-in-one-coordinator-chat).
+
+### Interface changes
+
+- Setup, sharing and recovery screens explain what happens next. Cancel
+  a failed import check without losing your saved settings. Work makes
+  it clearer which materials a project deletion will keep or remove.
+- On Mac, retrying or discarding a menu bar request protects newer
+  drafts and screenshots. On Apple Watch, recording controls adapt to
+  the display and distinguish sending a message from saving a note.
+
 ## [2.0.1-25] — more reliable streaming replies
 
 ### Fixed

@@ -29,11 +29,14 @@
 
 Your device connects directly to the server or provider you choose. You bring the model and any required keys. There's no Conduck account, relay server or tracking. The client is [open source](LICENSE).
 
-## What's new in 2.0.1
+## What's new in 2.1
 
-This section describes the source in this repository. Check the [App Store listing](https://apps.apple.com/app/id6773045286) for the version available on your device.
+**Every Conduck feature is free.** Connect as many gateways as you like and keep as many Work projects active as you need. Archived projects stay where you left them. Restore one whenever you want to work on it again. Your AI, routing, speech and hosting providers may charge separately.
 
-Fixed a bug that made some streamed replies disappear as they finished. If a live reply is interrupted, choose **Send without streaming** to retry just that message.
+- **One chat, several gateways.** [Set up Coordinator](#use-several-gateways-in-one-coordinator-chat) to suggest who should handle each message. Review the destination before sending or pick a task yourself to continue where you left off.
+- **Clearer controls across devices.** A failed setup check is easier to recover from, Work spells out what happens to files when you delete a project, and Watch recording controls adapt to the screen size.
+
+This is the source release. Check the [App Store listing](https://apps.apple.com/app/id6773045286) for the version available on your device. If you subscribed to Conduck Pro in an earlier version, [check or cancel renewal with Apple](https://support.apple.com/en-us/118428). Installing 2.1 does not cancel an existing subscription.
 
 ### Highlights from 2.0
 
@@ -69,13 +72,13 @@ Fixed a bug that made some streamed replies disappear as they finished. If a liv
 | **Ollama, LM Studio or another OpenAI-compatible server** | Add a reachable server address and model for chat and inline attachments. |
 | **OpenClaw, Hermes or a custom agent** | Pair with [conduck-connect](https://github.com/GigaDuckAI/conduck-connect). Work file exchange requires an agent gateway and a separate file server. |
 
-The [setup guide](https://conduck.com/setup/) walks through each option. The free app supports three active Work projects and three configured gateways. OpenRouter doesn't count toward the gateway limit. Conduck Pro lifts both limits. Your providers may charge for their services separately.
+The [setup guide](https://conduck.com/setup/) walks through each option.
 
 Requires iOS, iPadOS, macOS or watchOS 26.5 or later. Mac requires Apple silicon. CarPlay runs through the iPhone app.
 
 ## Use several gateways in one Coordinator chat
 
-In this source build, open **Settings → Personal AI → Coordinator**. With Conduck Pro, choose a routing model, give at least two gateways distinct roles, then turn on Coordinator. Select common tasks or add a description such as “Handles studio invoices and orders. No personal mail.” A role describes existing capabilities. It grants no permissions.
+Open **Settings → Personal AI → Coordinator**. Choose a routing model, give 2 to 24 gateways distinct roles, then turn on Coordinator. You can keep other gateways configured for direct chats. Select common tasks or add a description such as “Handles studio invoices and orders. No personal mail.” A role describes existing capabilities. It grants no permissions.
 
 Under **Routing model**, choose the service that decides where to send each request. This setting is local to this device. Your answering models and default gateway stay the same.
 
@@ -113,7 +116,7 @@ Only the unanswered question expires. Sent messages remain in Main chat. Watch c
 
 ## Private by design
 
-Chats and projects live on your devices. Credentials stay in Keychain. Your chosen gateway, model provider or cloud voice service may retain what you send under its own policies.
+Chats and projects live on your devices. Credentials stay in Keychain. Your chosen gateway, routing provider, model provider or cloud voice service may retain what you send under its own policies.
 
 [![Conduck architecture: direct connections to your chosen AI, local storage, separate Apple sync services, and the voice-message flow.](docs/images/conduck-architecture.png)](docs/images/conduck-architecture.png)
 
@@ -125,7 +128,7 @@ Chats and projects live on your devices. Credentials stay in Keychain. Your chos
 - **Sync.** Content uses private CloudKit, selected settings use iCloud's key-value store, and credentials use end-to-end encrypted iCloud Keychain. These services synchronize independently and can take time. Turning content sync off keeps local and existing cloud copies. Settings and key sync continue separately. Watch chats use CloudKit, while setup and keys come from the paired iPhone. Work file bytes do not sync to Watch.
 - **Speak.** On iPhone, iPad and Mac, Conduck records, transcribes, saves the text, assembles context, asks your AI and saves the reply. Apple speech is the default. Optional cloud speech receives audio for transcription or reply text for read-aloud. Early speech may send several passages to the voice provider before a reply finishes. Recordings stay out of chat history, though local retry and relay copies can remain. Work captures reach AI only through an explicit handoff.
 
-Architecture illustration based on source reviewed 22 September 2026.
+The illustration shows direct chats. [Coordinator](#use-several-gateways-in-one-coordinator-chat) can also consult a routing model before you send.
 
 </details>
 
@@ -140,7 +143,7 @@ Architecture illustration based on source reviewed 22 September 2026.
 | **Name and art** | Conduck | “Conduck Community” with placeholder art |
 | **CarPlay** | Included | Not included (needs Apple's per-team entitlement) |
 
-All app features and purchase logic are in this repository. The official build adds branding, signing, the CarPlay entitlement and the App Store product identifier. Community builds do not offer a Pro purchase.
+All app features are in this repository. The official build adds branding, signing, the CarPlay entitlement and the App Store listing ID.
 
 ### Build from source
 

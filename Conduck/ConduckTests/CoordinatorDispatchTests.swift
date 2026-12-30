@@ -18,7 +18,7 @@ final class CoordinatorDispatchTests: XCTestCase {
             return CoordinatorCandidate(snapshot: snapshot, name: backend.rawValue,
                  profile: CoordinatorProfile(included: true, capabilities: [backend == .openclaw ? .code : .personal]))
         }
-        return CoordinatorRoster(enabled: true, hasPro: true, token: "fixture", candidates: options, automatic: automatic)
+        return CoordinatorRoster(enabled: true, token: "fixture", candidates: options, automatic: automatic)
     }
 
     private func task(_ option: CoordinatorCandidate, _ text: String, active: Bool = true) -> CoordinatorTask {
@@ -115,7 +115,7 @@ final class CoordinatorDispatchTests: XCTestCase {
     func testOptOutDuringHistoryReadStopsDisclosureBeforeTheModel() async {
         var current = roster()
         let review = CoordinatorReview(draft: "Check backup", load: { current }, context: {
-            current = CoordinatorRoster(enabled: false, hasPro: true, token: nil, candidates: [])
+            current = CoordinatorRoster(enabled: false, token: nil, candidates: [])
             return .empty
         }) { _,_,_ in
             XCTFail("User disabled Coordinator while task context was loading")
@@ -140,7 +140,7 @@ final class CoordinatorDispatchTests: XCTestCase {
 
         let pi = CoordinatorCandidate(snapshot: options.eligible[1].snapshot, name: "Pi",
                                       profile: options.eligible[1].profile)
-        let mixed = CoordinatorRoster(enabled: true, hasPro: true, token: "fixture",
+        let mixed = CoordinatorRoster(enabled: true, token: "fixture",
                                       candidates: [options.eligible[0], pi], automatic: true)
         for text in ["请让Pi检查日志", "Ｐｉにログを確認して", "Consultarlo con Pi, por favor."] {
             XCTAssertFalse(CoordinatorRouter.agreesWithNames(office, text: text, roster: mixed))

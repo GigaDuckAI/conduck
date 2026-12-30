@@ -60,10 +60,6 @@ struct WorkDeskWorkspaceView: View {
                     settingsVM: workspace.conversationSettings,
                     tutorialSession: viewModel.tutorialSession,
                     allowsNewTurns: workspace.currentProjectAllowsNewActivity,
-                    // The pinned header already explains the block and offers the way back.
-                    // Keep the text-only fallback while access is still loading.
-                    newActivityMessage: workspace.showsProjectAccessRecovery ? nil
-                        : WorkDeskStoreError.projectSelectionRequired.localizedDescription,
                     onVisibilityChanged: conversationResolver.reportVisible)
                     .environment(\.workDeskOpenConversation, { [weak workspace, sourceID = conversation.id] id in
                         guard let workspace, workspace.isActive,
@@ -161,21 +157,7 @@ struct WorkDeskWorkspaceView: View {
                     }
             }
             .presentationDetents([.medium, .large])
-            .sheet(isPresented: Binding(
-                get: { isActive && workspace.showsProjectPicker && workspace.organization.projectLimitRequested },
-                set: { workspace.organization.projectLimitRequested = $0 }
-            ), onDismiss: workspace.projectLimitDidDismiss) {
-                ProPaywallView(context: .projectLimit, onManage: workspace.manageProjectsFromLimit)
-            }
-            .sheet(isPresented: Binding(
-                get: { isActive && workspace.projectSelectionPresenter == .picker },
-                set: { workspace.organization.projectSelectionRequested = $0 }
-            )) {
-                WorkDeskFreeProjectSelectionView(organization: workspace.organization)
-            }
-            // The picker is its own presenter on iPhone/compact iPad. A limit
-            // reached here must appear above this sheet, keeping it open so
-            // the person can archive a project and retry without losing scope.
+            // Keep save errors visible above the compact picker.
             .alert(Text(LocalizedStringResource("workdesk.update.failed", defaultValue: "Couldn’t update the desk", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)),
                    isPresented: Binding(
                     get: { isActive && workspace.showsProjectPicker && workspace.organization.errorMessage != nil },
@@ -195,18 +177,6 @@ struct WorkDeskWorkspaceView: View {
             WorkDeskProjectEditor(request: request, organization: workspace.organization, title: $workspace.editorTitle) { _ in
                 if request.project == nil { workspace.selectScope(.all) }
             }
-        }
-        .sheet(isPresented: Binding(
-            get: { isActive && !workspace.showsProjectPicker && workspace.projectEditor == nil && workspace.preparingProjectID == nil && workspace.organization.projectLimitRequested },
-            set: { workspace.organization.projectLimitRequested = $0 }
-        ), onDismiss: workspace.projectLimitDidDismiss) {
-            ProPaywallView(context: .projectLimit, onManage: workspace.manageProjectsFromLimit)
-        }
-        .sheet(isPresented: Binding(
-            get: { isActive && workspace.projectSelectionPresenter == .workspace },
-            set: { workspace.organization.projectSelectionRequested = $0 }
-        )) {
-            WorkDeskFreeProjectSelectionView(organization: workspace.organization)
         }
         .sheet(isPresented: Binding(
             get: { isActive && workspace.editingContextProjectID != nil },
@@ -302,18 +272,6 @@ struct WorkDeskWorkspaceView: View {
     /// windows retain a named primary action.
     private func header() -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if workspace.organization.canPresentFreeProjectSelection {
-                let message = workspace.organization.hasExpiredSubscription
-                    ? Text(LocalizedStringResource("workdesk.pro.expired.message", defaultValue: "Your Pro subscription ended. Choose which projects stay active on the free plan.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    : workspace.isShowingConversation
-                    ? Text(verbatim: WorkDeskStoreError.projectSelectionRequired.localizedDescription)
-                    : Text(LocalizedStringResource("workdesk.pro.selection.message", defaultValue: "Choose which projects stay active on the free plan. All your materials and conversations remain available.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                projectNotice(message) {
-                    Button(LocalizedStringResource("workdesk.pro.chooseProjects", defaultValue: "Choose projects", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
-                        workspace.organization.projectSelectionRequested = true
-                    }
-                }
-            }
             if let project = workspace.currentProject, project.isArchived, !workspace.isSearching {
                 let message = workspace.isShowingConversation
                     ? Text(verbatim: WorkDeskStoreError.projectArchived.localizedDescription)
@@ -532,7 +490,7 @@ struct WorkDeskWorkspaceView: View {
                             Task { await workspace.assignSelection(to: nil, materials: item.materials) }
                         }
                     }
-                    ForEach(workspace.organization.availableProjectDestinations.filter { workspace.isSearching || $0.id != workspace.currentProject?.id }) { project in
+                    ForEach(workspace.organization.activeProjects.filter { workspace.isSearching || $0.id != workspace.currentProject?.id }) { project in
                         Button { Task { await workspace.assignSelection(to: project.id, materials: item.materials) } }
                         label: { Text(verbatim: project.title) }
                     }
@@ -545,7 +503,7 @@ struct WorkDeskWorkspaceView: View {
                 .disabled(workspace.organization.activeProjects.isEmpty && !workspace.selectedIDs.contains(where: { workspace.organization.projectID(for: $0) != nil }))
                 if !workspace.isSearching {
                     Menu {
-                        ForEach(workspace.organization.availableProjectDestinations.filter { $0.id != workspace.currentProject?.id }) { project in
+                        ForEach(workspace.organization.activeProjects.filter { $0.id != workspace.currentProject?.id }) { project in
                             Button {
                                 let ids = workspace.visibleMaterials(in: item.materials).map(\.id)
                                     .filter { workspace.selectedIDs.contains($0) }
@@ -560,7 +518,7 @@ struct WorkDeskWorkspaceView: View {
                               systemImage: "folder.badge.plus")
                     }
                     .buttonStyle(.bordered)
-                    .disabled(!workspace.organization.availableProjectDestinations.contains { $0.id != workspace.currentProject?.id })
+                    .disabled(!workspace.organization.activeProjects.contains { $0.id != workspace.currentProject?.id })
                 }
             }
             .controlSize(.small)
@@ -673,15 +631,6 @@ private struct WorkDeskProjectEditor: View {
         .presentationSizing(.form.fitted(horizontal: false, vertical: true))
         .interactiveDismissDisabled(isSaving)
         .onAppear { titleFocused = true }
-        .sheet(isPresented: Binding(
-            get: { organization.projectLimitRequested },
-            set: { organization.projectLimitRequested = $0 }
-        )) {
-            // The editor remains underneath the purchase sheet with its name,
-            // selection and insertion point intact. A verified purchase only
-            // dismisses the paywall; Save is still the person's explicit write.
-            ProPaywallView(context: .projectLimit)
-        }
     }
 
     private func save() {
@@ -699,7 +648,10 @@ private struct WorkDeskProjectEditor: View {
             }
             isSaving = false
             if let savedID { onCreated(savedID); dismiss() }
-            else { error = organization.projectLimitRequested ? nil : organization.errorMessage; organization.errorMessage = nil }
+            else {
+                error = organization.errorMessage
+                organization.errorMessage = nil
+            }
         }
     }
 }

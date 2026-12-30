@@ -9,8 +9,6 @@
 // Compact sheets provide the same explicit Move/Add actions without requiring
 // a drag to a destination hidden behind the sheet. Opening a material delegates
 // to the established details/availability flow after this preview dismisses.
-// A late free-plan choice presents above this preview, including its compact
-// sheet. It never asks a covered workspace presenter to compete for a sheet.
 
 import SwiftUI
 
@@ -69,13 +67,6 @@ struct WorkDeskProjectPreview: View {
                 listFrame = $0
                 registerTargets()
             }
-            if workspace.organization.canPresentFreeProjectSelection {
-                Button(LocalizedStringResource("workdesk.pro.chooseProjects", defaultValue: "Choose projects", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) {
-                    workspace.organization.projectSelectionRequested = true
-                }
-                .inlineLinkButton()
-                .padding(12)
-            }
             if let error = workspace.organization.errorMessage {
                 HStack(alignment: .top, spacing: 8) {
                     Text(verbatim: error).font(.caption).fixedSize(horizontal: false, vertical: true)
@@ -132,12 +123,6 @@ struct WorkDeskProjectPreview: View {
             guard !workspace.transferCoordinator.isDragging else { return .ignored }
             onClose()
             return .handled
-        }
-        .sheet(isPresented: Binding(
-            get: { isActive && workspace.projectSelectionPresenter == .preview(request.id) },
-            set: { workspace.organization.projectSelectionRequested = $0 }
-        )) {
-            WorkDeskFreeProjectSelectionView(organization: workspace.organization)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workdesk-project-preview")

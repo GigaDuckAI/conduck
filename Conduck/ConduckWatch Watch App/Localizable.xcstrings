@@ -1457,25 +1457,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check Pro and Coordinator in Personal AI on your phone or tablet."
+            "value" : "Check Coordinator in Personal AI on your phone or tablet."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En tu teléfono o tableta, revisa Pro y el coordinador en IA personal."
+            "value" : "En tu teléfono o tableta, revisa el coordinador en IA personal."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在手机或平板电脑的“个人 AI”中检查 Pro 和协调器设置。"
+            "value" : "请在手机或平板电脑的“个人 AI”中检查协调器设置。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スマートフォンかタブレットの「パーソナルAI」で、Proとコーディネーターを確認してください。"
+            "value" : "スマートフォンかタブレットの「パーソナルAI」で、コーディネーターを確認してください。"
           }
         }
       }
@@ -4889,35 +4889,6 @@
         }
       }
     },
-    "gateway.plan.inactive" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "This gateway is inactive on your free plan. Choose active gateways in Personal AI settings, or renew Conduck Pro."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此网关在免费方案中未启用。请在“个人 AI”设置中选择启用的网关，或续订 Conduck Pro。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta pasarela está inactiva en tu plan gratuito. Elige las pasarelas activas en los ajustes de IA personal o renueva Conduck Pro."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無料プランではこのゲートウェイは無効です。パーソナルAI設定で有効なゲートウェイを選ぶか、Conduck Proを更新してください。"
-          }
-        }
-      }
-    },
     "iPad" : {
       "localizations" : {
         "zh-Hans" : {
@@ -5596,238 +5567,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "録音を短くするか、電波状況を確認してください。"
-          }
-        }
-      }
-    },
-    "pro.purchase.checking" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Your purchase is being checked. Try Restore Purchases if access does not appear."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在核验购买。如果权限未生效，请尝试“恢复购买”。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu compra se está comprobando. Prueba Restablecer compras si no aparece el acceso."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購入を確認しています。利用できるようにならない場合は「購入を復元」をお試しください。"
-          }
-        }
-      }
-    },
-    "pro.purchase.failed" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "The purchase could not be completed. Please try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法完成购买，请重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo completar la compra. Inténtalo de nuevo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購入を完了できませんでした。再試行してください。"
-          }
-        }
-      }
-    },
-    "pro.purchase.pending" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Your purchase is awaiting approval. Pro will become available when Apple confirms it."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "购买正在等待批准，Apple 确认后即可使用 Pro。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu compra está pendiente de aprobación. Pro estará disponible cuando Apple la confirme."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購入は承認待ちです。Appleが確認するとProを利用できるようになります。"
-          }
-        }
-      }
-    },
-    "pro.purchase.unverified" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Apple could not verify this purchase. Try Restore Purchases before purchasing again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple 无法验证此购买。再次购买前，请先尝试“恢复购买”。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple no pudo verificar esta compra. Prueba Restablecer compras antes de volver a comprar."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appleがこの購入を確認できませんでした。再購入する前に「購入を復元」をお試しください。"
-          }
-        }
-      }
-    },
-    "pro.restore.failed" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Purchases could not be restored. Please try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法恢复购买，请重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudieron restablecer las compras. Inténtalo de nuevo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購入を復元できませんでした。再試行してください。"
-          }
-        }
-      }
-    },
-    "pro.restore.none" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "No active Conduck Pro subscription was found for this Apple Account."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此 Apple 账户没有有效的 Conduck Pro 订阅。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se encontró ninguna suscripción activa a Conduck Pro para esta cuenta de Apple."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このApple Accountに有効なConduck Proのサブスクリプションはありませんでした。"
-          }
-        }
-      }
-    },
-    "pro.restore.unavailable" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Your subscription could not be checked. Please try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法核验订阅，请重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo comprobar tu suscripción. Inténtalo de nuevo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サブスクリプションを確認できませんでした。再試行してください。"
-          }
-        }
-      }
-    },
-    "pro.store.unavailable" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Subscriptions are unavailable right now. Please try again later."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "订阅暂时不可用，请稍后重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las suscripciones no están disponibles ahora. Inténtalo más tarde."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "現在、サブスクリプションを利用できません。後でもう一度お試しください。"
           }
         }
       }
@@ -11214,35 +10953,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "会話を続けたり素材を追加したりするには、このプロジェクトを復元してください。"
-          }
-        }
-      }
-    },
-    "workdesk.pro.selection.otherDevice" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Choose your active projects in Work on iPhone, iPad or Mac to continue."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在 iPhone、iPad 或 Mac 的工作台中选择启用的项目，再继续。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige tus proyectos activos en Trabajo en el iPhone, iPad o Mac para continuar."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iPhone、iPad、Macのワークスペースで有効なプロジェクトを選んで続けてください。"
           }
         }
       }

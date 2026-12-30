@@ -424,7 +424,7 @@ Keeping them small is the point, so there are two rules about adding to them:
   provider model identifiers, and walkthroughs of how something is implemented
   all fail this test.
 - **Never write a literal number — name the constant that owns it.** Write
-  `Constants.maxCustomGateways`, not the value. A number written into prose goes
+  `Constants.maxCustomVoiceEndpoints`, not the value. A number written into prose goes
   wrong silently the moment someone changes it; a symbol name stays findable and
   stays true.
 

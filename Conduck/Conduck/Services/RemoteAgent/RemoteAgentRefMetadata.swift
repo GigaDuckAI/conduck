@@ -240,8 +240,7 @@ enum RemoteAgentBadgePalette {
 
     /// Pick the next unused custom palette id given the colors already taken by
     /// existing customs. Wraps to the first slot once all `customPalette` slots
-    /// are used — so distinct auto-assigned colors are guaranteed only while
-    /// `maxCustomGateways <= customPalette.count`.
+    /// are used. Several gateways can share the same badge color.
     static func nextUnusedID(existing: [String]) -> String {
         let used = Set(existing)
         return customPalette.first(where: { !used.contains($0.id) })?.id ?? customPalette[0].id

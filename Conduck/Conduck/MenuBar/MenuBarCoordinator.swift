@@ -1375,7 +1375,6 @@ final class MenuBarCoordinator {
     /// lets presses through while readiness is unknown, because the send path
     /// validates before it delivers and keeps the words in the retry stash).
     private func refreshConfiguredFlag() async {
-        await SharedInboxRouting.awaitGatewayPreflight()
         let snapshot = await SettingsManager.shared.newChatPickerSnapshot()
         hasAnyConfiguredGateway = GatewayGate.canSendAnywhere(configured: snapshot.configuredRefs)
         // Spelled out rather than `||` — the operator's right-hand side is a
@@ -2953,7 +2952,6 @@ final class MenuBarCoordinator {
         if let targetID {
             resolvedID = targetID
         } else {
-            await SharedInboxRouting.awaitGatewayPreflight()
             let snapshot = await SettingsManager.shared.newChatPickerSnapshot()
             guard sendGeneration == quickSendGeneration else { return }
             let ref: RemoteAgentRef = mintRef ?? snapshot.defaultRef

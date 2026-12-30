@@ -94,7 +94,6 @@ struct WorkDeskConversationView: View {
     let settingsVM: SettingsViewModel
     var tutorialSession: WorkboardTutorialSession? = nil
     var allowsNewTurns = true
-    var newActivityMessage: String? = nil
     /// The host can forward this to its window visibility registry. The ID is
     /// always supplied, including on hide, to permit a conditional clear.
     var onVisibilityChanged: (UUID, Bool) -> Void = { _, _ in }
@@ -183,18 +182,10 @@ struct WorkDeskConversationView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                 }
-                if !allowsNewTurns {
-                    if let newActivityMessage {
-                        Text(verbatim: newActivityMessage)
-                            .font(.callout)
-                            .foregroundStyle(AppColors.textSecondary)
-                            .padding(16)
-                            .frame(maxWidth: .infinity)
-                    }
-                } else if let ref {
+                if allowsNewTurns, let ref {
                     composer(ref: ref)
                         .disabled(!viewModel.boundGatewayAvailable)
-                } else {
+                } else if allowsNewTurns {
                     Text(LocalizedStringResource(
                         "workdesk.conversation.connectionUnavailable",
                         defaultValue: "This conversation's connection is unavailable. Its messages remain here."

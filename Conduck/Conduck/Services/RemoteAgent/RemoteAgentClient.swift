@@ -114,19 +114,6 @@ actor RemoteAgentClient {
     // MARK: - Singleton
 
     static let shared = RemoteAgentClient()
-    private let isGatewayActive: @Sendable (RemoteAgentRef) async -> Bool
-
-    /// Tests inject an isolated access decision; production always checks the
-    /// selected gateway on the platform's authoritative settings owner.
-    init(isGatewayActive: @escaping @Sendable (RemoteAgentRef) async -> Bool = { ref in
-        #if os(watchOS)
-        return await MainActor.run { WatchSettingsReader.shared.isRemoteAgentActive(ref.rawString) }
-        #else
-        return await SettingsManager.shared.isRemoteAgentActive(ref)
-        #endif
-    }) {
-        self.isGatewayActive = isGatewayActive
-    }
 
     // MARK: - Transport (session + the evaluator that reads its verdict)
 
@@ -260,10 +247,6 @@ actor RemoteAgentClient {
         transport: Transport,
         onReplyDelta: ReplyDelta? = nil
     ) async throws -> RemoteAgentReply {
-        await ProSubscriptionStore.shared.awaitInitialAccess()
-        guard await isGatewayActive(ref) else {
-            throw AppError.invalidRequest(message: GatewayActivationState.inactiveMessage)
-        }
         #if os(watchOS)
         let streaming = false
         #else

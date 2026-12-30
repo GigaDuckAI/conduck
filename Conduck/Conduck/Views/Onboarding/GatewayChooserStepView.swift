@@ -20,10 +20,7 @@
 // NEUTRAL by design: no card is badged or emphasized — we present a sensible
 // ORDER (self-host first, hosted last) but never label a "recommended" winner.
 // The full-agent card leads with the concrete product names (OpenClaw / Hermes),
-// with "Runs on your own server" as its subtitle. `onCustom` is optional — when
-// the user has filled the gateway allowance the container passes `nil` and
-// the card is disabled with a visible explanation. Existing built-ins can still
-// be reconfigured, and OpenRouter stays available.
+// with "Runs on your own server" as its subtitle.
 // The container owns routing; this view only reports the choice.
 
 import SwiftUI
@@ -35,22 +32,11 @@ struct GatewayChooserStepView: View {
     /// Self-hosted server branch (OpenClaw / Hermes) → the full-agent
     /// guided lane (readiness → helper → commands → scan/paste the
     /// `conduck-connect` setup code).
-    let onFullAgent: (() -> Void)?
-    /// Custom model-server branch → the existing per-gateway editor (mint a
-    /// draft + deep-link). `nil` when the allowance is full; the card is disabled.
-    let onCustom: (() -> Void)?
+    let onFullAgent: () -> Void
+    /// Custom model-server branch → guided setup for a custom gateway.
+    let onCustom: () -> Void
     /// Hosted-model branch (OpenRouter) → API key + model.
     let onHostedModel: () -> Void
-
-    init(
-        onFullAgent: (() -> Void)?,
-        onCustom: (() -> Void)? = nil,
-        onHostedModel: @escaping () -> Void
-    ) {
-        self.onFullAgent = onFullAgent
-        self.onCustom = onCustom
-        self.onHostedModel = onHostedModel
-    }
 
     var body: some View {
         VStack(spacing: 24) {
@@ -85,23 +71,15 @@ struct GatewayChooserStepView: View {
                             "onboarding.gatewayChooser.selfHosted.subtitle",
                             defaultValue: "Runs on your own server — tools and file access."
                         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                        action: { onFullAgent?() }
+                        action: onFullAgent
                     )
-                    .disabled(onFullAgent == nil)
 
                     OnboardingChoiceCard(
-                            icon: "cpu",
-                            title: "An AI you built — or a custom server", // xcstrings: gateway-chooser
-                            subtitle: "Anything OpenAI-compatible: Ollama, LiteLLM, and the like.", // xcstrings: gateway-chooser
-                            action: { onCustom?() }
-                        )
-                        .disabled(onCustom == nil)
-                    if onCustom == nil {
-                        Text(SettingsViewModel.gatewayLimitMessage)
-                            .font(.caption)
-                            .foregroundStyle(AppColors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                        icon: "cpu",
+                        title: "An AI you built — or a custom server", // xcstrings: gateway-chooser
+                        subtitle: "Anything OpenAI-compatible: Ollama, LiteLLM, and the like.", // xcstrings: gateway-chooser
+                        action: onCustom
+                    )
                 }
 
                 // Section 2 — third-party HOSTED models (OpenRouter), last.

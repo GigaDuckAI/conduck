@@ -17,7 +17,7 @@
 //
 //   1. `setRemoteAgentURL` REPORTS a refused write (the `EndpointURLPolicy`
 //      write fence) instead of returning silently.
-//   2. A refused roster upsert at `Constants.maxCustomGateways` FAILS the save.
+//   2. A new gateway and its roster entry survive together across a reload.
 //   3. `runPairingGatewayTest` reads ONLY persisted config — no payload
 //      fallback — so an incomplete commit cannot pass the connectivity stage.
 //   4. `remoteAgentCommitEpoch` increments once per successful commit, giving
@@ -128,44 +128,30 @@ final class SettingsViewModelCommitHonestyTests: XCTestCase {
         XCTAssertTrue(accepted, "Clearing a URL is always a successful write.")
     }
 
-    // MARK: - 2. A refused roster upsert fails the save
+    // MARK: - 2. Every custom save persists the row and its corresponding settings
 
-    /// `upsertCustomGateway` refuses an ADD past `Constants.maxCustomGateways`.
-    /// The save path must treat that as a failed save: reporting success would
-    /// leave per-ref slots with no roster row, and `cancelRemoteAgentEdit` reads
-    /// exactly that shape as a never-stored draft and wipes it.
-    func testRosterCapRefusalFailsTheSave() async {
-        // Fill the roster to the cap.
-        for index in 0..<Constants.maxCustomGateways {
-            let accepted = await SettingsManager.shared.upsertCustomGateway(
-                CustomGateway(id: UUID(), name: "Gateway \(index)", model: nil, colorID: nil, monogram: nil)
-            )
-            XCTAssertTrue(accepted, "Filling to the cap must succeed for index \(index).")
+    func testSavingSeveralCustomGatewaysPreservesEachAddressAndDefault() async {
+        let vm = SettingsViewModel()
+        await vm.loadSettings()
+        await Task.yield()
+        vm.editorHasUnsavedChanges = true
+        var refs: [RemoteAgentRef] = []
+        for index in 0..<5 {
+            let ref = RemoteAgentRef.custom(vm.newCustomGatewayDraftID())
+            refs.append(ref)
+            vm.remoteAgentURLStrings[ref] = "https://gateway-\(index).example.test"
+            vm.remoteAgentAuthSchemes[ref] = RemoteAgentAuthScheme.none
+            let saved = await vm.saveRemoteAgent(ref: ref, name: "Gateway \(index)", stagedToken: .stored)
+            XCTAssertTrue(saved)
         }
 
-        // One more ADD must be refused.
-        let overflowID = UUID()
-        let refused = await SettingsManager.shared.upsertCustomGateway(
-            CustomGateway(id: overflowID, name: "Overflow", model: nil, colorID: nil, monogram: nil)
-        )
-        XCTAssertFalse(refused, "An ADD past the cap must be refused — this is the Bool the save path must not discard.")
-
-        // And the save that would have relied on it must fail, leaving nothing.
-        let vm = SettingsViewModel()
-        let overflowRef = RemoteAgentRef.custom(overflowID)
-        vm.remoteAgentURLStrings[overflowRef] = "https://overflow.example.test:18789"
-        vm.remoteAgentAuthSchemes[overflowRef] = RemoteAgentAuthScheme.none   // keyless → no Keychain dependency
-
-        let saved = await vm.saveRemoteAgent(ref: overflowRef, name: "Overflow", stagedToken: .stored)
-        XCTAssertFalse(saved,
-                       "A save whose roster upsert was refused must FAIL — reporting success strands per-ref slots with no roster row, which the discard path then wipes.")
-
-        let roster = await SettingsManager.shared.customGateways()
-        XCTAssertEqual(roster.count, Constants.maxCustomGateways,
-                       "The refused save must not have grown the roster.")
-        let orphanedURL = await SettingsManager.shared.getRemoteAgentURL(for: overflowRef)
-        XCTAssertNil(orphanedURL,
-                     "A failed save must persist NOTHING — no orphaned URL slot.")
+        await vm.loadSettings()
+        XCTAssertEqual(vm.customGateways.map(\.ref), refs)
+        XCTAssertEqual(vm.configuredRemoteAgentRefSet, Set(refs))
+        XCTAssertEqual(vm.defaultRemoteAgentRef, refs[0])
+        for (index, ref) in refs.enumerated() {
+            XCTAssertEqual(vm.remoteAgentURLStrings[ref], "https://gateway-\(index).example.test")
+        }
     }
 
     // MARK: - 3. The post-import probe reads storage only
@@ -276,65 +262,30 @@ final class SettingsViewModelCommitHonestyTests: XCTestCase {
         XCTAssertNil(vm.remoteAgentCommitEpoch[openclaw],
                      "A failed save must leave the receipt untouched — a bump would make the editor rehydrate from storage that holds nothing.")
     }
-    func testManualFourthBuiltinRefusedButExistingCustomCanBeEdited() async {
-        let vm = SettingsViewModel()
-        await vm.loadSettings()
-        await Task.yield()
-        vm.editorHasUnsavedChanges = true
-        let custom = CustomGateway(id: UUID(), name: "Editable")
-        _ = await SettingsManager.shared.upsertCustomGateway(custom)
-        _ = await SettingsManager.shared.upsertCustomGateway(CustomGateway(id: UUID(), name: "Second"))
-        await SettingsManager.shared.setRemoteAgentURL(URL(string: "https://openclaw.example.test")!, for: openclaw)
-        await SettingsManager.shared.setRemoteAgentAuthScheme(.none, for: openclaw)
-        await SettingsManager.shared.setDefaultRemoteAgentRef(openclaw)
-        let hermes: RemoteAgentRef = .builtin(.hermes)
-        vm.remoteAgentURLStrings[hermes] = "https://refused.example.test"
-        vm.remoteAgentAuthSchemes[hermes] = .bearer
-        let failed = await vm.saveRemoteAgent(ref: hermes, name: nil, stagedToken: .typed("must-not-write"))
-        XCTAssertFalse(failed)
-        let token = await SettingsManager.shared.getRemoteAgentToken(for: hermes)
-        let url = await SettingsManager.shared.getRemoteAgentURL(for: hermes)
-        XCTAssertNil(token)
-        XCTAssertNil(url)
-        XCTAssertNil(vm.remoteAgentCommitEpoch[hermes])
-        let ref = RemoteAgentRef.custom(custom.id)
-        vm.remoteAgentURLStrings[ref] = "https://edited.example.test"
-        vm.remoteAgentAuthSchemes[ref] = RemoteAgentAuthScheme.none
-        let edited = await vm.saveRemoteAgent(ref: ref, name: "Edited", stagedToken: .stored)
-        XCTAssertTrue(edited, "An existing definition can be repaired at the cap")
-        await vm.clearRemoteAgent(for: openclaw)
-        vm.remoteAgentURLStrings[hermes] = "https://hermes.example.test"
-        vm.remoteAgentAuthSchemes[hermes] = RemoteAgentAuthScheme.none
-        let afterForget = await vm.saveRemoteAgent(ref: hermes, name: nil, stagedToken: .stored)
-        XCTAssertTrue(afterForget, "Forgetting a built-in frees its slot")
-    }
 
-    func testDirtyEditorSeesFreedCapacityWithoutLosingDraftFields() async {
+    func testDirtyEditorSeesNewGatewaysWithoutLosingDraftFields() async {
         let vm = SettingsViewModel()
         await vm.loadSettings()
         await Task.yield()
         vm.editorHasUnsavedChanges = true
-        let occupied = (0..<Constants.maxConfiguredGateways).map {
-            CustomGateway(id: UUID(), name: "Saved \($0)")
-        }
-        for row in occupied { _ = await SettingsManager.shared.upsertCustomGateway(row) }
         let hermes: RemoteAgentRef = .builtin(.hermes)
         vm.remoteAgentURLStrings[hermes] = "https://my-unsaved-draft.example.test"
         vm.remoteAgentAuthSchemes[hermes] = RemoteAgentAuthScheme.none
-        let refused = await vm.saveRemoteAgent(ref: hermes, name: nil, stagedToken: .stored)
-        XCTAssertFalse(refused)
-        XCTAssertEqual(vm.remoteAgentValidationStates[hermes], .invalid(message: SettingsViewModel.gatewayLimitMessage))
-        XCTAssertFalse(vm.canConfigureRemoteAgent(hermes))
-        await SettingsManager.shared.deleteCustomGateway(id: occupied[0].id)
-        // Exactly the handler invoked by the remote settings notification;
-        // awaiting it avoids a timing-dependent notification/run-loop sleep.
+
+        let rows = (0..<4).map { CustomGateway(id: UUID(), name: "Saved \($0)") }
+        for row in rows {
+            _ = await SettingsManager.shared.upsertCustomGateway(row)
+            await SettingsManager.shared.setRemoteAgentURL(URL(string: "https://saved.example.test"), for: row.ref)
+            await SettingsManager.shared.setRemoteAgentAuthScheme(.none, for: row.ref)
+        }
+        // Exactly the handler invoked by the remote settings notification.
         await vm.handleSettingsChangeNotification()
-        XCTAssertTrue(vm.canConfigureRemoteAgent(hermes))
+        XCTAssertEqual(vm.configuredRemoteAgentRefSet, Set(rows.map(\.ref)))
         XCTAssertTrue(vm.editorHasUnsavedChanges)
         XCTAssertEqual(vm.remoteAgentURLStrings[hermes], "https://my-unsaved-draft.example.test")
         XCTAssertEqual(vm.remoteAgentAuthSchemes[hermes], RemoteAgentAuthScheme.none)
-        let retry = await vm.saveRemoteAgent(ref: hermes, name: nil, stagedToken: .stored)
-        XCTAssertTrue(retry)
+        let saved = await vm.saveRemoteAgent(ref: hermes, name: nil, stagedToken: .stored)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(vm.configuredRemoteAgentRefSet, Set(rows.map(\.ref) + [hermes]))
     }
-
 }

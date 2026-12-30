@@ -65,12 +65,6 @@ final class WorkDeskLocalizationTests: XCTestCase {
         }
     }
 
-    func testProjectLimitPreservesItsCountAndRecoveryInstructions() throws {
-        let bundle = try englishAppBundle()
-        XCTAssertEqual(compiledValue(for: "workdesk.error.projectLimit", bundle: bundle),
-            "The free plan includes %lld active projects. Archive a project to make room. Its materials and conversations stay available.")
-    }
-
     func testSelectionCountsKeepTheirMeaningAroundTheNumber() throws {
         let bundle = try englishAppBundle()
         XCTAssertEqual(compiledValue(for: "workdesk.selected.count", bundle: bundle), "%lld selected")

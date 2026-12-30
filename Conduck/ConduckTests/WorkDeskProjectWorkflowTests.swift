@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The container/sidebar/composer workflow and Pro admission share live state.
-// These tests cross the new source-aware mutations and retained draft owner;
-// a refused action keeps both material locations and the request intact.
+// Exercise project creation, draft recovery and organizational changes through
+// the workspace. Large libraries should behave like smaller ones, including
+// the distinction between active and archived destinations.
 
 import XCTest
 @testable import Conduck
 
 @MainActor
-final class WorkDeskProMergeWorkflowTests: XCTestCase {
+final class WorkDeskProjectWorkflowTests: XCTestCase {
     private let isolated = IsolatedWorkStores()
 
     override func tearDown() async throws {
@@ -16,24 +16,15 @@ final class WorkDeskProMergeWorkflowTests: XCTestCase {
         try await super.tearDown()
     }
 
-    func testSourceAwareFourthProjectPreservesHomeMaterialUntilVerifiedPurchase() async throws {
-        let access = MergeProjectAccess()
-        let store = isolated.make(proAccessProvider: { access.snapshot })
+    func testCreatingFourthProjectMovesSelectedHomeMaterialWithoutChangingIt() async throws {
+        let store = isolated.make()
         let material = try await store.upsertDeskMaterial(.init(kind: .note, title: "Selected idea"))
         for index in 0..<3 {
             try await store.applyWorkDeskMutation(.createProject(.init(title: "Project \(index)"), materialIDs: []))
         }
-        let organization = WorkDeskOrganization(store: store, proAccessProvider: { access.snapshot })
+        let organization = WorkDeskOrganization(store: store)
         await organization.reload()
         let original = organization.locationTokens(for: [material.id])
-        let refused = await organization.createProject(title: "Preserved name", materialIDs: [material.id],
-            from: .home, expected: original)
-        XCTAssertNil(refused)
-        XCTAssertTrue(organization.projectLimitRequested)
-        XCTAssertEqual(organization.projects.count, 3)
-        XCTAssertEqual(organization.locationTokens(for: [material.id]), original)
-        access.setPro(true)
-        organization.projectLimitRequested = false
         let created = await organization.createProject(title: "Preserved name", materialIDs: [material.id],
             from: .home, expected: original)
         let projectID = try XCTUnwrap(created)
@@ -81,17 +72,16 @@ final class WorkDeskProMergeWorkflowTests: XCTestCase {
         XCTAssertEqual(draft.brief, "Keep my unsent request")
     }
 
-    func testExpiredProjectAndMaterialActionsWaitForChoiceButKeepHomeRemovalAvailable() async throws {
-        let access = MergeProjectAccess(hasPro: true)
-        let store = isolated.make(proAccessProvider: { access.snapshot })
+    func testMaterialActionsReachEveryActiveProjectAndHome() async throws {
+        let store = isolated.make()
         let material = try await store.upsertDeskMaterial(.init(kind: .note, title: "Preserved idea"))
         var projects: [WorkDeskProjectRecord] = []
-        for index in 0..<4 {
+        for index in 0..<6 {
             let project = WorkDeskProjectRecord(title: "Project \(index)")
             try await store.applyWorkDeskMutation(.createProject(project, materialIDs: index == 0 ? [material.id] : []))
             projects.append(project)
         }
-        let organization = WorkDeskOrganization(store: store, proAccessProvider: { access.snapshot })
+        let organization = WorkDeskOrganization(store: store)
         await organization.reload()
         let workspace = WorkDeskWorkspaceState(organization: organization, conversationStore: store,
             draftStore: .init(storage: InMemoryWorkDeskBriefDraftStorage()))
@@ -100,68 +90,28 @@ final class WorkDeskProMergeWorkflowTests: XCTestCase {
         let actions = WorkDeskMaterialOrganizationActions(workspace: workspace, materialID: material.id,
             sourceLocation: .project(projects[0].id))
         XCTAssertTrue(actions.canStartConversation)
-        XCTAssertEqual(actions.destinations.count, 3)
-        access.setPro(false)
-        XCTAssertFalse(workspace.beginConversation(resolver: .init()))
-        XCTAssertFalse(actions.canStartConversation)
-        XCTAssertTrue(actions.destinations.isEmpty)
-        XCTAssertTrue(actions.additionalDestinations.isEmpty)
+        let otherProjects = Set(projects.dropFirst().map(\.id))
+        XCTAssertEqual(Set(actions.destinations.map(\.id)), otherProjects)
+        XCTAssertEqual(Set(actions.additionalDestinations.map(\.id)), otherProjects)
+        let added = await actions.add(to: projects[5].id)
+        XCTAssertTrue(added)
+        XCTAssertFalse(actions.additionalDestinations.contains { $0.id == projects[5].id })
         XCTAssertTrue(actions.canMoveHome)
         let moved = await actions.move(to: nil)
         XCTAssertTrue(moved)
         XCTAssertTrue(organization.contains(materialID: material.id, at: .home))
-        XCTAssertEqual(organization.activeProjects.count, 4, "Reading or moving Home never chooses projects for the person")
+        XCTAssertTrue(organization.contains(materialID: material.id, at: .project(projects[5].id)))
+        XCTAssertFalse(organization.contains(materialID: material.id, at: .project(projects[0].id)))
     }
 
-    func testLateLapseInContentsPreviewKeepsSelectionWithPreviewAndPreservesLocations() async throws {
-        let access = MergeProjectAccess(hasPro: true)
-        let store = isolated.make(proAccessProvider: { access.snapshot })
-        let material = try await store.upsertDeskMaterial(.init(kind: .note, title: "Idea in preview"))
+    func testUndoFromPreviewRestoresMembershipWithoutClosingThePreview() async throws {
+        let store = isolated.make()
+        let material = try await store.upsertDeskMaterial(.init(kind: .note, title: "Temporarily on Home"))
         let projects = (0..<4).map { WorkDeskProjectRecord(title: "Project \($0)") }
         for (index, project) in projects.enumerated() {
             try await store.applyWorkDeskMutation(.createProject(project, materialIDs: index == 0 ? [material.id] : []))
         }
-        let organization = WorkDeskOrganization(store: store, proAccessProvider: { access.snapshot })
-        await organization.reload()
-        let workspace = WorkDeskWorkspaceState(organization: organization, conversationStore: store,
-            draftStore: .init(storage: InMemoryWorkDeskBriefDraftStorage()))
-        workspace.setRefreshActive(true)
-        workspace.projectPreview.toggle(projectID: projects[0].id,
-            anchor: CGRect(x: 20, y: 40, width: 180, height: 220), materialCount: 1)
-        let preview = try XCTUnwrap(workspace.projectPreview.request)
-        let actions = WorkDeskMaterialOrganizationActions(workspace: workspace, materialID: material.id,
-            sourceLocation: .project(projects[0].id))
-        XCTAssertTrue(actions.additionalDestinations.contains { $0.id == projects[1].id })
-        let before = organization.locationTokens(for: [material.id])
-        access.setPro(false)
-        let added = await actions.add(to: projects[1].id)
-        XCTAssertFalse(added)
-        XCTAssertNil(organization.errorMessage, "The typed choice owns the remedy instead of a covered error")
-        XCTAssertEqual(workspace.projectSelectionPresenter, .preview(preview.id))
-        XCTAssertEqual(workspace.projectPreview.request, preview)
-        XCTAssertEqual(organization.locationTokens(for: [material.id]), before)
-        organization.projectSelectionRequested = false
-        XCTAssertNil(workspace.projectSelectionPresenter)
-        XCTAssertEqual(workspace.projectPreview.request, preview, "Cancel leaves the preview and all materials intact")
-        organization.projectSelectionRequested = true
-        let selected = await organization.selectFreeProjects(keeping: Set(projects.dropFirst().map(\.id)),
-            expectedActiveProjectIDs: Set(projects.map(\.id)))
-        XCTAssertTrue(selected)
-        XCTAssertNil(workspace.projectSelectionPresenter)
-        XCTAssertEqual(workspace.projectPreview.request, preview)
-        XCTAssertTrue(organization.project(id: preview.projectID)?.isArchived == true)
-        XCTAssertEqual(organization.locationTokens(for: [material.id]), before)
-    }
-
-    func testUndoInPreviewAfterLapseRoutesChoiceWithoutMovingMaterialBackIntoPausedProject() async throws {
-        let access = MergeProjectAccess(hasPro: true)
-        let store = isolated.make(proAccessProvider: { access.snapshot })
-        let material = try await store.upsertDeskMaterial(.init(kind: .note, title: "Keep on Home"))
-        let projects = (0..<4).map { WorkDeskProjectRecord(title: "Project \($0)") }
-        for (index, project) in projects.enumerated() {
-            try await store.applyWorkDeskMutation(.createProject(project, materialIDs: index == 0 ? [material.id] : []))
-        }
-        let organization = WorkDeskOrganization(store: store, proAccessProvider: { access.snapshot })
+        let organization = WorkDeskOrganization(store: store)
         await organization.reload()
         let workspace = WorkDeskWorkspaceState(organization: organization, conversationStore: store,
             draftStore: .init(storage: InMemoryWorkDeskBriefDraftStorage()))
@@ -173,16 +123,10 @@ final class WorkDeskProMergeWorkflowTests: XCTestCase {
         XCTAssertTrue(moved)
         let receipt = try XCTUnwrap(organization.lastLocationUndo)
         workspace.organizationUndo.receive(receipt, organization: organization, manager: nil)
-        access.setPro(false)
         await workspace.organizationUndo.undoLatest(organization: organization)
-        XCTAssertEqual(workspace.projectSelectionPresenter, .preview(preview.id))
         XCTAssertEqual(workspace.projectPreview.request, preview)
-        XCTAssertEqual(organization.locations(for: material.id).map(\.location), [.home])
+        XCTAssertEqual(organization.locations(for: material.id).map(\.location), [.project(projects[0].id)])
         XCTAssertEqual(organization.activeProjects.count, 4)
-        workspace.projectPreview.dismiss(force: true)
-        XCTAssertEqual(workspace.projectSelectionPresenter, .workspace, "A closed preview cannot remain the presenter")
-        workspace.showsProjectPicker = true
-        XCTAssertEqual(workspace.projectSelectionPresenter, .picker)
     }
 
     func testArchivedDestinationsStayBrowsableButLeaveMoveAndAddMenus() async throws {
@@ -208,21 +152,5 @@ final class WorkDeskProMergeWorkflowTests: XCTestCase {
         workspace.selectScope(.project(archived.id))
         XCTAssertEqual(workspace.currentProject?.id, archived.id)
         XCTAssertEqual(workspace.displayedScope, .project(archived.id))
-    }
-}
-
-private final class MergeProjectAccess: @unchecked Sendable {
-    private let lock = NSLock()
-    private var hasPro: Bool
-    init(hasPro: Bool = false) { self.hasPro = hasPro }
-    var snapshot: ProAccessSnapshot {
-        lock.lock()
-        defer { lock.unlock() }
-        return .init(hasProAccess: hasPro)
-    }
-    func setPro(_ value: Bool) {
-        lock.lock()
-        defer { lock.unlock() }
-        hasPro = value
     }
 }

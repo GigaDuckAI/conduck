@@ -42,7 +42,6 @@ private enum PersonalAIRoute: Hashable {
 
 struct PersonalAISettingsView: View {
     @Bindable var viewModel: SettingsViewModel
-    @State private var planFlow = GatewayPlanFlow()
 
     /// Drives all pushes (the default chooser + a gateway config detail).
     @State private var route: PersonalAIRoute?
@@ -66,7 +65,6 @@ struct PersonalAISettingsView: View {
             // Gated on `hasLoadedRemoteAgentState` so nothing flashes before
             // state loads.
             if viewModel.hasLoadedRemoteAgentState {
-                GatewayPlanControls(viewModel: viewModel, flow: planFlow)
                 defaultSelectorSection
                 connectSection
                 StreamRepliesSettingsSection(rows: viewModel.personalAIRows)
@@ -74,9 +72,6 @@ struct PersonalAISettingsView: View {
                 hostedModelSection
                 customGatewaySection
             }
-        }
-        .gatewayPlanSheets(viewModel: viewModel, flow: planFlow) {
-            if let id = viewModel.newCustomGatewayDraftID() { route = .configure(.custom(id)) }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
@@ -344,42 +339,22 @@ struct PersonalAISettingsView: View {
         .accessibilityIdentifier("settings.personalAI.row.\(row.ref.rawString)")
     }
 
-    /// "+ Set up a custom server" — at the cap it's VISIBLE but disabled (never
-    /// silently vanish, never error-after-filling). Tap → mint a draft → push
-    /// the editor bound to `.custom(id)`.
-    @ViewBuilder
     private var addCustomGatewayRow: some View {
-        let canAdd = viewModel.canAddConfiguredGateway
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                if let id = viewModel.newCustomGatewayDraftID() {
-                    route = .configure(.custom(id))
-                } else {
-                    planFlow.resumeAdd = true
-                    planFlow.showingUpgrade = true
-                }
-            } label: {
-                Label {
-                    Text(canAdd
-                        ? LocalizedStringResource("settings.remoteAgent.customGateway.add.v2", defaultValue: "Set up a custom server", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                        : LocalizedStringResource("settings.remoteAgent.customGateway.addAtCap.v2", defaultValue: "Set up a custom server with Pro", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                } icon: {
-                    Image(systemName: "plus.circle.fill")
-                        .foregroundStyle(canAdd ? AppColors.brandAmber : AppColors.textTertiary)
-                }
-                .font(.body)
-                .foregroundStyle(canAdd ? AppColors.textPrimary : AppColors.textTertiary)
+        Button {
+            route = .configure(.custom(viewModel.newCustomGatewayDraftID()))
+        } label: {
+            Label {
+                Text(LocalizedStringResource("settings.remoteAgent.customGateway.add.v2", defaultValue: "Set up a custom server", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+            } icon: {
+                Image(systemName: "plus.circle.fill")
+                    .foregroundStyle(AppColors.brandAmber)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("settings.personalAI.addCustomGateway")
-            if !canAdd {
-                Text(SettingsViewModel.gatewayLimitMessage)
-                    .font(.caption2)
-                    .foregroundStyle(AppColors.textTertiary)
-            }
+            .font(.body)
+            .foregroundStyle(AppColors.textPrimary)
         }
+        .buttonStyle(.plain)
         .padding(.vertical, 2)
+        .accessibilityIdentifier("settings.personalAI.addCustomGateway")
     }
-
 }
 #endif

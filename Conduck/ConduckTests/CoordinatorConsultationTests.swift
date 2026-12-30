@@ -22,7 +22,7 @@ final class CoordinatorConsultationTests: XCTestCase {
             let profile = CoordinatorProfile(included: true, capabilities: [.code], notes: notes, voiceAlias: name)
             return CoordinatorCandidate(snapshot: snapshot, name: "Display \(backend.rawValue)", profile: profile)
         }
-        return CoordinatorRoster(enabled: true, hasPro: true, token: key, candidates: [
+        return CoordinatorRoster(enabled: true, token: key, candidates: [
             candidate(.openclaw, name: "Beacon", notes: "Boston servers"),
             candidate(.hermes, name: secondName, notes: secondRole)
         ], automatic: automatic)
@@ -244,6 +244,8 @@ final class CoordinatorConsultationTests: XCTestCase {
         }
     }
 
+    // CoordinatorIntent and its shortcut cards only ship on iOS and watchOS.
+    #if os(iOS) || os(watchOS)
     func testInlineFollowUpNamesItsRecipientButKeepsItsPreviewOutOfVoiceAndReturnedText() {
         let task = CoordinatorTaskRef(conversationID: UUID(), tailID: UUID())
         var card = CoordinatorShortcutCard(.resume("Cedar", task), inline: true)
@@ -272,4 +274,5 @@ final class CoordinatorConsultationTests: XCTestCase {
         XCTAssertTrue(repeatQuestion.spokenQuestion.contains(repeatQuestion.detail))
         XCTAssertTrue(CoordinatorShortcutCard(.sent("Cedar")).spokenQuestion.isEmpty)
     }
+    #endif
 }

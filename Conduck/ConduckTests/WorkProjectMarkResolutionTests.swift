@@ -28,22 +28,6 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
         try await super.tearDown()
     }
 
-    /// A Pro store whose entitlement the test can withdraw mid-case.
-    private final class AccessFlag: @unchecked Sendable {
-        private let lock = NSLock()
-        private var pro: Bool
-        init(pro: Bool) { self.pro = pro }
-        var snapshot: ProAccessSnapshot {
-            lock.lock(); defer { lock.unlock() }
-            return .init(hasProAccess: pro)
-        }
-        func set(pro: Bool) { lock.lock(); self.pro = pro; lock.unlock() }
-    }
-
-    private func proStore() -> ConversationStore {
-        isolated.make(proAccessProvider: { .init(hasProAccess: true) })
-    }
-
     /// Insert a raw `WorkDeskProject` row the way a CloudKit import would —
     /// no mutation path, so duplicates and tombstones can be staged exactly.
     private func insertProjectRow(
@@ -90,7 +74,7 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
     // MARK: - The canonical rows
 
     func testTombstoneBeatsANewerLiveDuplicateAndUntitledRowsAreNotProjects() async throws {
-        let store = proStore()
+        let store = isolated.make()
         let ghost = UUID(), arriving = UUID(), live = UUID()
         let now = Date()
         // A deleted project whose live duplicate re-imported LATER: still gone.
@@ -111,7 +95,7 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
     }
 
     func testTheNewestDuplicateNamesAndColoursTheProject() async throws {
-        let store = proStore()
+        let store = isolated.make()
         let id = UUID()
         let now = Date()
         try await insertProjectRow(store, id: id, title: "Older name", updatedAt: now, colorID: "coral")
@@ -124,7 +108,7 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
     }
 
     func testArchivedProjectsAreLiveWithTheArchivedFlag() async throws {
-        let store = proStore()
+        let store = isolated.make()
         let project = WorkDeskProjectRecord(title: "Paused", color: .lavender)
         _ = try await store.applyWorkDeskMutation(.createProject(project, materialIDs: []))
         _ = try await store.applyWorkDeskMutation(.archiveProject(id: project.id, isArchived: true))
@@ -141,7 +125,7 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
     /// order — `leastUsed` cycles the palette in order and only reuses once the
     /// whole palette is spent — from BOTH readers.
     func testLegacyProjectsReceiveExplicitPaletteColoursInCreationOrder() async throws {
-        let store = proStore()
+        let store = isolated.make()
         let base = Date(timeIntervalSince1970: 1_700_000_000)
         var ids: [UUID] = []
         for index in 0..<7 {
@@ -162,8 +146,7 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
     // MARK: - The thread's standing
 
     func testThreadMarkNamesTheProjectAndItsRefusal() async throws {
-        let flag = AccessFlag(pro: true)
-        let store = isolated.make(proAccessProvider: { flag.snapshot })
+        let store = isolated.make()
         let project = WorkDeskProjectRecord(title: "Q3 launch", color: .sage)
         _ = try await store.applyWorkDeskMutation(.createProject(project, materialIDs: []))
         let thread = try await store.createConversation(backend: "hermes", projectID: project.id)
@@ -184,17 +167,9 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
         XCTAssertEqual(refusal, .archived)
 
         _ = try await store.applyWorkDeskMutation(.archiveProject(id: project.id, isArchived: false))
-        // Four active projects on a library that loses Pro: the choice is
-        // pending, and every project thread waits for it.
         for index in 0..<3 {
             _ = try await store.applyWorkDeskMutation(.createProject(WorkDeskProjectRecord(title: "Extra \(index)"), materialIDs: []))
         }
-        flag.set(pro: false)
-        mark = try await store.workProjectThreadMark(conversationID: thread.id)
-        XCTAssertEqual(mark.refusal, .selectionRequired)
-        refusal = await store.workProjectActivityRefusal(projectID: project.id)
-        XCTAssertEqual(refusal, .selectionRequired)
-        flag.set(pro: true)
         mark = try await store.workProjectThreadMark(conversationID: thread.id)
         XCTAssertNil(mark.refusal)
         refusal = await store.workProjectActivityRefusal(projectID: project.id)
@@ -202,7 +177,7 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
     }
 
     func testADeletedProjectLeavesAGhostMembershipThatMarksNothing() async throws {
-        let store = proStore()
+        let store = isolated.make()
         let project = WorkDeskProjectRecord(title: "Gone")
         _ = try await store.applyWorkDeskMutation(.createProject(project, materialIDs: []))
         let thread = try await store.createConversation(backend: "hermes", projectID: project.id)
@@ -219,7 +194,7 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
     }
 
     func testAMissingConversationThrowsRatherThanReadingAsUnfiled() async throws {
-        let store = proStore()
+        let store = isolated.make()
         do {
             _ = try await store.workProjectThreadMark(conversationID: UUID())
             XCTFail("a thread that cannot be read is not an ordinary chat")
@@ -231,7 +206,7 @@ final class WorkProjectMarkResolutionTests: XCTestCase {
     // MARK: - The CarPlay picker
 
     func testRecentPickerRowsCarryLiveMembershipOnly() async throws {
-        let store = proStore()
+        let store = isolated.make()
         let project = WorkDeskProjectRecord(title: "Live")
         _ = try await store.applyWorkDeskMutation(.createProject(project, materialIDs: []))
         let archived = WorkDeskProjectRecord(title: "Archived")

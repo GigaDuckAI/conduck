@@ -90,7 +90,7 @@ struct MainWindowView: View {
     @State private var coordinatorScreenshot: Data?
     /// Only the first window appearance can honor the launch preference.
     /// A deep link, a hand-picked destination or an engaged composer wins
-    /// even if the Pro entitlement check is still suspended.
+    /// even while the initial gateway roster is loading.
     @State private var mayOpenCoordinatorOnLaunch = true
     /// Session-local gateway-picker selection for the NEXT new macOS
     /// conversation. Seeded by `NewChatGatewaySeed` (the gateway the last chat was
@@ -710,8 +710,7 @@ struct MainWindowView: View {
                         }
                         guidedHost.dismiss()
                     },
-                    showPrimer: !SettingsManager.hasSeenGatewayPrimer() && !settingsVM.hasAnyConfiguredRemoteAgent,
-                    customLaneAvailable: settingsVM.canAddConfiguredGateway
+                    showPrimer: !SettingsManager.hasSeenGatewayPrimer() && !settingsVM.hasAnyConfiguredRemoteAgent
                 )
                 .transition(.opacity)
                 .zIndex(1)
@@ -884,9 +883,6 @@ struct MainWindowView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .coordinatorSettingsDidChange)) { _ in
             Task { await coordinatorNavigation.refresh() }
-        }
-        .onChange(of: ProSubscriptionStore.shared.hasProAccess) { _, _ in
-            Task { await refreshConfiguredBackends() }
         }
         .onChange(of: coordinator.pendingComposerImage != nil) { _, pending in
             guard pending, coordinatorNavigation.isOpen else { return }
@@ -2123,8 +2119,9 @@ struct MainWindowView: View {
         Task {
             await refreshConfiguredBackends()
             guard mayOpenCoordinatorOnLaunch else { return }
-            if await SettingsManager.shared.coordinatorStartsHere() {
-                await ProSubscriptionStore.shared.awaitInitialAccess(maximumWait: .seconds(3))
+            // A simultaneous activation refresh can supersede the first
+            // roster read before it publishes the launch preference.
+            if !coordinatorNavigation.startsHere, await SettingsManager.shared.coordinatorStartsHere() {
                 await coordinatorNavigation.refresh()
             }
             guard mayOpenCoordinatorOnLaunch else { return }

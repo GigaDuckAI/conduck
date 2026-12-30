@@ -13,8 +13,6 @@ extension CoordinatorIssue {
         switch self {
         case .disabled:
             LocalizedStringResource("coordinator.settings.disabled", defaultValue: "Turn on Coordinator in Personal AI to route requests between gateways.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-        case .proRequired:
-            LocalizedStringResource("coordinator.settings.proRequired", defaultValue: "Use multiple gateways in one chat with Conduck Pro.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .noKey:
             LocalizedStringResource("coordinator.settings.noKey", defaultValue: "Check the routing model and its credentials in Coordinator settings.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         case .tooFew:
@@ -66,15 +64,10 @@ struct CoordinatorSettingsEntry: View {
                     .foregroundStyle(AppColors.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                if ProSubscriptionStore.shared.hasProAccess {
-                    Text(enabled
-                        ? LocalizedStringResource("coordinator.settings.on", defaultValue: "On", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
-                        : LocalizedStringResource("coordinator.settings.off", defaultValue: "Off", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .foregroundStyle(enabled ? AppColors.brandAmber : AppColors.textTertiary)
-                } else {
-                    Text(verbatim: "Pro").font(.caption.weight(.semibold))
-                        .foregroundStyle(AppColors.textTertiary)
-                }
+                Text(enabled
+                    ? LocalizedStringResource("coordinator.settings.on", defaultValue: "On", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                    : LocalizedStringResource("coordinator.settings.off", defaultValue: "Off", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
+                    .foregroundStyle(enabled ? AppColors.brandAmber : AppColors.textTertiary)
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppColors.textTertiary)
             }
             .contentShape(Rectangle())
@@ -114,7 +107,6 @@ struct CoordinatorSettingsView: View {
     @State private var refreshID = 0
     @State private var updating = false
     @State private var startsHere = false
-    @State private var showingPro = false
     @State private var showingProvider = false
     @State private var showingTest = false
     @State private var removing: CoordinatorRoster?
@@ -131,10 +123,10 @@ struct CoordinatorSettingsView: View {
             PlatformSettingsForm {
                 if let roster {
                     preference(roster)
-                    if roster.hasPro { routing(roster) }
+                    routing(roster)
                     gateways(roster)
                     #if os(iOS)
-                    if roster.hasPro { voiceSettings(roster) }
+                    voiceSettings(roster)
                     #endif
                     if roster.configuration.provider == .custom { removeEndpoint(roster) }
                 } else {
@@ -179,11 +171,9 @@ struct CoordinatorSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .coordinatorSettingsDidChange)) { _ in refreshID += 1 }
         .onReceive(NotificationCenter.default.publisher(for: .settingsDidChangeRemotely)) { _ in refreshID += 1 }
         .onChange(of: phase) { if phase == .active { refreshID += 1 } }
-        .onChange(of: ProSubscriptionStore.shared.hasProAccess) { refreshID += 1 }
         #if os(iOS)
         .sheet(isPresented: $showingShortcut) { CoordinatorShortcutGuide() }
         #endif
-        .sheet(isPresented: $showingPro, onDismiss: { refreshID += 1 }) { ProPaywallView() }
         .sheet(isPresented: $showingProvider, onDismiss: { refreshID += 1 }) {
             if let roster { CoordinatorProviderEditor(roster: roster) }
         }
@@ -293,15 +283,13 @@ struct CoordinatorSettingsView: View {
 
     private func preference(_ roster: CoordinatorRoster) -> some View {
         Section {
-            if roster.hasPro || roster.enabled {
-                CoordinatorSwitch(
-                    title: LocalizedStringResource("coordinator.settings.enable", defaultValue: "Use Coordinator", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                    enabled: preferenceBinding(roster.enabled) { await SettingsManager.shared.setCoordinatorEnabled($0) }
-                )
-                .disabled(updating)
-                .accessibilityIdentifier("settings.coordinator.enabled")
-            }
-            if roster.hasPro && roster.enabled && (roster.issue == nil || startsHere || roster.automatic) {
+            CoordinatorSwitch(
+                title: LocalizedStringResource("coordinator.settings.enable", defaultValue: "Use Coordinator", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
+                enabled: preferenceBinding(roster.enabled) { await SettingsManager.shared.setCoordinatorEnabled($0) }
+            )
+            .disabled(updating)
+            .accessibilityIdentifier("settings.coordinator.enabled")
+            if roster.enabled && (roster.issue == nil || startsHere || roster.automatic) {
                 CoordinatorSwitch(
                     title: LocalizedStringResource("coordinator.settings.start", defaultValue: "Open Main chat on launch", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
                     enabled: preferenceBinding(startsHere) { await SettingsManager.shared.setCoordinatorStartsHere($0) }
@@ -310,21 +298,6 @@ struct CoordinatorSettingsView: View {
                 .accessibilityIdentifier("settings.coordinator.start")
                 if roster.configuration.supportsAutomatic { deliveryMode(roster) }
             }
-            if !roster.hasPro {
-                Button { showingPro = true } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "arrow.triangle.branch").foregroundStyle(AppColors.brandAmber)
-                        Text(CoordinatorIssue.proRequired.setupDescription)
-                            .foregroundStyle(AppColors.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppColors.textTertiary)
-                    }
-                    .padding(.vertical, 6)
-                    .contentShape(Rectangle())
-                }
-                .settingsCardRowButton()
-            }
         } header: {
             HStack(spacing: 0) {
                 Text(LocalizedStringResource("coordinator.settings.device", defaultValue: "On this device", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
@@ -332,7 +305,7 @@ struct CoordinatorSettingsView: View {
                     .accessibilityIdentifier("settings.coordinator.about")
             }
         } footer: {
-            if roster.hasPro && !roster.enabled {
+            if !roster.enabled {
                 Text(LocalizedStringResource("coordinator.settings.intro", defaultValue: "Choose Coordinator in the top bar to use several gateways in one chat.", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             }
         }

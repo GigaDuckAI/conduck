@@ -461,9 +461,8 @@ final class SettingsViewModel {
     // Custom-gateways: the per-backend dicts are re-keyed from
     // `RemoteAgentBackend` to `RemoteAgentRef` so a row can be EITHER a
     // built-in (OpenClaw / Hermes) OR a user-defined custom gateway (keyed by
-    // UUID). Built-in refs keep their frozen backend raw strings. Saved
-    // self-hosted built-ins and customs share `Constants.maxConfiguredGateways`;
-    // OpenRouter is exempt. The Settings "Personal AI" screen
+    // UUID). Built-in refs keep their frozen backend raw strings.
+    // The Settings "Personal AI" screen
     // renders a gateway LIST (master) → per-ref detail, mirroring
     // `STTProviderListView`.
 
@@ -640,7 +639,7 @@ final class SettingsViewModel {
 
     /// Cached custom-gateway roster (App-Group + iCloud-KVS, hydrated in
     /// `loadRemoteAgentState()`). Cached on the VM so `personalAIRows`,
-    /// `customGatewayCount`, badge labels, and the per-conversation pickers
+    /// badge labels, and the per-conversation pickers
     /// resolve WITHOUT an actor hop inside a SwiftUI `body`. Includes any
     /// in-memory draft minted by `newCustomGatewayDraftID()` (a draft that's
     /// never saved is dropped on the next reload).
@@ -929,10 +928,8 @@ final class SettingsViewModel {
         }
     }
 
-    /// Refresh derived readiness and admission facts even with dirty editors.
-    /// Those facts are never text buffers: a slot freed on another device must
-    /// re-enable Save without discarding the draft. Full rehydration still waits
-    /// until the last dirty editor closes or goes clean.
+    /// Update readiness when another device changes a gateway. Defer replacing
+    /// editor buffers until the last dirty editor closes or goes clean.
     func handleSettingsChangeNotification() async {
         await refreshActiveTTSKeyProbe()
         if editorHasUnsavedChanges {
@@ -2075,10 +2072,7 @@ final class SettingsViewModel {
     /// editor it opens offers no Forget — the two describing different moments.
     private func refreshRemoteAgentReadinessSnapshots() async {
         let inventory = await SettingsManager.shared.remoteAgentInventory()
-        gatewayAllowanceRefs = inventory.allowanceRefs
-        gatewayActivation = await SettingsManager.shared.gatewayActivationState()
-        savedConfiguredRemoteAgentRefSet = Set(inventory.configuredRefs)
-        configuredRemoteAgentRefSet = Set(inventory.configuredRefs.filter { gatewayActivation.permits($0) })
+        configuredRemoteAgentRefSet = Set(inventory.configuredRefs)
         unavailableRemoteAgentRefSet = Set(inventory.incompleteRefs)
         removableRemoteAgentRefSet = inventory.removableRefs
     }
@@ -2486,67 +2480,13 @@ final class SettingsViewModel {
         return rows
     }
 
-    /// Saved definitions occupying the free allowance. Separate from send
-    /// readiness so a locked Keychain or pending sync never frees a slot.
-    /// Draft rows and OpenRouter are excluded by the inventory projection.
-    private(set) var gatewayAllowanceRefs: Set<RemoteAgentRef> = []
-    /// Complete saved setups regardless of their current plan eligibility. An
-    /// inactive setup must not make a later repair look like the first gateway
-    /// ever saved and silently replace the user's default.
-    private var savedConfiguredRemoteAgentRefSet: Set<RemoteAgentRef> = []
-
-    private(set) var gatewayActivation = GatewayActivationState(savedRefs: [], activeRefs: [], requiresSelection: false)
-    private(set) var gatewayLimitBlockedRefs: Set<RemoteAgentRef> = []
-
-    var canAddConfiguredGateway: Bool {
-        ProSubscriptionStore.shared.hasProAccess || (!gatewayActivation.requiresSelection
-            && gatewayActivation.activeRefs.count < Constants.maxConfiguredGateways)
-    }
-
-    var showsGatewaySelection: Bool {
-        let store = ProSubscriptionStore.shared
-        return (store.hasLoadedAccess || !store.isConfigured) && !store.hasProAccess
-            && gatewayAllowanceRefs.count > Constants.maxConfiguredGateways
-    }
-
-    func canConfigureRemoteAgent(_ ref: RemoteAgentRef) -> Bool {
-        ref == .builtin(.openrouter) || gatewayAllowanceRefs.contains(ref) || canAddConfiguredGateway
-    }
-
-    func isRemoteAgentActive(_ ref: RemoteAgentRef) -> Bool {
-        ProSubscriptionStore.shared.hasProAccess || gatewayActivation.permits(ref)
-    }
-
-    func refreshGatewayPlan() async { await refreshRemoteAgentReadinessSnapshots() }
-
-    func chooseActiveGateways(_ refs: Set<RemoteAgentRef>) async -> Bool {
-        let saved = await SettingsManager.shared.chooseActiveRemoteAgents(refs)
-        await refreshRemoteAgentReadinessSnapshots()
-        return saved
-    }
-
-    static var gatewayLimitMessage: String {
-        String(localized: "settings.remoteAgent.freeLimit.message",
-               defaultValue: "The free plan allows three active gateways. Choose which ones to use or get unlimited gateways with Pro. OpenRouter doesn’t count toward the limit.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-    }
-
-    /// Cached custom rows, including unsaved drafts. This is a roster count,
-    /// never the configured-gateway allowance.
-    var customGatewayCount: Int {
-        customGateways.count
-    }
-
     /// Mint a fresh custom-gateway draft: insert an in-memory `CustomGateway`
     /// (empty name; auto-assigned badge color; nil model) into the cached
     /// roster and return its id so the caller can push the editor bound to
     /// `.custom(id)`. Persists NOTHING — the draft becomes real only on the
     /// first successful `saveRemoteAgent`. Backing out of an empty
     /// draft drops it on the next `loadRemoteAgentState` reload.
-    ///
-    /// Returns nil when the saved gateway allowance is full. Other unsaved
-    /// drafts consume no slots; Save checks live storage again before writing.
-    func newCustomGatewayDraftID() -> UUID? {
-        guard canAddConfiguredGateway else { return nil }
+    func newCustomGatewayDraftID() -> UUID {
         let id = UUID()
         let usedColorIDs = customGateways.compactMap { $0.colorID }
         let colorID = RemoteAgentBadgePalette.nextUnusedID(existing: usedColorIDs)
@@ -3054,7 +2994,7 @@ final class SettingsViewModel {
     /// `saveCustomVoiceEndpoint` for the custom-voice editor. Reuses the same
     /// guards as `validateRemoteAgent` (custom name required, `https://`-only
     /// URL), then commits the validated definition in one storage-actor turn
-    /// after checking live capacity, with credentials written first. Then
+    /// with credentials written first. Then
     /// clears the global session + (conditionally) the active-conversation
     /// pointer and refreshes the derived snapshots. Returns `true` on a
     /// committed save, `false` when a guard rejected it.
@@ -3071,17 +3011,15 @@ final class SettingsViewModel {
     /// resolved token flows only to Keychain; never logged or retained.
     @discardableResult
     func saveRemoteAgent(ref: RemoteAgentRef, name: String?, stagedToken: StagedRemoteAgentToken) async -> Bool {
-        gatewayLimitBlockedRefs.remove(ref)
         let backendName = displayName(for: ref)
 
         // Bootstrap snapshot — whether ANY gateway was already configured BEFORE
         // this save. Drives the first-gateway-ever default bootstrap at the end
-        // (parity with the pairing-import path). Read saved readiness, including
-        // plan-inactive gateways, SYNCHRONOUSLY
+        // (parity with the pairing-import path). Read readiness synchronously
         // at method entry — an `await` here would open a suspension window before
         // the buffer reads below, letting a late `loadSettings` / remote reload
         // reset `remoteAgentAuthSchemes[ref]` mid-save.
-        let hadAnyConfiguredBefore = !savedConfiguredRemoteAgentRefSet.isEmpty
+        let hadAnyConfiguredBefore = hasAnyConfiguredRemoteAgent
 
         // Custom-only: name required; soft 40-char cap.
         var trimmedName: String? = nil
@@ -3240,8 +3178,7 @@ final class SettingsViewModel {
         }
 
         // Build the prospective roster row without persisting. The storage
-        // actor checks live capacity and commits credentials plus definition in
-        // one turn; UI caches and open drafts never reserve a slot.
+        // actor commits credentials and the definition in one turn.
         var updatedCustomGateway: CustomGateway?
         if case .custom(let id) = ref, let trimmedName {
             let existing = customGateways.first(where: { $0.id == id })
@@ -3252,7 +3189,6 @@ final class SettingsViewModel {
                 monogram: existing?.monogram
             )
         }
-        await ProSubscriptionStore.shared.awaitInitialAccess()
         let commit = await SettingsManager.shared.commitRemoteAgentConfiguration(
             ref: ref, url: parsedURL, authScheme: authScheme,
             // Only the editor's explicit keep intent may reuse a Keychain slot.
@@ -3264,11 +3200,6 @@ final class SettingsViewModel {
         switch commit {
         case .committed(let changed):
             urlChanged = changed
-        case .limitReached:
-            gatewayLimitBlockedRefs.insert(ref)
-            remoteAgentValidationStates[ref] = .invalid(message: Self.gatewayLimitMessage)
-            await refreshRemoteAgentReadinessSnapshots()
-            return false
         case .invalidConfiguration:
             remoteAgentValidationStates[ref] = .invalid(
                 message: Self.remoteAgentURLRejectionMessage(parsedURL.absoluteString)

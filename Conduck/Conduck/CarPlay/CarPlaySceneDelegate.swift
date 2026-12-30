@@ -96,10 +96,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     /// Re-armed after every observation fire (`@Observable` tracking is one-shot).
     private var observationGeneration = 0
 
-    /// Keep the picker current when a reply lands or the first StoreKit read
-    /// finishes after the preflight deadline.
-    private var pickerObservers: [NSObjectProtocol] = []
-    private var pickerHasProAccess = false
+    /// Keep the picker current when a reply lands.
+    private var conversationObserver: NSObjectProtocol?
     private var languageObserver: NSObjectProtocol?
 
     /// SESSION-LOCAL (this-drive-only) gateway override. CarPlay must NOT write
@@ -299,8 +297,10 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
             NotificationCenter.default.removeObserver(languageObserver)
             self.languageObserver = nil
         }
-        for observer in pickerObservers { NotificationCenter.default.removeObserver(observer) }
-        pickerObservers.removeAll()
+        if let conversationObserver {
+            NotificationCenter.default.removeObserver(conversationObserver)
+            self.conversationObserver = nil
+        }
         CarPlaySpeechService.shared.cancel()
         // Mic-mute lives on the per-connection recording service (reset in its
         // `endSession`/`teardown`); the next connection's fresh service starts
@@ -539,7 +539,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
             // phone with nothing set up — releases the claim through this.
             var handedToPresent = false
             defer { if !handedToPresent { self.releaseStart(serial) } }
-            await SharedInboxRouting.awaitGatewayPreflight()
             guard self.startIsLive(serial, service: service) else { return }
             // Capture the effective CarPlay ref (session-local override ?? the
             // iPhone's device-local default) and stash it on the service so a
@@ -557,11 +556,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
                 // and REFUSE on failure — never reroute, never re-point. The
                 // driver's exit is a new chat, which the picker already offers.
                 let bound = try? await ConversationStore.shared.fetchConversation(id: conversationID)
-                // A Work project's thread first: an archived project, or a free
-                // library still to choose its active projects, refuses a new
-                // turn at the write. Say so HERE — nothing presented, nothing
-                // recorded, the claim released by the `defer` — rather than
-                // letting the driver speak into a turn the store will reject.
+                // An archived project refuses new turns. Tell the driver
+                // before presenting the recorder or capturing any audio.
                 // The same await → re-validation contract as every other hop in
                 // this pre-flight: the very next statement re-checks the claim.
                 if let projectID = bound?.projectID {
@@ -1056,7 +1052,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
             // draws no Work row — the desk is reached through the switcher's
             // chooser, beside the gateways, which is why the switcher is drawn
             // for a single gateway too.
-            await SharedInboxRouting.awaitGatewayPreflight()
             let configuredRefs = await SettingsManager.shared.configuredRemoteAgentRefs()
             // Custom roster (for labeling built-in vs custom refs in the
             // switcher + chooser). Fetched once per refresh.
@@ -1477,19 +1472,11 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     }
 
     private func observeConversations() {
-        pickerHasProAccess = ProSubscriptionStore.shared.hasProAccess
-        let settingsChanged = Notification.Name.settingsDidChangeRemotely
-        let refresh: @Sendable (Notification) -> Void = { [weak self] note in
-            let checkAccess = note.name == settingsChanged
+        conversationObserver = NotificationCenter.default.addObserver(
+            forName: .conversationsDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let service = self.recordingService else { return }
-                // Access changes share the settings notification. Ignore
-                // unrelated edits instead of rebuilding the picker for each.
-                if checkAccess {
-                    let active = ProSubscriptionStore.shared.hasProAccess
-                    guard self.pickerHasProAccess != active else { return }
-                    self.pickerHasProAccess = active
-                }
                 // Don't churn the list mid-session — it's disabled then
                 // anyway, and the session's own teardown refreshes on the way
                 // out, so that ask is dropped.
@@ -1505,9 +1492,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
                 }
                 self.refreshPicker()
             }
-        }
-        pickerObservers = [Notification.Name.conversationsDidChange, .settingsDidChangeRemotely].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: refresh)
         }
     }
 

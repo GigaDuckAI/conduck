@@ -522,11 +522,7 @@ final class RemoteAgentBroadcastEnvelopeTests: XCTestCase {
         XCTAssertNil(dHermes.certFingerprintHex, "Nil cert must round-trip nil, not empty string.")
     }
 
-    /// The WIDEST roster `SettingsManager.currentRemoteAgentMultiEnvelope()` can
-    /// broadcast — every built-in plus a custom roster at the badge-palette
-    /// ceiling. Deliberately wider than `Constants.maxCustomGateways`: readers
-    /// never truncate, so a roster configured under an earlier, higher cap keeps
-    /// broadcasting in full, and the DEBUG uncap reaches the palette ceiling.
+    /// Broadcast all built-ins and more custom gateways than badge colors.
     /// Each sub-envelope must round-trip with its OWN url / token / model /
     /// name intact, and none may be dropped or collapsed onto a sibling.
     func testMultiEnvelopeRoundTripsFullGatewayRoster() throws {
@@ -537,7 +533,7 @@ final class RemoteAgentBroadcastEnvelopeTests: XCTestCase {
                         model: "model-\(backend.rawValue)",
                         session: "sess-1")
         }
-        let customs = try (0..<RemoteAgentBadgePalette.customPalette.count).map { index in
+        let customs = try (0...RemoteAgentBadgePalette.customPalette.count).map { index in
             try makeSub(ref: "custom_\(UUID().uuidString.lowercased())",
                         urlString: "https://custom\(index).local:90\(index)0",
                         token: "tok-custom-\(index)",

@@ -4357,25 +4357,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check Pro and Coordinator in Personal AI on your phone or tablet."
+            "value" : "Check Coordinator in Personal AI on your phone or tablet."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En tu teléfono o tableta, revisa Pro y el coordinador en IA personal."
+            "value" : "En tu teléfono o tableta, revisa el coordinador en IA personal."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在手机或平板电脑的“个人 AI”中检查 Pro 和协调器设置。"
+            "value" : "请在手机或平板电脑的“个人 AI”中检查协调器设置。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スマートフォンかタブレットの「パーソナルAI」で、Proとコーディネーターを確認してください。"
+            "value" : "スマートフォンかタブレットの「パーソナルAI」で、コーディネーターを確認してください。"
           }
         }
       }
@@ -4869,35 +4869,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "エージェントゲートウェイ"
-          }
-        }
-      }
-    },
-    "coordinator.settings.benefit" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One chat across gateways with your choice of routing model"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Varias pasarelas en un chat con el modelo de enrutamiento que elijas"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自选路由模型，在同一聊天中使用多个网关"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "振り分けモデルを選んで複数のゲートウェイを1つのチャットで利用"
           }
         }
       }
@@ -5511,35 +5482,6 @@
         }
       }
     },
-    "coordinator.settings.proRequired" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use multiple gateways in one chat with Conduck Pro."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Con Conduck Pro puedes usar varias pasarelas en un mismo chat."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 Conduck Pro 即可在同一聊天中使用多个网关。"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck Pro なら1つのチャットで複数のゲートウェイを使えます。"
-          }
-        }
-      }
-    },
     "coordinator.settings.tasks" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6058,35 +6000,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "テストファイルをアップロードできませんでした。サーバーが起動していることを確認し、もう一度テストしてください。"
-          }
-        }
-      }
-    },
-    "gateway.plan.choose.title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Active gateways"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pasarelas activas"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已启用的网关"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有効なゲートウェイ"
           }
         }
       }
@@ -18114,35 +18027,6 @@
         }
       }
     },
-    "carplay.project.selectionRequired.speak" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose your active projects in Work on your iPhone to continue."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在 iPhone 的工作台中选择启用的项目后继续。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige tus proyectos activos en Trabajo en tu iPhone para continuar."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "続けるにはiPhoneのワークスペースで有効なプロジェクトを選んでください。"
-          }
-        }
-      }
-    },
     "carplay.recent.project.detail" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19643,64 +19527,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ワークスペースでこのプロジェクトを開く"
-          }
-        }
-      }
-    },
-    "composer.locked.project.selection.a11yHint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose your active projects in Work to send messages."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在工作台中选择启用的项目后发送消息。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige tus proyectos activos en Trabajo para enviar mensajes."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メッセージを送るには、ワークスペースで有効なプロジェクトを選んでください。"
-          }
-        }
-      }
-    },
-    "composer.locked.project.selection.a11yLabel" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose active projects in Work"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在工作台中选择启用的项目"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elegir proyectos activos en Trabajo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースで有効なプロジェクトを選択"
           }
         }
       }
@@ -31093,180 +30919,6 @@
         }
       }
     },
-    "gateway.plan.choose.action" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose active gateways"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择启用的网关"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elegir pasarelas activas"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有効なゲートウェイを選択"
-          }
-        }
-      }
-    },
-    "gateway.plan.choose.changed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your gateways changed. Choose up to three saved gateways and try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "网关已发生变化，请选择最多三个已保存的网关后重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus pasarelas cambiaron. Elige hasta tres pasarelas guardadas y vuelve a intentarlo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲートウェイが変更されました。保存済みのゲートウェイを3つまで選び、再試行してください。"
-          }
-        }
-      }
-    },
-    "gateway.plan.choose.message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose up to three gateways on the free plan. You can’t send through inactive gateways. All settings and chats stay saved."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "免费方案最多可启用三个网关。无法通过未启用的网关发送消息。所有设置和对话都会保留。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige hasta tres pasarelas en el plan gratuito. Las pasarelas inactivas no permiten enviar mensajes. Se conservan todos los ajustes y chats."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無料プランではゲートウェイを3つまで選べます。無効なゲートウェイでは送信できません。設定とチャットはすべて残ります。"
-          }
-        }
-      }
-    },
-    "gateway.plan.choose.openrouter" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenRouter doesn’t count toward the limit."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenRouter 不占用名额。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenRouter no cuenta para el límite."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenRouterは上限に含まれません。"
-          }
-        }
-      }
-    },
-    "gateway.plan.inactive" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This gateway is inactive on your free plan. Choose active gateways in Personal AI settings, or renew Conduck Pro."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此网关在免费方案中未启用。请在“个人 AI”设置中选择启用的网关，或续订 Conduck Pro。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta pasarela está inactiva en tu plan gratuito. Elige las pasarelas activas en los ajustes de IA personal o renueva Conduck Pro."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無料プランではこのゲートウェイは無効です。パーソナルAI設定で有効なゲートウェイを選ぶか、Conduck Proを更新してください。"
-          }
-        }
-      }
-    },
-    "gateway.plan.renew" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Get unlimited gateways with Pro"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "升级 Pro，使用不限数量的网关"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Obtén pasarelas ilimitadas con Pro"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proでゲートウェイを無制限に"
-          }
-        }
-      }
-    },
     "gateway.setup.success.fileSharing.off" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -34786,818 +34438,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文字起こし中…"
-          }
-        }
-      }
-    },
-    "pro.active" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck Pro is active"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck Pro 已生效"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck Pro está activo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck Proは有効です"
-          }
-        }
-      }
-    },
-    "pro.benefit.gateways" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unlimited configured gateways"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不限数量的网关配置"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pasarelas configuradas ilimitadas"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定するゲートウェイが無制限"
-          }
-        }
-      }
-    },
-    "pro.benefit.projects" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unlimited active projects"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不限数量的启用项目"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proyectos activos ilimitados"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有効なプロジェクトが無制限"
-          }
-        }
-      }
-    },
-    "pro.benefit.support" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Support this project"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "支持此项目"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apoya este proyecto"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このプロジェクトを支援"
-          }
-        }
-      }
-    },
-    "pro.body.gateway" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All three gateway slots are in use. OpenRouter doesn’t count toward the limit."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "三个网关名额均已使用。OpenRouter 不计入上限。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ya usas las tres pasarelas del plan gratuito. OpenRouter no cuenta para el límite."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲートウェイを3つとも使用中です。OpenRouterは上限に含まれません。"
-          }
-        }
-      }
-    },
-    "pro.body.manual" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The free plan includes three active projects and three configured gateways. Go further with Pro."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "免费方案包含三个启用项目和三个网关配置。Pro 让你拥有更多空间。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El plan gratuito incluye tres proyectos activos y tres pasarelas configuradas. Llega más lejos con Pro."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無料プランには、有効なプロジェクト3つと設定するゲートウェイ3つが含まれます。Proならさらに広がります。"
-          }
-        }
-      }
-    },
-    "pro.body.project" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You have three active projects. Keep every project moving with Pro, or archive a project to free a slot."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已有三个启用项目。升级 Pro 让所有项目继续推进，或归档一个项目以腾出名额。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tienes tres proyectos activos. Mantén todos tus proyectos en marcha con Pro o archiva uno para liberar un espacio."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有効なプロジェクトが3つあります。Proですべてを進めるか、プロジェクトをアーカイブして枠を空けてください。"
-          }
-        }
-      }
-    },
-    "pro.close" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close Conduck Pro"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭 Conduck Pro"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cerrar Conduck Pro"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck Proを閉じる"
-          }
-        }
-      }
-    },
-    "pro.manage.gateways" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manage gateways"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理网关"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gestionar pasarelas"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲートウェイを管理"
-          }
-        }
-      }
-    },
-    "pro.manage.projects" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manage projects"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理项目"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gestionar proyectos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロジェクトを管理"
-          }
-        }
-      }
-    },
-    "pro.provider.cost" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI and speech usage are billed separately by your providers."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI 和语音用量由各服务商另行收费。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus proveedores facturan por separado el uso de IA y voz."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AIと音声の利用料金は、各プロバイダーから別途請求されます。"
-          }
-        }
-      }
-    },
-    "pro.purchase.checking" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your purchase is being checked. Try Restore Purchases if access does not appear."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在核验购买。如果权限未生效，请尝试“恢复购买”。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu compra se está comprobando. Prueba Restablecer compras si no aparece el acceso."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購入を確認しています。利用できるようにならない場合は「購入を復元」をお試しください。"
-          }
-        }
-      }
-    },
-    "pro.purchase.failed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The purchase could not be completed. Please try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法完成购买，请重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo completar la compra. Inténtalo de nuevo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購入を完了できませんでした。再試行してください。"
-          }
-        }
-      }
-    },
-    "pro.purchase.pending" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your purchase is awaiting approval. Pro will become available when Apple confirms it."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "购买正在等待批准，Apple 确认后即可使用 Pro。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu compra está pendiente de aprobación. Pro estará disponible cuando Apple la confirme."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購入は承認待ちです。Appleが確認するとProを利用できるようになります。"
-          }
-        }
-      }
-    },
-    "pro.purchase.unverified" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple could not verify this purchase. Try Restore Purchases before purchasing again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple 无法验证此购买。再次购买前，请先尝试“恢复购买”。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple no pudo verificar esta compra. Prueba Restablecer compras antes de volver a comprar."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appleがこの購入を確認できませんでした。再購入する前に「購入を復元」をお試しください。"
-          }
-        }
-      }
-    },
-    "pro.restore" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restore Purchases"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复购买"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restablecer compras"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購入を復元"
-          }
-        }
-      }
-    },
-    "pro.restore.failed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Purchases could not be restored. Please try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法恢复购买，请重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudieron restablecer las compras. Inténtalo de nuevo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購入を復元できませんでした。再試行してください。"
-          }
-        }
-      }
-    },
-    "pro.restore.none" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No active Conduck Pro subscription was found for this Apple Account."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此 Apple 账户没有有效的 Conduck Pro 订阅。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se encontró ninguna suscripción activa a Conduck Pro para esta cuenta de Apple."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このApple Accountに有効なConduck Proのサブスクリプションはありませんでした。"
-          }
-        }
-      }
-    },
-    "pro.restore.unavailable" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your subscription could not be checked. Please try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法核验订阅，请重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo comprobar tu suscripción. Inténtalo de nuevo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サブスクリプションを確認できませんでした。再試行してください。"
-          }
-        }
-      }
-    },
-    "pro.settings.subtitle" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unlimited projects and gateways"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不限数量的项目和网关"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proyectos y pasarelas ilimitados"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロジェクトとゲートウェイが無制限"
-          }
-        }
-      }
-    },
-    "pro.store.community" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Subscriptions are not available in this build."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此版本不支持订阅。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las suscripciones no están disponibles en esta versión."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このビルドではサブスクリプションを利用できません。"
-          }
-        }
-      }
-    },
-    "pro.store.retry" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try again"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重试"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reintentar"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再試行"
-          }
-        }
-      }
-    },
-    "pro.store.unavailable" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Subscriptions are unavailable right now. Please try again later."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "订阅暂时不可用，请稍后重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las suscripciones no están disponibles ahora. Inténtalo más tarde."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "現在、サブスクリプションを利用できません。後でもう一度お試しください。"
-          }
-        }
-      }
-    },
-    "pro.subscription.manage" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manage subscription"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理订阅"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gestionar suscripción"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サブスクリプションを管理"
-          }
-        }
-      }
-    },
-    "pro.title.active" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Room for all your work."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "容纳所有工作。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espacio para todo tu trabajo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべての作業に十分なスペースを。"
-          }
-        }
-      }
-    },
-    "pro.title.gateway" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect another gateway."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接更多网关。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conecta otra pasarela."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲートウェイをもう1つ接続。"
-          }
-        }
-      }
-    },
-    "pro.title.manual" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More room for your work."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "给工作更多空间。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Más espacio para tu trabajo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作業スペースをもっと広く。"
-          }
-        }
-      }
-    },
-    "pro.title.project" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Make room for another project."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "为新项目腾出空间。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Haz espacio para otro proyecto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新しいプロジェクトのために枠を空けましょう。"
           }
         }
       }
@@ -40387,60 +39227,89 @@
         }
       }
     },
-    "settings.whatsNew.stream.completion" : {
+    "settings.whatsNew.free" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fixed a bug that made some streamed replies disappear just as they finished."
+            "value" : "All Conduck features are free. Add as many gateways and active Work projects as you like. Your providers may still charge for usage."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Corregimos un error que hacía que algunas respuestas en tiempo real desaparecieran justo al terminar."
+            "value" : "Todas las funciones de Conduck son gratuitas. Puedes añadir tantas pasarelas como quieras y mantener activos todos tus proyectos en Trabajo. Tus proveedores pueden seguir cobrándote por el uso de sus servicios."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ストリーミング表示中の返信が、最後まで届いた直後に消えることがある問題を修正しました。"
+            "value" : "Conduckのすべての機能を無料で使えます。ゲートウェイの数にも、ワークスペースで同時に使えるプロジェクトの数にも上限はありません。各プロバイダの利用料は別途かかる場合があります。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "修复了部分流式回复在接收完毕时突然消失的问题。"
+            "value" : "Conduck 的所有功能均可免费使用。你可以添加任意数量的网关，在工作台中同时启用的项目数量也不受限制。服务提供商仍可能按用量收费。"
           }
         }
       }
     },
-    "settings.whatsNew.stream.retry" : {
+    "settings.whatsNew.coordinator" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If a reply is interrupted, choose “Send without streaming” to retry just that message. Your settings stay the same. Retrying may repeat an action or charge."
+            "value" : "Try Coordinator in Personal AI. Give each gateway a role and review where your message will go before you send it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si se interrumpe una respuesta, elige «Enviar sin respuesta en tiempo real» para reenviar solo ese mensaje sin cambiar tus ajustes. Al reenviarlo, podría repetirse una acción o un cobro."
+            "value" : "Prueba el «Coordinador» en «IA personal». Asigna una función a cada pasarela y revisa el destino de tu mensaje antes de enviarlo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "返信が途中で途切れた場合は、「ストリーミングなしで送信」を選ぶと、設定を変えずにそのメッセージだけを再送できます。再送すると、同じ操作や請求が繰り返されることがあります。"
+            "value" : "「パーソナルAI」で「コーディネーター」をお試しください。各ゲートウェイに役割を割り当てて、メッセージを送る前に送信先を確認できます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果回复中断，可选择“不使用流式传输发送”，仅重发这条消息，原有设置不变。重发可能会导致重复执行操作或重复扣费。"
+            "value" : "在“个人 AI”中试试“协调器”。为每个网关分配职责，发送消息前即可确认消息会发往哪个网关。"
+          }
+        }
+      }
+    },
+    "settings.whatsNew.controls" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setup is easier to follow, and recording controls adapt to your Apple Watch screen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los pasos de configuración son más claros y los controles de grabación se adaptan al tamaño de la pantalla de tu Apple Watch."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定の手順がわかりやすくなりました。Apple Watchでは、画面の大きさに合わせて録音ボタンが表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置步骤更清晰，录音控件也会根据 Apple Watch 的屏幕大小自动调整。"
           }
         }
       }
@@ -43283,35 +42152,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "貼り付け"
-          }
-        }
-      }
-    },
-    "settings.pairing.error.capReached" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You've reached the custom-gateway limit. Delete one in Settings to import another."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已达到自定义网关上限，请在“设置”中删除一个后再导入。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Has alcanzado el límite de pasarelas personalizadas. Elimina una en Ajustes para importar otra."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "カスタムゲートウェイの上限に達しています。別のゲートウェイを取り込むには、設定で1つ削除してください。"
           }
         }
       }
@@ -48188,64 +47028,6 @@
         }
       }
     },
-    "settings.remoteAgent.customGateway.addAtCap.v2" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Set up a custom server with Pro"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过 Pro 设置自定义服务器"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurar un servidor personalizado con Pro"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proでカスタムサーバーを設定"
-          }
-        }
-      }
-    },
-    "settings.remoteAgent.customGateway.capHint.v2" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Delete a custom server above to add another."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除上方一个自定义服务器以添加其他服务器。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elimina un servidor personalizado de arriba para añadir otro."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "別のサーバーを追加するには、上のカスタムサーバーを削除してください。"
-          }
-        }
-      }
-    },
     "settings.remoteAgent.customHelp.adapter.body" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -48971,35 +47753,6 @@
         }
       }
     },
-    "settings.remoteAgent.error.capReached" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You've reached the custom-gateway limit. Delete one to add another."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已达到自定义网关上限，请删除一个后再添加。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Has alcanzado el límite de pasarelas personalizadas. Elimina una para añadir otra."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "カスタムゲートウェイの上限に達しています。別のゲートウェイを追加するには1つ削除してください。"
-          }
-        }
-      }
-    },
     "settings.remoteAgent.fileTransfer.gate.dirty" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -49402,35 +48155,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@の登録を解除しますか？"
-          }
-        }
-      }
-    },
-    "settings.remoteAgent.freeLimit.message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The free plan allows three active gateways. Choose which ones to use or get unlimited gateways with Pro. OpenRouter doesn’t count toward the limit."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "免费方案支持三个活跃网关。请选择要使用的网关，或升级到 Pro 以解除数量限制。OpenRouter 不计入上限。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El plan gratuito permite tres pasarelas activas. Elige cuáles usar o activa pasarelas ilimitadas con Pro. OpenRouter no cuenta para el límite."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無料プランで有効にできるゲートウェイは3つまでです。使うゲートウェイを選ぶか、Proで上限を解除してください。OpenRouterは上限に含まれません。"
           }
         }
       }
@@ -81682,35 +80406,6 @@
         }
       }
     },
-    "workdesk.error.projectLimit" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The free plan includes %lld active projects. Archive a project to make room. Its materials and conversations stay available."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "免费方案包含 %lld 个启用项目。归档一个项目即可腾出空间，素材和对话仍可使用。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El plan gratuito incluye %lld proyectos activos. Archiva un proyecto para hacer espacio. Sus materiales y conversaciones siguen disponibles."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無料プランには、有効なプロジェクト%lld件が含まれます。枠を空けるにはプロジェクトをアーカイブしてください。素材と会話は引き続き利用できます。"
-          }
-        }
-      }
-    },
     "workdesk.error.projectMissing" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -81736,64 +80431,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "そのプロジェクトは利用できなくなりました。"
-          }
-        }
-      }
-    },
-    "workdesk.error.projectSelectionChanged" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your projects or plan changed. Review the active projects again before confirming."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "项目或方案已发生变化，确认前请再次检查启用的项目。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus proyectos o tu plan cambiaron. Revisa de nuevo los proyectos activos antes de confirmar."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロジェクトまたはプランが変更されました。確定する前に、有効なプロジェクトを再確認してください。"
-          }
-        }
-      }
-    },
-    "workdesk.error.projectSelectionRequired" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose up to %lld active projects to continue on the free plan. Your materials and conversations stay available."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请选择最多 %lld 个启用项目，以继续使用免费方案。素材和对话仍可使用。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige hasta %lld proyectos activos para continuar en el plan gratuito. Tus materiales y conversaciones siguen disponibles."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無料プランで続けるには、有効なプロジェクトを%lld件まで選んでください。素材と会話は引き続き利用できます。"
           }
         }
       }
@@ -82925,267 +81562,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ホームに移動"
-          }
-        }
-      }
-    },
-    "workdesk.pro.chooseProjects" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose projects"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择项目"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elegir proyectos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロジェクトを選択"
-          }
-        }
-      }
-    },
-    "workdesk.pro.expired.message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your Pro subscription ended. Choose which projects stay active on the free plan."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pro 订阅已结束，请选择免费方案中保留启用的项目。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu suscripción Pro terminó. Elige qué proyectos siguen activos en el plan gratuito."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proのサブスクリプションが終了しました。無料プランで有効にするプロジェクトを選んでください。"
-          }
-        }
-      }
-    },
-    "workdesk.pro.selection.archiveAll" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Archive all projects"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "归档所有项目"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Archivar todos los proyectos"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべてのプロジェクトをアーカイブ"
-          }
-        }
-      }
-    },
-    "workdesk.pro.selection.confirm" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep selected projects active"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保持所选项目启用"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantener activos los proyectos seleccionados"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択したプロジェクトを有効にする"
-          }
-        }
-      }
-    },
-    "workdesk.pro.selection.explanation" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep up to %lld projects active. The others will be archived, with all their materials and conversations preserved."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最多保留 %lld 个启用项目。其他项目将归档，所有素材和对话均保留。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantén hasta %lld proyectos activos. Los demás se archivarán conservando todos sus materiales y conversaciones."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最大%lld件のプロジェクトを有効にできます。残りはアーカイブされ、素材と会話はすべて保持されます。"
-          }
-        }
-      }
-    },
-    "workdesk.pro.selection.message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose which projects stay active on the free plan. All your materials and conversations remain available."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请选择免费方案中保留启用的项目，所有素材和对话仍可使用。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige qué proyectos siguen activos en el plan gratuito. Todos tus materiales y conversaciones permanecen disponibles."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無料プランで有効にするプロジェクトを選んでください。素材と会話はすべて引き続き利用できます。"
-          }
-        }
-      }
-    },
-    "workdesk.pro.selection.otherDevice" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose your active projects in Work on iPhone, iPad or Mac to continue."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在 iPhone、iPad 或 Mac 的工作台中选择启用的项目，再继续。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige tus proyectos activos en Trabajo en el iPhone, iPad o Mac para continuar."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iPhone、iPad、Macのワークスペースで有効なプロジェクトを選んで続けてください。"
-          }
-        }
-      }
-    },
-    "workdesk.pro.selection.reviewAgain" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review projects again"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再次检查项目"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revisar proyectos de nuevo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロジェクトを再確認"
-          }
-        }
-      }
-    },
-    "workdesk.pro.selection.summary" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld will stay active. %lld will be archived."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 个将保持启用，%lld 个将归档。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld seguirán activos. %lld se archivarán."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld件を有効にし、%lld件をアーカイブします。"
           }
         }
       }

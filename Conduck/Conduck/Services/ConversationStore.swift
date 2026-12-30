@@ -1122,19 +1122,12 @@ final class RemoteChangeDebouncer {
     }
 }
 
-/// The Watch shares conversation persistence but has no Work project chooser.
-/// Its refusal points to a surface that can make the explicit retained choice.
+/// A project archive pauses new turns on the Watch as well as on the desk.
 nonisolated enum WorkProjectAccessError: Error, Equatable, LocalizedError {
     case archived
-    case selectionRequired
 
     var errorDescription: String? {
-        switch self {
-        case .archived:
-            String(localized: "workdesk.error.projectArchived", defaultValue: "Restore this project before continuing its conversations or adding materials.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-        case .selectionRequired:
-            String(localized: "workdesk.pro.selection.otherDevice", defaultValue: "Choose your active projects in Work on iPhone, iPad or Mac to continue.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-        }
+        String(localized: "workdesk.error.projectArchived", defaultValue: "Restore this project before continuing its conversations or adding materials.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
     }
 }
 
@@ -1513,23 +1506,7 @@ actor ConversationStore {
         log.notice("\(pass, privacy: .public) slow ms=\(Int(elapsed * 1000)) rows=\(rows)")
     }
 
-    // MARK: - Init
-
-    /// The verified entitlement is read at each project write, after waits and
-    /// before insertion. Isolated stores inject their own access state so tests
-    /// never grant or revoke access on the process-wide subscription owner.
-    nonisolated let proAccessProvider: @Sendable () -> ProAccessSnapshot
-    nonisolated let usesSharedProAccess: Bool
-
-    /// Shared with Watch: mirror/import duplicates and project tombstones must
-    /// resolve identically to the main Work desk before deciding whether a new
-    /// user turn or explicit retry is allowed. Archiving pauses new activity
-    /// on every plan; accepted replies and duplicate delivery do not use this gate.
-    nonisolated static func workDeskProjectSelectionIsRequired(
-        _ projectID: UUID, access: ProAccessSnapshot, in context: NSManagedObjectContext
-    ) throws -> Bool {
-        try workDeskProjectActivityError(projectID, access: access, in: context) == .selectionRequired
-    }
+    // MARK: - Work project membership and activity
 
     /// The live Work projects as EVERY surface must see them — one row per
     /// identifier, a tombstone beating each of its duplicates, an untitled row
@@ -1584,34 +1561,25 @@ actor ConversationStore {
         return titles
     }
 
+    /// New turns and explicit retries pause only for a live archived project.
+    /// Accepted replies and duplicate delivery can still finish.
     nonisolated static func workDeskProjectActivityError(
-        _ projectID: UUID, access: ProAccessSnapshot, in context: NSManagedObjectContext
+        _ projectID: UUID, in context: NSManagedObjectContext
     ) throws -> WorkProjectAccessError? {
-        var active: Set<UUID> = []
-        var archived: Set<UUID> = []
-        for row in try canonicalLiveProjectRows(in: context).live {
-            guard let id = row.value(forKey: "id") as? UUID else { continue }
-            if row.value(forKey: "archivedAt") == nil { active.insert(id) }
-            else { archived.insert(id) }
+        let project = try canonicalLiveProjectRows(in: context).live.first {
+            $0.value(forKey: "id") as? UUID == projectID
         }
-        if archived.contains(projectID) { return .archived }
-        if !access.hasProAccess, active.contains(projectID), active.count > Constants.maxActiveWorkProjects {
-            return .selectionRequired
-        }
-        return nil
+        return project?.value(forKey: "archivedAt") == nil ? nil : .archived
     }
 
     nonisolated static func validateWorkProjectActivity(
-        _ projectID: UUID, access: ProAccessSnapshot, in context: NSManagedObjectContext
+        _ projectID: UUID, in context: NSManagedObjectContext
     ) throws {
-        guard let error = try workDeskProjectActivityError(projectID, access: access, in: context) else { return }
+        guard try workDeskProjectActivityError(projectID, in: context) == .archived else { return }
         #if os(watchOS)
-        throw error
+        throw WorkProjectAccessError.archived
         #else
-        switch error {
-        case .archived: throw WorkDeskStoreError.projectArchived
-        case .selectionRequired: throw WorkDeskStoreError.projectSelectionRequired
-        }
+        throw WorkDeskStoreError.projectArchived
         #endif
     }
 
@@ -1629,10 +1597,10 @@ actor ConversationStore {
         return false
     }
 
+    // MARK: - Init
+
     /// Production init — App Group on-disk store.
     private init() {
-        self.proAccessProvider = { ProAccess.current }
-        self.usesSharedProAccess = true
         #if CONDUCK_TESTING
         self.isIsolatedTestStore = false
         #if !os(watchOS)
@@ -1748,11 +1716,8 @@ actor ConversationStore {
     init(
         inMemory: Bool = false,
         storeURL: URL? = nil,
-        contentSyncPreferenceStore: ContentSyncPreferenceStore? = nil,
-        proAccessProvider: @escaping @Sendable () -> ProAccessSnapshot = { .init() }
+        contentSyncPreferenceStore: ContentSyncPreferenceStore? = nil
     ) {
-        self.proAccessProvider = proAccessProvider
-        self.usesSharedProAccess = false
         self.contentSyncPreferenceStore = contentSyncPreferenceStore
         self.contentSyncCloudKitCapable = false
         #if CONDUCK_TESTING
@@ -2656,7 +2621,6 @@ actor ConversationStore {
     ) async throws -> ConversationRecord {
         guard coordinatorID == nil || projectID == nil,
               coordinatorSeal == nil || coordinatorID != nil else { throw CoordinatorStoreError.mixedMembership }
-        if projectID != nil, usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         try await ensureLoaded()
         let contextLease = try await newWriteContextLease()
         defer { contextLease.finish() }
@@ -2673,7 +2637,7 @@ actor ConversationStore {
 
         try await context.perform { [context] in
             #if !os(watchOS)
-            if let projectID { try Self.validateProjectConversationDestination(projectID, access: self.proAccessProvider(), in: context) }
+            if let projectID { try Self.requireActiveDeskProject(projectID, in: context) }
             #endif
             let conversation = NSEntityDescription.insertNewObject(
                 forEntityName: "Conversation", into: context
@@ -2810,7 +2774,7 @@ actor ConversationStore {
             var projectID: UUID?
             #if !os(watchOS)
             if let sourceProjectID = source.value(forKey: "projectID") as? UUID,
-               (try? Self.validateProjectConversationDestination(sourceProjectID, access: self.proAccessProvider(), in: context)) != nil {
+               (try? Self.requireActiveDeskProject(sourceProjectID, in: context)) != nil {
                 projectID = sourceProjectID
             }
             #endif
@@ -3574,20 +3538,16 @@ actor ConversationStore {
     /// Why a NEW user turn in this project would be refused right now, or nil.
     /// Advisory, for a surface that wants to say so BEFORE recording or typing
     /// (the CarPlay pre-flight, the Chats composer lock); the same check inside
-    /// `appendMessage`'s write stays the one that decides. Waits for the first
-    /// signed entitlement read like every other free-plan gate, so a launch
-    /// never locks a thread on a not-yet-loaded "no access". A read failure is
+    /// `appendMessage`'s write stays the one that decides. A read failure is
     /// nil — this hop may not refuse on its own account.
     func workProjectActivityRefusal(projectID: UUID) async -> WorkProjectAccessError? {
-        if usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         do {
             try await ensureLoaded()
             let contextLease = try await newReadContextLease()
             defer { contextLease.finish() }
             let context = contextLease.context
-            let access = proAccessProvider()
             return try await context.perform { [context] in
-                try Self.workDeskProjectActivityError(projectID, access: access, in: context)
+                try Self.workDeskProjectActivityError(projectID, in: context)
             }
         } catch {
             return nil
@@ -4072,7 +4032,6 @@ actor ConversationStore {
         workMaterialInputs: [WorkDeskMaterialInput]? = nil,
         coordinatorGuard: CoordinatorGuard? = nil
     ) async throws -> MessageRecord {
-        if role == "user", usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         try await ensureLoaded()
 
         let suppliedID = id
@@ -4170,7 +4129,7 @@ actor ConversationStore {
             }
 
             if role == "user", let projectID = conversation.value(forKey: "projectID") as? UUID {
-                try Self.validateWorkProjectActivity(projectID, access: self.proAccessProvider(), in: bgContext)
+                try Self.validateWorkProjectActivity(projectID, in: bgContext)
             }
 
             let now = Self.appendStamp(proposed: proposedNow, appendingTo: conversation)
@@ -5213,9 +5172,8 @@ actor ConversationStore {
     }
 
     /// Re-read the project refusal for a rejected retry so its caller can show
-    /// the restore/selection remedy. The write-side check remains authoritative.
+    /// the restore action. The write-side check remains authoritative.
     func validateConversationProjectActivity(conversationID: UUID) async throws {
-        if usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         try await ensureLoaded()
         let lease = try await newReadContextLease()
         defer { lease.finish() }
@@ -5226,7 +5184,7 @@ actor ConversationStore {
             request.fetchLimit = 1
             guard let conversation = try context.fetch(request).first else { throw StoreError.conversationNotFound }
             if let projectID = conversation.value(forKey: "projectID") as? UUID {
-                try Self.validateWorkProjectActivity(projectID, access: self.proAccessProvider(), in: context)
+                try Self.validateWorkProjectActivity(projectID, in: context)
             }
         }
     }
@@ -5253,7 +5211,6 @@ actor ConversationStore {
     /// the same save. Losing the claim, targeting a different thread or a
     /// failed save must leave the policy untouched.
     func beginRetry(messageID: UUID, omittingPhotosIn conversationID: UUID? = nil) async -> Bool {
-        if usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         guard retryClaims.insert(messageID).inserted else { return false }
         defer { retryClaims.remove(messageID) }
 
@@ -5275,7 +5232,7 @@ actor ConversationStore {
             guard let message = (try? context.fetch(request))?.first else { return false }
             if let conversation = message.value(forKey: "conversation") as? NSManagedObject,
                let projectID = conversation.value(forKey: "projectID") as? UUID {
-                do { try Self.validateWorkProjectActivity(projectID, access: self.proAccessProvider(), in: context) }
+                do { try Self.validateWorkProjectActivity(projectID, in: context) }
                 catch { return false }
             }
             if let conversationID {

@@ -63,7 +63,7 @@ final class RemoteAgentSendFailureTests: XCTestCase {
     }
 
     private func send() async throws -> RemoteAgentReply {
-        try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+        try await RemoteAgentClient().send(
             backend: .openclaw, ref: .builtin(.openclaw),
             url: baseURL,
             token: token,

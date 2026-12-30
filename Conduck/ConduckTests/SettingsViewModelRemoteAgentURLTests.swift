@@ -197,9 +197,7 @@ final class SettingsViewModelRemoteAgentURLTests: XCTestCase {
         // Drain the init-load so a later async reload can't wipe the draft.
         await vm.loadSettings()
         await Task.yield()
-        guard let id = vm.newCustomGatewayDraftID() else {
-            return XCTFail("Expected a fresh VM to mint a custom-gateway draft below the cap.")
-        }
+        let id = vm.newCustomGatewayDraftID()
         let ref = RemoteAgentRef.custom(id)
         vm.remoteAgentURLStrings[ref] = "https://gw.example.test"
         // Keyless: no token required → no Keychain dependency on the unsigned host.
@@ -225,9 +223,7 @@ final class SettingsViewModelRemoteAgentURLTests: XCTestCase {
         let vm = SettingsViewModel()
         await vm.loadSettings()
         await Task.yield()
-        guard let id = vm.newCustomGatewayDraftID() else {
-            return XCTFail("Expected a fresh VM to mint a custom-gateway draft below the cap.")
-        }
+        let id = vm.newCustomGatewayDraftID()
         let ref = RemoteAgentRef.custom(id)
         let model = "router/team/" + String(repeating: "long-model-segment-", count: 8)
         vm.remoteAgentURLStrings[ref] = "https://gw.example.test"
@@ -252,9 +248,7 @@ final class SettingsViewModelRemoteAgentURLTests: XCTestCase {
         let vm = SettingsViewModel()
         await vm.loadSettings()
         await Task.yield()
-        guard let id = vm.newCustomGatewayDraftID() else {
-            return XCTFail("Expected a fresh VM to mint a custom-gateway draft below the cap.")
-        }
+        let id = vm.newCustomGatewayDraftID()
         let ref = RemoteAgentRef.custom(id)
         vm.remoteAgentURLStrings[ref] = "https://typed-but-not-saved.example.test"
         XCTAssertTrue(vm.customGateways.contains { $0.id == id },

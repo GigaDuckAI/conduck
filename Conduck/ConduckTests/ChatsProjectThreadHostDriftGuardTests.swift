@@ -90,7 +90,6 @@ final class ChatsProjectThreadHostDriftGuardTests: XCTestCase {
         let refusal = try RefusalLaneSource.trailingClosure(after: "router.showWorkForRefusal =", in: source, path: Self.workbench)
         XCTAssertTrue(refusal.contains("guard stillWanted()"), "the refusal route yields to navigation the same way")
         XCTAssertTrue(refusal.contains("selectScope(.project(projectID))"))
-        XCTAssertTrue(refusal.contains("projectSelectionRequested = true"))
         XCTAssertFalse(refusal.contains("selectConversation("), "a refusal route reveals the place to fix it, not a thread")
     }
 

@@ -67,9 +67,6 @@ final class CoordinatorNavigation {
         generation &+= 1
         let expected = generation
         let start = await settings.coordinatorStartsHere()
-        if start && !ProSubscriptionStore.shared.hasLoadedAccess {
-            await ProSubscriptionStore.shared.awaitInitialAccess(maximumWait: .seconds(2))
-        }
         let roster = await settings.coordinatorRoster()
         let aliases = await settings.customGateways()
         guard generation == expected, !Task.isCancelled else { return }

@@ -4,7 +4,7 @@
 // CarPlayProjectRefusalTests.swift
 //
 // What the car says when a Work project refuses a new turn, and WHERE it says
-// it. The copy is a pure map, pinned to be total over the two refusals in
+// it. The copy is a pure map, pinned to be total for an archived project in
 // both error families and nil for everything else, and never to prompt a
 // retry — nothing at the wheel can change a project's standing. The
 // placement is a source guard: the pre-flight probe sits above the voice
@@ -21,17 +21,11 @@ final class CarPlayProjectRefusalTests: XCTestCase {
 
     func testEveryRefusalHasADriverSafeLineInBothErrorFamilies() {
         let archived = CarPlayProjectRefusalCopy.phrase(.archived)
-        let selection = CarPlayProjectRefusalCopy.phrase(.selectionRequired)
-        XCTAssertNotEqual(archived, selection)
         XCTAssertEqual(CarPlayProjectRefusalCopy.phrase(for: WorkProjectAccessError.archived), archived)
-        XCTAssertEqual(CarPlayProjectRefusalCopy.phrase(for: WorkProjectAccessError.selectionRequired), selection)
         XCTAssertEqual(CarPlayProjectRefusalCopy.phrase(for: WorkDeskStoreError.projectArchived), archived)
-        XCTAssertEqual(CarPlayProjectRefusalCopy.phrase(for: WorkDeskStoreError.projectSelectionRequired), selection)
-        for line in [archived, selection] {
-            XCTAssertFalse(line.localizedCaseInsensitiveContains("try again"),
-                           "a retry prompt sends the driver back into the same refusal")
-            XCTAssertTrue(line.contains("iPhone"), "the line names the one place the fix lives")
-        }
+        XCTAssertFalse(archived.localizedCaseInsensitiveContains("try again"),
+                       "a retry prompt sends the driver back into the same refusal")
+        XCTAssertTrue(archived.contains("iPhone"), "the line names the one place the fix lives")
     }
 
     func testEveryOtherErrorFallsThroughToTheOrdinaryMapping() {

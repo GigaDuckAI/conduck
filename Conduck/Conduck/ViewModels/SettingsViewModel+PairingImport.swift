@@ -23,8 +23,6 @@ import Foundation
 /// Why a pairing import cannot proceed at the resolved target at all — the
 /// sheet surfaces these as terminal states (no retry at this target).
 enum PairingImportBlock: Equatable {
-    /// No free configured-gateway slot (`Constants.maxConfiguredGateways`).
-    case customGatewayCapReached
     /// The payload's kind doesn't match the locked target (e.g. the user
     /// opened "Set up Hermes" but scanned an OpenClaw / custom code).
     /// `expectedDisplayName` is the payload's natural display name — the
@@ -53,8 +51,6 @@ enum PairingImportPlan: Equatable {
 /// such (never as "nothing saved": the user would retry into their own
 /// overwrite-confirm and the Settings list would contradict the error).
 enum PairingImportOutcome: Equatable {
-    /// Nothing persisted; the owner can present Pro without losing its review.
-    case upgradeRequired
     /// Everything in the payload persisted.
     case committed
     /// Gateway persisted; the file-server half was rolled back because its
@@ -142,21 +138,9 @@ extension SettingsViewModel {
                 // Import into the locked existing custom — no new roster entry.
                 target = lockedTarget
             } else {
-                // Mint a fresh draft slot (in-memory only — nothing persists
-                // until `executePairingImport` runs `saveRemoteAgent`). Nil =
-                // the configured-gateway allowance is reached.
-                guard let id = newCustomGatewayDraftID() else {
-                    return .blocked(.customGatewayCapReached)
-                }
-                target = .custom(id)
+                // The new row stays in memory until the user confirms the import.
+                target = .custom(newCustomGatewayDraftID())
             }
-        }
-
-        // Recheck storage rather than the cached roster: either built-in can
-        // consume the final slot while an import sheet is already open.
-        guard await SettingsManager.shared.canConfigureRemoteAgent(target) else {
-            discardPairingDraft(target)
-            return .blocked(.customGatewayCapReached)
         }
 
         // Overwrite check AFTER resolution. A freshly minted draft has no
@@ -300,14 +284,13 @@ extension SettingsViewModel {
             }
         }
 
-        // Shared commit point — live allowance check and the complete gateway
-        // tuple in one storage-actor turn, then session/pointer hygiene.
+        // Save the complete gateway tuple in one storage-actor turn.
         // A replacement may never inherit the old destination's bearer.
         // Missing or blank input must fail the save even for an occupied slot.
         // Keyless imports clear the credential through the explicit auth scheme.
         let stagedToken = StagedRemoteAgentToken.typed(payload.token ?? "")
         guard await saveRemoteAgent(ref: target, name: customName, stagedToken: stagedToken) else {
-            return gatewayLimitBlockedRefs.contains(target) ? .upgradeRequired : .failed
+            return .failed
         }
 
         // Transport hint — App-Group only (per-device guidance; nil removes,
@@ -468,7 +451,7 @@ extension SettingsViewModel {
         )
         // A concurrent edit must not split the address, credential and pin
         // across two configurations. A locked Keychain cannot authorize a probe.
-        guard let snapshot = await SettingsManager.shared.remoteAgentConfigurationSnapshot(for: target),
+        guard let snapshot = await SettingsManager.shared.remoteAgentSnapshot(for: target),
               !snapshot.authScheme.requiresToken || snapshot.token?.isEmpty == false else {
             return storageIncomplete
         }

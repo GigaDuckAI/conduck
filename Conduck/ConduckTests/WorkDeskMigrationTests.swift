@@ -246,8 +246,8 @@ final class WorkDeskMigrationTests: XCTestCase {
         try await reopened._unloadForTesting()
     }
 
-    func testV21OverLimitProjectsMigrateRemainEditableAndArchiveReopens() async throws {
-        let ids = (0..<(Constants.maxActiveWorkProjects + 1)).map { _ in UUID() }
+    func testV21ProjectsAllowNewWorkAfterMigrationAndArchiveReopens() async throws {
+        let ids = (0..<4).map { _ in UUID() }
         let materialID = UUID(), conversationID = UUID()
         let old = try await container(version: 21)
         let context = old.newBackgroundContext()
@@ -282,15 +282,14 @@ final class WorkDeskMigrationTests: XCTestCase {
         let changed = try await store.applyWorkDeskMutation(.updateProject(id: ids[0], title: "Still editable",
             brief: "Preserved brief", preferredGatewayRef: nil))
         XCTAssertEqual(changed.projects.first { $0.id == ids[0] }?.title, "Still editable")
-        do {
-            try await store.applyWorkDeskMutation(.createProject(.init(title: "Extra"), materialIDs: []))
-            XCTFail("An old or imported over-limit collection cannot claim another slot")
-        } catch { XCTAssertEqual(error as? WorkDeskStoreError, .activeProjectLimitReached) }
+        let extra = WorkDeskProjectRecord(title: "Extra")
+        let added = try await store.applyWorkDeskMutation(.createProject(extra, materialIDs: []))
+        XCTAssertEqual(Set(added.projects.filter { !$0.isArchived }.map(\.id)), Set(ids + [extra.id]))
         try await store.applyWorkDeskMutation(.archiveProject(id: ids[0], isArchived: true))
         try await store._unloadForTesting()
         let reopened = isolated.make(storeURL: coreURL)
         let preserved = try await reopened.fetchWorkDeskOrganization()
-        XCTAssertEqual(preserved.projects.count, ids.count)
+        XCTAssertEqual(Set(preserved.projects.map(\.id)), Set(ids + [extra.id]))
         XCTAssertEqual(preserved.projects.first { $0.id == ids[0] }?.isArchived, true)
         XCTAssertEqual(preserved.placements, changed.placements)
         let material = try await reopened.fetchWorkMaterial(id: materialID)

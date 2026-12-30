@@ -27,10 +27,10 @@ final class WorkDeskProjectColorTests: XCTestCase {
 
     @MainActor
     func testNewProjectsUseUnusedColorsThenReuseLeastUsedWithoutChangingExistingChoices() async throws {
-        let store = isolated.make(proAccessProvider: { .init(hasProAccess: true) })
+        let store = isolated.make()
         let explicit = WorkDeskProjectRecord(title: "Chosen", color: .sage)
         _ = try await store.applyWorkDeskMutation(.createProject(explicit, materialIDs: []))
-        let organization = WorkDeskOrganization(store: store, proAccessProvider: { .init(hasProAccess: true) })
+        let organization = WorkDeskOrganization(store: store)
         await organization.reload()
         for index in 0..<5 {
             let id = await organization.createProject(title: "Automatic \(index)")
@@ -47,7 +47,7 @@ final class WorkDeskProjectColorTests: XCTestCase {
     }
 
     func testEveryColorRoundTripsAndUnrelatedEditsPreserveColorAndCapture() async throws {
-        let store = isolated.make(proAccessProvider: { .init(hasProAccess: true) })
+        let store = isolated.make()
         let material = try await store.upsertDeskMaterial(.init(kind: .note, title: "Original", textContent: "Private words"))
         for color in WorkDeskProjectColor.allCases {
             let project = WorkDeskProjectRecord(title: "Project", brief: "Context", preferredGatewayRef: "hermes", color: color)

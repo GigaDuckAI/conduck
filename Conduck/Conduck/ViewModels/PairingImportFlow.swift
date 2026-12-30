@@ -218,14 +218,12 @@ final class PairingImportFlow {
     struct InlineError: Equatable {
         let message: String
         /// nil for the codes the recipe page cannot help with — a damaged code,
-        /// a version bump, a full gateway list.
+        /// a version bump, or a code for another gateway.
         let anchor: RecipeAnchor?
     }
 
     private(set) var phase: Phase = .input
     var pastedCode: String = ""
-    var showingProPaywall = false
-    private var pendingUpgradePayload: PairingPayload?
     private(set) var inlineError: InlineError?
     /// An await is in flight on the path to persistence — disables the actions
     /// that would start a second one.
@@ -404,7 +402,6 @@ final class PairingImportFlow {
     }
 
     private func planParsedPayload(_ payload: PairingPayload) {
-        pendingUpgradePayload = nil
         // One generation guard covers BOTH awaits below. Planning mints the
         // roster draft for a free-target custom import, so an unguarded
         // resume could orphan a draft and then go on to present a card for an
@@ -435,9 +432,8 @@ final class PairingImportFlow {
                     payload, target: target, freshlyMinted: freshlyMinted
                 ))
             case .blocked:
-                // `.blocked` never mints (the cap case fails before minting; a
-                // kind mismatch implies a locked target, which never mints),
-                // so there is nothing to clean up on this arm.
+                // A kind mismatch implies a locked target, so the plan
+                // cannot have created a draft that needs cleanup.
                 resolved = nil
             }
 
@@ -455,33 +451,14 @@ final class PairingImportFlow {
                 self.enterReview(payload, target: resolved.target,
                                  freshlyMinted: freshlyMinted, model: resolved.model)
             } else if case .blocked(let block) = plan {
-                if case .customGatewayCapReached = block { self.pendingUpgradePayload = payload }
                 self.showBlocked(block)
             }
         }
     }
 
-    /// Purchase resumes local planning/review only. It never repeats Connect,
-    /// probes the server, saves credentials or dispatches a conversation.
-    func resumeAfterUpgrade(hasProAccess: Bool) {
-        guard hasProAccess, let payload = pendingUpgradePayload else { return }
-        pendingUpgradePayload = nil
-        phase = .input
-        inlineError = nil
-        planParsedPayload(payload)
-    }
-
     /// A code that cannot land at any target — terminal, back to the input step.
     private func showBlocked(_ block: PairingImportBlock) {
         switch block {
-        // Neither block is a transport problem — the code is fine and the server
-        // was never contacted — so neither carries a recipe link.
-        case .customGatewayCapReached:
-            showingProPaywall = true
-            inlineError = InlineError(
-                message: SettingsViewModel.gatewayLimitMessage,
-                anchor: nil
-            )
         case .kindMismatch(let expectedDisplayName):
             inlineError = InlineError(
                 message: String(
@@ -694,8 +671,6 @@ final class PairingImportFlow {
     /// Takes no context because those paths have none in hand: the pending target
     /// is whatever the review step claimed.
     func invalidatePendingImport() {
-        pendingUpgradePayload = nil
-        showingProPaywall = false
         operationGeneration &+= 1
         resolutionTask?.cancel()
         resolutionTask = nil
@@ -764,14 +739,6 @@ final class PairingImportFlow {
         stageStatus[.save] = .running
         switch await environment.execute(payload, target: target,
                                          gatewayPin: gatewayPin, fileServerPin: fileServerPin) {
-        case .upgradeRequired:
-            let generation = operationGeneration
-            let freshlyMinted = isFreshlyMinted(payload)
-            let review = await environment.review(payload, target: target, freshlyMinted: freshlyMinted)
-            guard generation == operationGeneration else { return }
-            enterReview(payload, target: target, freshlyMinted: freshlyMinted, model: review)
-            showingProPaywall = true
-            return
         case .failed:
             // Retryable: the message says so, and re-running the import is the
             // remedy. The recovery section never sees it — a failed save ends

@@ -13,9 +13,7 @@ final class CoordinatorPhoneActionTests: XCTestCase {
     private let office = RemoteAgentRef.builtin(.openclaw)
     private let home = RemoteAgentRef.builtin(.hermes)
     private let store = ConversationStore(inMemory: true)
-    private let settings = SettingsManager(
-        dependencies: .inMemory(), proAccess: { ProAccessSnapshot(hasProAccess: true) }
-    )
+    private let settings = SettingsManager(dependencies: .inMemory())
     private let request = "Check the office server."
 
     private func configuredRecipient() async throws -> CoordinatorVoiceOption {

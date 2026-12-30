@@ -114,23 +114,21 @@ extension CoordinatorCandidate: @MainActor Identifiable {
 }
 
 nonisolated enum CoordinatorIssue: Equatable, Sendable {
-    case disabled, proRequired, noKey, tooFew, tooMany, duplicate
+    case disabled, noKey, tooFew, tooMany, duplicate
 }
 
 /// Ephemeral. Holds actual connection snapshots for comparison before Send.
 /// Never persist or print a roster, or pass one to the network client.
 nonisolated struct CoordinatorRoster: Sendable {
     let enabled: Bool
-    let hasPro: Bool
     let token: String?
     let candidates: [CoordinatorCandidate]
     let automatic: Bool
     let configuration: CoordinatorConfiguration
 
-    init(enabled: Bool, hasPro: Bool, token: String?, candidates: [CoordinatorCandidate], automatic: Bool = false,
+    init(enabled: Bool, token: String?, candidates: [CoordinatorCandidate], automatic: Bool = false,
          configuration: CoordinatorConfiguration = .init()) {
         self.enabled = enabled
-        self.hasPro = hasPro
         self.token = token
         self.configuration = configuration
         self.automatic = automatic && configuration.supportsAutomatic
@@ -165,7 +163,6 @@ nonisolated struct CoordinatorRoster: Sendable {
     }
 
     @MainActor var issue: CoordinatorIssue? {
-        guard hasPro else { return .proRequired }
         guard enabled else { return .disabled }
         guard hasKey else { return .noKey }
         return selectionIssue

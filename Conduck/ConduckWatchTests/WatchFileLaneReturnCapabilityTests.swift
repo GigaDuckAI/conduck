@@ -35,8 +35,8 @@
 //
 // The pure mint gate these feed is locked next door in `WatchOutboxMintGateTests`.
 //
-// Envelopes carry built-in refs only, so no path here touches the Watch Keychain
-// (signing-gated on the simulator).
+// These envelopes use the test host's in-memory stores. The mixed gateway
+// roster below has its own store to exercise cold hydration.
 
 import XCTest
 @testable import ConduckWatch_Watch_App
@@ -357,12 +357,11 @@ final class WatchFileLaneReturnCapabilityTests: XCTestCase {
             "The durable slot retires in the same breath as the lane identity's."
         )
     }
-    func testGatewaySelectionNarrowsDispatchWithoutRemovingConfigurationAndSurvivesRelaunch() throws {
+
+    func testLegacyGatewaySelectionCannotHideSavedRoutesAfterSyncOrRelaunch() throws {
         let defaults = InMemoryDefaultsStore()
         let kvs = InMemoryUbiquitousStore()
         let dependencies = SettingsDependencies.inMemory(defaults: defaults, ubiquitous: kvs)
-        let access = WatchGatewayTestAccess(ProAccessSnapshot(hasExpiredSubscription: true))
-        let reader = WatchSettingsReader(dependencies: dependencies, proAccess: { access.value })
         let refs = [RemoteAgentRef.builtin(.openclaw), .builtin(.hermes), .custom(UUID()), .custom(UUID())]
         let subs = refs.map { ref in
             RemoteAgentBroadcastEnvelope(backendRef: ref.rawString,
@@ -372,42 +371,30 @@ final class WatchFileLaneReturnCapabilityTests: XCTestCase {
                 certFingerprintHex: nil, fileTransferAvailable: false,
                 activeSessionID: nil, timestamp: 1)
         }
-        let selection = GatewayFreeSelection(selectedRefs: Set(refs.prefix(3).map(\.rawString)),
-            reviewedRefs: Set(refs.map(\.rawString)))
-        let envelope = RemoteAgentMultiBroadcastEnvelope(backends: subs,
-            defaultBackendRef: refs[0].rawString, timestamp: 1, sessionPolicy: nil,
-            knownGatewayRefs: refs.map(\.rawString), freeGatewaySelection: selection,
-            requiresFreeGatewaySelection: true)
+        // Exercise both upgrade paths: a Watch holding a previous selection
+        // locally, and a paired phone still broadcasting it.
+        let rawRefs = refs.map(\.rawString)
+        let selection = try JSONEncoder().encode([
+            "selectedRefs": Array(rawRefs.prefix(3)), "reviewedRefs": rawRefs
+        ])
+        defaults.set(rawRefs, forKey: "remoteAgent.freeGatewayKnownRefs.v1")
+        defaults.set(selection, forKey: "remoteAgent.freeGatewaySelection.v1")
+        defaults.set(true, forKey: "remoteAgent.freeGatewaySelectionRequired.v1")
+        let reader = WatchSettingsReader(dependencies: dependencies)
+        var payload = RemoteAgentMultiBroadcastEnvelope(backends: subs,
+            defaultBackendRef: rawRefs[3], timestamp: 1, sessionPolicy: nil).encodedDict()
+        payload["knownGatewayRefs"] = rawRefs
+        payload["freeGatewaySelection"] = selection
+        payload["requiresFreeGatewaySelection"] = true
+        let envelope = try XCTUnwrap(RemoteAgentMultiBroadcastEnvelope.decode(from: payload))
         XCTAssertTrue(reader.updateRemoteAgents(multi: envelope))
-        XCTAssertEqual(Set(reader.configuredBackendRefs()), Set(refs.prefix(3).map(\.rawString)))
-        XCTAssertNil(reader.remoteAgentConfig(for: refs[3].rawString))
-        XCTAssertNotNil(defaults.string(forKey: Constants.remoteAgentURLKey(for: refs[3])),
-                        "An inactive gateway must keep its durable URL")
-        access.value = ProAccessSnapshot(hasProAccess: true)
-        XCTAssertNotNil(reader.remoteAgentConfig(for: refs[3].rawString), "Verified renewal restores access immediately")
-        access.value = ProAccessSnapshot(hasExpiredSubscription: true)
-        let relaunched = WatchSettingsReader(dependencies: dependencies, proAccess: { access.value })
-        XCTAssertNil(relaunched.remoteAgentConfig(for: refs[3].rawString))
-        XCTAssertNotNil(relaunched.remoteAgentConfig(for: refs[0].rawString))
-        XCTAssertTrue(reader.isRemoteAgentActive(RemoteAgentRef.builtin(.openrouter).rawString))
-        let malformed = GatewayFreeSelection(selectedRefs: Set(refs.map(\.rawString)), reviewedRefs: Set(refs.map(\.rawString)))
-        let newer = RemoteAgentMultiBroadcastEnvelope(backends: subs,
-            defaultBackendRef: refs[0].rawString, timestamp: 2, sessionPolicy: nil,
-            knownGatewayRefs: refs.map(\.rawString), freeGatewaySelection: malformed,
-            requiresFreeGatewaySelection: true)
-        XCTAssertTrue(reader.updateRemoteAgents(multi: newer))
-        XCTAssertTrue(reader.configuredBackendRefs().isEmpty, "A malformed choice cannot enable a fourth gateway")
-        XCTAssertFalse(reader.updateRemoteAgents(multi: envelope), "An older choice cannot replace the newer restriction")
-    }
+        XCTAssertEqual(Set(reader.configuredBackendRefs()), Set(rawRefs))
+        XCTAssertNotNil(reader.remoteAgentConfig(for: rawRefs[3]))
 
-}
-
-private final class WatchGatewayTestAccess: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: ProAccessSnapshot
-    init(_ value: ProAccessSnapshot) { stored = value }
-    var value: ProAccessSnapshot {
-        get { lock.lock(); defer { lock.unlock() }; return stored }
-        set { lock.lock(); defer { lock.unlock() }; stored = newValue }
+        let relaunched = WatchSettingsReader(dependencies: dependencies)
+        XCTAssertEqual(Set(relaunched.configuredBackendRefs()), Set(rawRefs))
+        XCTAssertEqual(relaunched.defaultBackendRef, rawRefs[3])
+        XCTAssertNotNil(relaunched.remoteAgentConfig(for: rawRefs[3]))
+        XCTAssertFalse(relaunched.updateRemoteAgents(multi: envelope), "The high-water mark still rejects replay.")
     }
 }

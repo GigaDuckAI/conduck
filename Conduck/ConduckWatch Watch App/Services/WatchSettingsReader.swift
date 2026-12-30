@@ -20,13 +20,8 @@ final class WatchSettingsReader {
 
     /// External-change feed for the ubiquitous store.
     private let changes: any KVSChangeSource
-    private let proAccess: @Sendable () -> ProAccessSnapshot
-    private static let knownGatewayRefsKey = "remoteAgent.freeGatewayKnownRefs.v1"
-    private static let freeSelectionRequiredKey = "remoteAgent.freeGatewaySelectionRequired.v1"
 
-    init(dependencies: SettingsDependencies = .processDefault,
-         proAccess: @escaping @Sendable () -> ProAccessSnapshot = { ProAccess.current }) {
-        self.proAccess = proAccess
+    init(dependencies: SettingsDependencies = .processDefault) {
         self.kvs = dependencies.ubiquitous
         self.secrets = dependencies.secrets
         self.appGroupDefaults = dependencies.defaults
@@ -39,7 +34,7 @@ final class WatchSettingsReader {
 
     // MARK: - Cached settings
 
-    /// What to offer in the Ask chooser when this Watch also has Pro.
+    /// Whether the paired phone offers Coordinator in the Ask chooser.
     /// This hint never authorizes delivery, even when the phone is offline.
     private(set) var offersCoordinator: Bool
 
@@ -299,7 +294,7 @@ final class WatchSettingsReader {
         remoteAgentDefaultBackendChosen
     }
 
-    /// All refs currently configured ON THIS WATCH (cached URL + Keychain token
+    /// All refs currently configured ON THIS WATCH (URL and any required token
     /// present), built-ins first (`RemoteAgentBackend.allCases` order) then
     /// customs (roster order). Parity with the iOS
     /// `SettingsManager.configuredRemoteAgentRefs()`. Supplies the gateway rows
@@ -684,17 +679,6 @@ final class WatchSettingsReader {
     @discardableResult
     func updateRemoteAgents(multi envelope: RemoteAgentMultiBroadcastEnvelope) -> Bool {
         guard envelope.timestamp > lastRemoteAgentEnvelopeTimestamp else { return false }
-        // Access metadata never purges a URL or token. A new-format inventory
-        // with no choice explicitly means no reviewed selection yet.
-        if let known = envelope.knownGatewayRefs {
-            appGroupDefaults.set(known, forKey: Self.knownGatewayRefsKey)
-            if let selection = envelope.freeGatewaySelection, let data = try? JSONEncoder().encode(selection) {
-                appGroupDefaults.set(data, forKey: GatewayFreeSelection.storageKey)
-            } else { appGroupDefaults.removeObject(forKey: GatewayFreeSelection.storageKey) }
-        }
-        if let required = envelope.requiresFreeGatewaySelection {
-            appGroupDefaults.set(required, forKey: Self.freeSelectionRequiredKey)
-        }
 
         // EXPLICIT teardown — the user forgot their last gateway on the iPhone.
         // Read from the dedicated flag, never inferred from `backends.isEmpty`,
@@ -1086,13 +1070,13 @@ final class WatchSettingsReader {
 
     /// Routing resolver. Returns the `(url, token, cert, model)` tuple for
     /// a SPECIFIC ref (a `rawString`), or nil when that ref is not configured on
-    /// this Watch (no cached URL OR no Keychain token). The routing caller maps
+    /// this Watch (no cached URL or a missing required token). The routing caller maps
     /// nil to the existing "not configured" error path (Decision B — no silent
     /// reroute to default). Token is read from the per-ref Watch Keychain slot;
     /// cert from the per-ref cache (nil = ATS default trust); model from the
     /// per-ref model cache.
     func remoteAgentConfig(for ref: String) -> (url: URL, token: String, authScheme: RemoteAgentAuthScheme, cert: String?, model: String?)? {
-        guard isRemoteAgentActive(ref) else { return nil }
+        guard RemoteAgentRef(rawString: ref) != nil else { return nil }
         guard let url = remoteAgentURLs[ref], EndpointURLPolicy.isAdmissible(url) else { return nil }
         let scheme = remoteAgentAuthSchemes[ref] ?? .bearer
         // Older Watch builds did not persist the selected hosted model. Wait
@@ -1136,41 +1120,17 @@ final class WatchSettingsReader {
         return config
     }
 
-    /// A phone consultation is never an entitlement or a source of credentials.
+    /// A phone consultation supplies no credentials.
     /// Resolve the reviewed destination against this wrist's current settings
     /// before creating a thread, and again after any asynchronous preparation.
     func coordinatorConfig(for recipient: CoordinatorVoiceOption)
         -> (url: URL, token: String, authScheme: RemoteAgentAuthScheme, cert: String?, model: String?)? {
-        guard isWatchEnabled(), proAccess().hasProAccess,
+        guard isWatchEnabled(),
               let config = remoteAgentConfig(for: recipient.ref),
               recipient.matches(ref: recipient.ref, url: config.url, token: config.token,
                                 authScheme: config.authScheme, model: config.model, cert: config.cert)
         else { return nil }
         return config
-    }
-
-    /// The phone's inventory includes saved connections that cannot currently
-    /// supply a credential. They count toward the allowance on both devices.
-    private var savedGatewayRefs: Set<RemoteAgentRef> {
-        let known = appGroupDefaults.stringArray(forKey: Self.knownGatewayRefsKey) ?? Array(remoteAgentURLs.keys)
-        return Set(known.compactMap(RemoteAgentRef.init(rawString:)).filter { $0 != .builtin(.openrouter) })
-    }
-
-    var exceedsFreeGatewayAllowance: Bool { savedGatewayRefs.count > Constants.maxConfiguredGateways }
-
-    /// Re-evaluated for every dispatch, including a bound conversation or a
-    /// cold headless capture. The phone can narrow access but never grant Pro;
-    /// verified StoreKit access on this device is the only unlimited grant.
-    func isRemoteAgentActive(_ rawRef: String) -> Bool {
-        guard let ref = RemoteAgentRef(rawString: rawRef) else { return false }
-        let access = proAccess()
-        if ref == .builtin(.openrouter) || access.hasProAccess { return true }
-        let expired = access.hasExpiredSubscription || appGroupDefaults.bool(forKey: Self.freeSelectionRequiredKey)
-        let selection = appGroupDefaults.data(forKey: GatewayFreeSelection.storageKey).flatMap {
-            try? JSONDecoder().decode(GatewayFreeSelection.self, from: $0)
-        }
-        return GatewayActivationState.resolve(savedRefs: savedGatewayRefs, selection: selection,
-            access: ProAccessSnapshot(hasProAccess: false, hasExpiredSubscription: expired)).permits(ref)
     }
 
     /// Whether the gateway bound to `ref` (a `rawString`) has a READY file lane,

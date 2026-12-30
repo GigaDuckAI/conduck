@@ -99,7 +99,7 @@ extension SettingsViewModel {
     func preflightPairingExport(for ref: RemoteAgentRef) async -> PairingExportPreflight {
         // A concurrent edit must not split the address, credential and pin
         // across two configurations. A locked Keychain cannot authorize a probe.
-        guard let snapshot = await SettingsManager.shared.remoteAgentConfigurationSnapshot(for: ref),
+        guard let snapshot = await SettingsManager.shared.remoteAgentSnapshot(for: ref),
               !snapshot.authScheme.requiresToken || snapshot.token?.isEmpty == false else {
             return .unreachable
         }

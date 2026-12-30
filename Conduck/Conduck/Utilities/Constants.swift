@@ -825,9 +825,7 @@ enum Constants {
     /// the "+ Add custom endpoint" affordance disables at this count. Enforced
     /// ONLY on ADD (`upsertCustomVoiceEndpoint`); readers never truncate, so a
     /// roster synced from a higher-cap build stays intact and editable.
-    /// iOS/macOS only — no watchOS footprint. Any parity with
-    /// `maxCustomGateways` is a product choice, not a constraint: the two cap
-    /// unrelated domains with different per-item costs.
+    /// iOS/macOS only — no watchOS footprint.
     static let maxCustomVoiceEndpoints = 5
 
     /// App Groups UserDefaults **and** iCloud KVS key holding the JSON-encoded
@@ -1427,38 +1425,6 @@ enum Constants {
 
     // MARK: - Custom Gateways (user-defined, multi-gateway)
 
-    /// Free allowance for configured OpenClaw, Hermes and custom gateways
-    /// together. OpenRouter does not consume a slot. Admissions enforce the
-    /// allowance; reads and edits preserve existing or synced over-cap data.
-    /// The legacy DEBUG launch argument lifts this allowance for dev setups;
-    /// Release contains no override and tests do not inherit Run arguments.
-    static var maxConfiguredGateways: Int {
-        #if DEBUG
-        if uncapCustomGateways { return RemoteAgentBadgePalette.customPalette.count }
-        #endif
-        return 3
-    }
-
-    /// The custom roster cannot exceed the overall gateway allowance on add.
-    /// Kept as the roster's ceiling; mixed built-in/custom admission also checks
-    /// how many configured gateways already occupy the shared allowance.
-    static var maxCustomGateways: Int { maxConfiguredGateways }
-
-    /// Only active projects consume a free slot. Archiving preserves the
-    /// project, its materials and its conversations; reactivation needs a slot.
-    static let maxActiveWorkProjects = 3
-
-    #if DEBUG
-    /// Read once per process, like every `DebugFlags` sibling — launch
-    /// arguments are frozen at exec, `ProcessInfo.arguments` bridges a fresh
-    /// array per call, and view-body call sites read the cap per render pass.
-    /// Lives beside the cap instead of in `QA/DebugFlags.swift` because the
-    /// Watch target compiles this file but not `QA/`; `DebugFlags` carries the
-    /// pointer so `QA/` stays the launch-flag index.
-    private static let uncapCustomGateways: Bool =
-        ProcessInfo.processInfo.arguments.contains("-ConduckUncapCustomGateways")
-    #endif
-
     /// App Groups UserDefaults **and** iCloud KVS key holding the JSON-encoded
     /// `[CustomGateway]` roster (id / name / model / badge color + monogram).
     /// Dual-written, mirroring `remoteAgentDefaultBackendKVSKey`. The per-custom
@@ -1484,13 +1450,8 @@ enum Constants {
     /// replicating the tombstone itself.
     static let retiredGatewayBadgesKey = "remoteAgent.retiredGatewayBadges"
 
-    /// How many forgotten-gateway badges to keep. Deliberately NOT
-    /// `maxCustomGateways`, which caps SIMULTANEOUSLY ACTIVE gateways: this is
-    /// lifetime history, so reusing that value would silently start dropping
-    /// badges on the first forget past the active-roster cap. Generous because each
-    /// record holds bounded display identity, and the oldest is dropped
-    /// first — so a conversation older than the last `maxRetiredGatewayBadges`
-    /// forgotten gateways can still lose its badge.
+    /// Forgotten-gateway badges are display history, separate from the live roster.
+    /// Drop the oldest first. Older conversations can lose their badge.
     static let maxRetiredGatewayBadges = 32
 
     /// UserDefaults key for the DEFAULT backend pointer — which gateway a

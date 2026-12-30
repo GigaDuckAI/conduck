@@ -939,7 +939,7 @@ final class WorkboardViewModel {
                     refreshed = try await dependencies.importMaterial(
                         current?.revision, contextualImport, progress
                     )
-                } catch let error as WorkDeskStoreError where error == .projectNotFound || error == .projectArchived || error == .projectSelectionRequired {
+                } catch let error as WorkDeskStoreError where error == .projectNotFound || error == .projectArchived {
                     // The atomic write inserted nothing. A missing project is
                     // recoverable without losing input: save this same capture
                     // unfiled and keep the remaining batch unfiled too. The

@@ -241,8 +241,6 @@
 				Services/ConversationStore.swift,
 				"Services/ConversationStore+GatewayAttempts.swift",
 				Services/DataURIBuilder.swift,
-				Services/ProAccess.swift,
-				Services/ProSubscriptionStore.swift,
 				Services/RemoteAgent/CoordinatorConsultation.swift,
 				Services/RemoteAgent/CoordinatorPendingStore.swift,
 				Services/RemoteAgent/CoordinatorTask.swift,

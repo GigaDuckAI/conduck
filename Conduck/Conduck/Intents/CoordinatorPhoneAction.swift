@@ -38,7 +38,7 @@ enum CoordinatorPhoneAction {
 
     /// Ephemeral. Never encode the roster, which includes credentials. Capture
     /// it again before appending, and after the background sender's asynchronous
-    /// preparation, so even a changed pin, role or entitlement closes the send.
+    /// preparation, so even a changed pin or role closes the send.
     struct Review: Sendable {
         let route: SharedInboxRouting.Resolved
         let text: String
@@ -114,7 +114,7 @@ enum CoordinatorPhoneAction {
         do {
             let route = try await SharedInboxRouting.resolveOrMint(
                 overrideConversationID: id,
-                settings: settings, store: store, awaitAccess: {}
+                settings: settings, store: store
             )
             guard route.snapshot.hasSameDispatchDestination(as: candidate.snapshot) else {
                 throw AppError.remoteAgentNotConfigured

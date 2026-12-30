@@ -15,9 +15,7 @@ final class CoordinatorForegroundTests: XCTestCase {
 
     private let group = UUID()
     private let store = ConversationStore(inMemory: true)
-    private let settings = SettingsManager(
-        dependencies: .inMemory(), proAccess: { ProAccessSnapshot(hasProAccess: true) }
-    )
+    private let settings = SettingsManager(dependencies: .inMemory())
     private let office = RemoteAgentRef.builtin(.openclaw)
     private let home = RemoteAgentRef.builtin(.hermes)
 
@@ -77,7 +75,7 @@ final class CoordinatorForegroundTests: XCTestCase {
                 XCTAssertFalse(review.acceptsHistory(nil))
                 XCTAssertTrue(review.acceptsHistory(history))
                 XCTAssertEqual(history.turns.map(\.content), expectedPrior.map { ConverseRequest.Content.text($0) })
-                let result = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+                let result = try await RemoteAgentClient().send(
                     backend: recipient.snapshot.backend, ref: recipient.ref, url: recipient.snapshot.url,
                     token: "", authScheme: .none, priorTurns: history.turns,
                     newUserText: text, fileServerReady: false,
@@ -143,7 +141,7 @@ final class CoordinatorForegroundTests: XCTestCase {
         // is off. A later change of endpoint withdraws both permissions.
         await settings.setCoordinatorEnabled(false)
         let direct = try await SharedInboxRouting.resolveOrMint(
-            overrideConversationID: task.conversationID, settings: settings, store: store, awaitAccess: {}
+            overrideConversationID: task.conversationID, settings: settings, store: store
         )
         XCTAssertEqual(direct.conversationID, task.conversationID)
         let validBefore = await directCheck()
@@ -166,7 +164,7 @@ final class CoordinatorForegroundTests: XCTestCase {
         XCTAssertFalse(validAfter)
         do {
             _ = try await SharedInboxRouting.resolveOrMint(
-                overrideConversationID: task.conversationID, settings: settings, store: store, awaitAccess: {}
+                overrideConversationID: task.conversationID, settings: settings, store: store
             )
             XCTFail("Opening the task directly must enforce its original destination.")
         } catch AppError.remoteAgentNotConfigured {}
@@ -250,10 +248,9 @@ final class CoordinatorForegroundTests: XCTestCase {
             owner.current = false
             let live = await review.canDispatch(afterAppending: user.id)
             XCTAssertTrue(live)
-            let client = RemoteAgentClient { [settings, home] _ in
-                await settings.setCoordinatorProfile(CoordinatorProfile(), for: home)
-                return true
-            }
+            // The gateway role changes after acceptance, before transport validates it.
+            await settings.setCoordinatorProfile(CoordinatorProfile(), for: home)
+            let client = RemoteAgentClient()
             do {
                 _ = try await client.send(
                     backend: scout.snapshot.backend, ref: scout.ref, url: scout.snapshot.url,

@@ -218,9 +218,8 @@ final class WatchDraftMintTests: XCTestCase {
 
     // Coordinator receives its own phone-confirmed recipient. Its next step
     // must not depend on the currently active thread or an ordinary Ask hint.
-    private func coordinatorFixture(pro: Bool = true) throws -> (WatchSettingsReader, CoordinatorVoiceOption) {
-        let reader = WatchSettingsReader(dependencies: .inMemory(),
-                                         proAccess: { ProAccessSnapshot(hasProAccess: pro) })
+    private func coordinatorFixture() throws -> (WatchSettingsReader, CoordinatorVoiceOption) {
+        let reader = WatchSettingsReader(dependencies: .inMemory())
         let url = try XCTUnwrap(URL(string: "https://office.example.invalid"))
         reader.updateRemoteAgent(backend: .hermes, url: url, fingerprint: nil, authScheme: .none,
                                  sessionID: nil, timestamp: 1)
@@ -433,16 +432,17 @@ final class WatchDraftMintTests: XCTestCase {
         XCTAssertEqual(service.state, .idle)
     }
 
-    func testCoordinatorCannotBorrowAnAskHintOrSendWithAnExpiredEntitlement() async throws {
+    func testCoordinatorCannotBorrowAnAskHintOrSendOnADisabledWatch() async throws {
         let (reader, recipient) = try coordinatorFixture()
-        let (expired, _) = try coordinatorFixture(pro: false)
+        let (disabled, _) = try coordinatorFixture()
+        disabled.updateFromContext([Constants.watchEnabledKey: false])
         reader.setPendingInAppNewConversationBackend("openclaw")
-        for settings in [reader, expired] {
+        for settings in [reader, disabled] {
             do {
                 _ = try await service.sendCoordinatorDraft("Check logs.", to: recipient, settings: settings) { _ in
                     XCTFail("No upload expected.")
                 }
-                XCTFail("An ordinary Ask or absent local entitlement must block admission.")
+                XCTFail("An ordinary Ask or a disabled Watch must block admission.")
             } catch AppError.remoteAgentNotConfigured {}
         }
         XCTAssertEqual(reader.peekPendingInAppNewConversationBackend(), "openclaw")

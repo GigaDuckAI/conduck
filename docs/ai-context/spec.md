@@ -29,7 +29,7 @@ Three parties exist, and keeping them straight explains almost every decision be
 
 - **The user's device.** Holds the conversation history, the settings, and the keys. Does the recording, the on-device speech recognition, the read-aloud, and the request assembly.
 - **The user's gateway.** A server *they* operate, reachable at all times, running the agent. It has the tools, the file system, the long-running jobs. It is not ours.
-- **Third parties the user chose.** A cloud speech provider, or a hosted model service, each under the user's own API key.
+- **Third parties the user chose.** A speech provider, routing model or hosted AI service that the user configures.
 
 We — the people who publish Conduck — are in none of those. There is no fourth party. That is not a promise about how we behave; it is a statement about what exists, and it is the reason most of the design looks the way it does.
 
@@ -41,7 +41,7 @@ Several words in this document carry a narrower sense here than they do elsewher
 
 ### There is no server of ours, and there never will be in this app
 
-No backend, no analytics, no telemetry, no crash reporting, no rate-limiting service, no health endpoint, no account system. **The app never makes a network request to anything we operate** — beyond Apple's own services, which are enumerated under "Data, secrets, and what leaves the device", every request goes to the AI the user configured, their speech provider, or their file server. The only publisher-operated destinations are website links the user has to tap, and a Send Feedback item that composes a mail carrying the app version, OS version and device model.
+No backend, no analytics, no telemetry, no crash reporting, no rate-limiting service, no health endpoint, no account system. **The app never makes a network request to anything we operate** — beyond Apple's own services, which are enumerated under "Data, secrets, and what leaves the device", every request goes to the user’s AI, routing model, speech provider or file server. The only publisher-operated destinations are website links the user has to tap, and a Send Feedback item that composes a mail carrying the app version, OS version and device model.
 
 It also never registers for remote notifications and holds no push token; every notification it posts is local. The push entitlement and remote-notification background mode exist only because iCloud sync uses a silent push under the hood. macOS reads that entitlement under its own key. The Mac can still lag by minutes: Apple's push service may hold its sync notifications until the Mac next checks in.
 
@@ -409,7 +409,7 @@ Treating the two as interchangeable is the single most consequential mistake ava
 
 ### The published repository is the whole application
 
-All functional code, including purchases and access policy, is public. Official builds add private art, identity, signing, the CarPlay entitlement and the subscription product identifier. A community build compiles the CarPlay code and the purchase code alike, but with no entitlement the car scene never activates and with no product identifier nothing is offered for sale; source users may modify limits.
+All features are public and free. Official builds add private art, identity, signing and the CarPlay entitlement. Community builds compile the same CarPlay code, which needs the entitlement to activate.
 
 ### The quick-capture trigger stays out of the app
 
@@ -441,11 +441,9 @@ The hard part is not sending it, it is knowing when not to. "No gateway is confi
 
 **Residual, accepted:** a forget performed on iPad or Mac does not reach the wrist, because the paired iPhone is the only courier and it never witnessed the intent.
 
-### Allowances govern new activity, never whether existing data can be read
+### Projects and gateways have no plan limits
 
-The free plan caps how many self-hosted and custom gateways a device keeps configured, bounded by `Constants.maxConfiguredGateways`, and how many Work projects are active at once, bounded by `Constants.maxActiveWorkProjects`. A gateway counts from the moment it is saved, whether or not its credential is readable here, because an unreadable key may merely be still syncing. Hosted models are exempt. Conduck Pro lifts both limits, and only a transaction Apple has verified grants it, signed grace periods included; no preference, local or synced, can.
-
-Going above an allowance never locks anything that exists. The user chooses what stays active: projects not chosen are archived with their materials intact, and gateways not chosen keep their configuration and credentials, so choosing them later costs nothing. Everything stays readable and exportable, a dispatched reply still lands, and a device that comes back online over the allowance loses nothing. Access is a signed deadline re-read on every check, so an offline device keeps Pro until it passes, and a failed status read leaves a still-valid grace deadline standing rather than revoking it. When the store cannot be reached, no price is invented and no purchase button is drawn.
+A device can use every configured gateway with valid credentials or explicit keyless authentication. Legacy plan selections are ignored. Project archives record user intent and survive upgrades. Restoring a project never requires archiving another.
 
 ### Work captures stay inert until an explicit project handoff
 
@@ -526,7 +524,7 @@ Two smaller rules about audio on disk, easily undone:
 - **Scratch files must carry a filename prefix the sweeper recognises.** Without one a file is not merely unswept but unreclaimable — no rule broad enough to catch it could spare other frameworks' files in the same shared directory. That mistake has been made three times, so a test scans for it.
 - **Capture filenames are random, not timestamped, and the sweeper logs nothing.** The names contain nothing sensitive, but a listing of timestamps would disclose when the user was recording.
 
-**Outbound traffic** goes to Apple — the private iCloud mirror, the key-value store, and the on-device speech-model download — and otherwise to exactly three destinations, all chosen and paid for by the user: their speech provider, the AI they configured, and a gateway's file server where it has one. Attachments sent to a file server keep their metadata; the copy sent inline is downsized with metadata stripped.
+**Outbound traffic** goes to Apple — the private iCloud mirror, the key-value store, and the on-device speech-model download — and to the user’s chosen speech provider, optional routing model, AI and file server. Attachments sent to a file server keep their metadata; the copy sent inline is downsized with metadata stripped.
 
 One non-obvious threat: the audio package brings in a model-hub client and a machine-learning runtime transitively, so code capable of fetching a model from a third-party host **is compiled into the shipped binary**. Nothing calls it: the voice-activity model is loaded from the app bundle, and a missing resource fails the CarPlay session closed rather than fetching one. The guarantee is a property of the call graph, not the dependency list, which is why "make it degrade gracefully" is the wrong instinct: it would mean a silent third-party request from someone's car.
 

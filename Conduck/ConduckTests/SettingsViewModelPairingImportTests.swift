@@ -222,67 +222,33 @@ final class SettingsViewModelPairingImportTests: XCTestCase {
         )
     }
 
-    func testPlanCustomPayloadBlockedAtCap() async throws {
-        for index in 0..<Constants.maxConfiguredGateways {
-            _ = await SettingsManager.shared.upsertCustomGateway(
-                CustomGateway(id: UUID(), name: "Saved \(index)")
-            )
-        }
+    func testPairingSeveralCustomGatewaysAndABuiltinPreservesExistingRoutes() async throws {
         let vm = await makeVM()
-        let payload = try makePayload(kind: "custom", name: "Home LLM")
-        let plan = await vm.planPairingImport(payload, lockedTarget: nil)
-        XCTAssertEqual(plan, .blocked(.customGatewayCapReached))
-    }
-
-    func testUnsavedDraftsConsumeNoGatewaySlots() async throws {
-        let vm = await makeVM()
-        for _ in 0...Constants.maxConfiguredGateways {
-            XCTAssertNotNil(vm.newCustomGatewayDraftID())
-        }
-        let payload = try makePayload(kind: "custom", name: "Home LLM")
-        let plan = await vm.planPairingImport(payload, lockedTarget: nil)
-        guard case .ready = plan else { return XCTFail("Unsaved drafts must not occupy the allowance") }
-        let stored = await SettingsManager.shared.remoteAgentInventory()
-        XCTAssertTrue(stored.allowanceRefs.isEmpty)
-    }
-
-    func testBuiltinPairingAtCapIsBlockedAndExecutionLeavesEverySlotUntouched() async throws {
-        let vm = await makeVM() // deliberately stale while another window fills capacity
         vm.editorHasUnsavedChanges = true
-        for index in 0..<Constants.maxConfiguredGateways {
-            _ = await SettingsManager.shared.upsertCustomGateway(
-                CustomGateway(id: UUID(), name: "Saved \(index)")
+        var refs: [RemoteAgentRef] = []
+        for index in 0..<4 {
+            let payload = try makePayload(
+                kind: "custom", name: "Server \(index)", url: "https://server-\(index).example.test",
+                auth: "none", token: nil
             )
+            let plan = await vm.planPairingImport(payload, lockedTarget: nil)
+            guard case .ready(let target) = plan, case .custom = target else {
+                return XCTFail("Expected a fresh custom draft")
+            }
+            let beforeReview = await SettingsManager.shared.customGateways()
+            XCTAssertEqual(beforeReview.map(\.ref), refs, "Planning an import must leave the saved roster untouched")
+            let outcome = await vm.executePairingImportWithResolvedTrust(payload, target: target)
+            XCTAssertEqual(outcome, .committed)
+            refs.append(target)
         }
-        await SettingsManager.shared.setDefaultRemoteAgentRef(.builtin(.openrouter))
-        await SettingsManager.shared.setRemoteAgentActiveSession("session-before-refusal")
-        // A file-server-only residue is not a configured gateway definition.
-        // Refusing a new gateway must not overwrite these unrelated saved slots.
-        await SettingsManager.shared.setFileServerURL(URL(string: "https://existing-files.example.test")!, for: hermes)
-        await SettingsManager.shared.setFileServerCertFingerprint(String(repeating: "b", count: 64), for: hermes)
-        try await SettingsManager.shared.setFileServerCredential("existing-file-key", for: hermes)
-        let payload = try makePayload(
-            kind: "hermes", url: "https://new-gateway.example.test", token: "new-gateway-key",
-            fileServer: ["url": "https://new-files.example.test", "credential": "new-file-key"],
-            transport: "tailscale"
-        )
+
+        let payload = try makePayload(kind: "hermes", url: "https://hermes.example.test", auth: "none", token: nil)
         let plan = await vm.planPairingImport(payload, lockedTarget: hermes)
-        XCTAssertEqual(plan, .blocked(.customGatewayCapReached))
-        let beforeLocal = defaults.dictionaryRepresentation() as NSDictionary
-        let beforeCloud = TestStores.kvs.dictionaryRepresentation() as NSDictionary
-        let outcome = await vm.executePairingImport(
-            payload, target: hermes,
-            resolvedGatewayPin: String(repeating: "a", count: 64), resolvedFileServerPin: nil
-        )
-        XCTAssertEqual(outcome, .upgradeRequired)
-        XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, beforeLocal)
-        XCTAssertEqual(TestStores.kvs.dictionaryRepresentation() as NSDictionary, beforeCloud)
-        let token = await SettingsManager.shared.getRemoteAgentToken(for: hermes)
-        let credential = await SettingsManager.shared.getFileServerCredential(for: hermes)
-        XCTAssertNil(token)
-        XCTAssertEqual(credential, "existing-file-key")
-        XCTAssertNil(vm.remoteAgentCommitEpoch[hermes])
-        XCTAssertEqual(vm.remoteAgentValidationStates[hermes], .invalid(message: SettingsViewModel.gatewayLimitMessage))
+        XCTAssertEqual(plan, .ready(target: hermes))
+        let outcome = await vm.executePairingImportWithResolvedTrust(payload, target: hermes)
+        XCTAssertEqual(outcome, .committed)
+        XCTAssertEqual(vm.configuredRemoteAgentRefSet, Set(refs + [hermes]))
+        XCTAssertEqual(vm.defaultRemoteAgentRef, refs[0])
     }
 
     func testPlanLockedBuiltinRejectsOtherBuiltinPayload() async throws {
@@ -310,9 +276,7 @@ final class SettingsViewModelPairingImportTests: XCTestCase {
 
     func testPlanLockedCustomReusesThatRefWithoutMinting() async throws {
         let vm = await makeVM()
-        guard let id = vm.newCustomGatewayDraftID() else {
-            return XCTFail("Expected a fresh VM to mint a custom draft below the cap.")
-        }
+        let id = vm.newCustomGatewayDraftID()
         let lockedRef = RemoteAgentRef.custom(id)
         let rosterCountBefore = vm.customGateways.count
 
@@ -446,7 +410,7 @@ final class SettingsViewModelPairingImportTests: XCTestCase {
                                          fileServer: nil, transport: nil)
             let outcome = await vm.executePairingImportWithResolvedTrust(payload, target: openclaw)
             XCTAssertEqual(outcome, .failed)
-            let saved = await settings.remoteAgentConfigurationSnapshot(for: openclaw)
+            let saved = await settings.remoteAgentSnapshot(for: openclaw)
             XCTAssertEqual(saved?.url, oldURL)
             XCTAssertTrue(saved?.token == "original-test-value")
         }
@@ -455,7 +419,7 @@ final class SettingsViewModelPairingImportTests: XCTestCase {
                                           token: "  replacement-test-value  ")
         let outcome = await vm.executePairingImportWithResolvedTrust(replacement, target: openclaw)
         XCTAssertEqual(outcome, .committed)
-        let saved = await settings.remoteAgentConfigurationSnapshot(for: openclaw)
+        let saved = await settings.remoteAgentSnapshot(for: openclaw)
         XCTAssertEqual(saved?.url, newURL)
         XCTAssertTrue(saved?.token == "replacement-test-value")
 

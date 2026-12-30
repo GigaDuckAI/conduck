@@ -15,7 +15,7 @@ enum CoordinatorDispatch {
     private static var preparing = Set<UUID>()
 
     /// Direct child sends and manual retries use the original physical
-    /// destination too. No routing consultation or Pro entitlement is needed
+    /// destination too. No routing consultation is needed
     /// to use a task as an ordinary direct conversation.
     static func directCheck(
         for row: ConversationRecord, to snapshot: SettingsManager.RemoteAgentSnapshot,

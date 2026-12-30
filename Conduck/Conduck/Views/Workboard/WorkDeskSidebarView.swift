@@ -180,8 +180,7 @@ struct WorkDeskSidebarView: View {
 }
 
 /// The same archive/restore intent is available beside project identity in the
-/// sidebar, tray and folder menus. A refused restore routes the retained host
-/// to the shared Pro sheet without deleting content or dismissing the project.
+/// sidebar, tray and folder menus.
 struct WorkDeskProjectArchiveButton: View {
     let project: WorkDeskProjectRecord
     let organization: WorkDeskOrganization

@@ -56,7 +56,6 @@ private class WatchNotificationDelegate: NSObject, UNUserNotificationCenterDeleg
 
 @main
 struct ConduckWatchApp: App {
-    @Environment(\.scenePhase) private var scenePhase
     private let notificationDelegate = WatchNotificationDelegate()
     @State private var hasIdentity: Bool
     @State private var showOnboarding: Bool
@@ -217,10 +216,6 @@ struct ConduckWatchApp: App {
             }
             .environment(\.locale, AppLanguageStore.shared.language.locale)
             .modifier(CoordinatorWatchResultHost())
-            .task { ProSubscriptionStore.shared.start() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await ProSubscriptionStore.shared.refresh() } }
-            }
             .task {
                 // Non-blocking background identity resolution
                 if let _ = await WatchIdentityResolver.shared.resolveInBackground() {

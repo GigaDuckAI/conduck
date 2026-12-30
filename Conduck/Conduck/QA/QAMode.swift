@@ -1258,10 +1258,7 @@ enum QAMode {
         ]
     }
 
-    /// Three folders — the free plan's full allowance
-    /// (`Constants.maxActiveWorkProjects`), so the capture runs as a free
-    /// install with no subscription state and no plan banner. "Website
-    /// refresh" matches the example the in-app Work tour names, so a person
+    /// "Website refresh" matches the example the in-app Work tour names, so a person
     /// who saw the tour recognises the desk; the other two are deliberately
     /// not all work, because a personal desk is not a task tracker and the
     /// colours have to earn their variety.

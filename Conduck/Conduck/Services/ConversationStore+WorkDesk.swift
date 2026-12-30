@@ -13,9 +13,6 @@
 // row is inserted or normalized, then save the positions as one transaction.
 // Initial capture placement reuses these metadata rows inside the material's
 // own transaction; it never adds another owner or another publication step.
-// Creation and restoration count canonical active projects inside the same
-// serialized/file-locked write as insertion. Sync may import extra projects;
-// they remain intact and usable, while subsequent slot-consuming writes fail.
 
 import Foundation
 import CoreData
@@ -29,7 +26,6 @@ extension ConversationStore {
     /// preserve it just as a replay preserves the placement of an existing card.
     nonisolated static func placeNewDeskCapture(
         _ materialID: UUID, projectID: UUID, isVerifiedProjectResult: Bool = false,
-        access: ProAccessSnapshot,
         in context: NSManagedObjectContext
     ) throws {
         let placements = try deskRows("WorkDeskPlacement", key: "materialID", id: materialID, in: context)
@@ -40,38 +36,20 @@ extension ConversationStore {
             // in this same transaction. Archiving cannot suppress a late reply.
             _ = try liveDeskProjectRows(projectID, in: context)
         } else {
-            try requireActiveDeskProject(projectID, access: access, in: context)
+            try requireActiveDeskProject(projectID, in: context)
         }
         try assignDeskMaterials([materialID], projectID: projectID, in: context)
-    }
-
-    nonisolated static func validateProjectConversationDestination(
-        _ projectID: UUID, access: ProAccessSnapshot, in context: NSManagedObjectContext
-    ) throws {
-        try requireActiveDeskProject(projectID, access: access, in: context)
     }
 
     /// A reviewed handoff can outlive its project's active status. Refuse it
     /// before uploading files; conversation insertion rechecks inside its write.
     func validateWorkDeskProjectActivity(projectID: UUID) async throws {
-        if usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         try await ensureLoaded()
         let lease = try await newReadContextLease()
         defer { lease.finish() }
         let context = lease.context
         try await context.perform {
-            try Self.validateProjectConversationDestination(projectID, access: self.proAccessProvider(), in: context)
-        }
-    }
-
-    /// Already-created conversations remain readable and accepted replies can
-    /// finish. A fresh user turn in an over-limit active project waits while
-    /// the person has not chosen their free active set or verified Pro access.
-    nonisolated static func validateWorkDeskProjectSelection(
-        _ projectID: UUID, access: ProAccessSnapshot, in context: NSManagedObjectContext
-    ) throws {
-        if try workDeskProjectSelectionIsRequired(projectID, access: access, in: context) {
-            throw WorkDeskStoreError.projectSelectionRequired
+            try Self.requireActiveDeskProject(projectID, in: context)
         }
     }
 
@@ -106,12 +84,10 @@ extension ConversationStore {
     }
 
     func workProjectThreadMark(conversationID: UUID) async throws -> WorkProjectThreadMark {
-        if usesSharedProAccess { await ProSubscriptionStore.shared.awaitInitialAccess() }
         try await ensureLoaded()
         let contextLease = try await newReadContextLease()
         defer { contextLease.finish() }
         let context = contextLease.context
-        let access = proAccessProvider()
         return try await context.perform { [context] in
             let request = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
             request.predicate = NSPredicate(format: "id == %@", conversationID as CVarArg)
@@ -120,11 +96,7 @@ extension ConversationStore {
             let projectID = row.entity.attributesByName["projectID"] == nil
                 ? nil : row.value(forKey: "projectID") as? UUID
             let resolution = try Self.workProjectMarks(in: context).resolve(projectID)
-            var refusal: WorkProjectAccessError?
-            if let mark = resolution.liveMark {
-                refusal = try Self.workDeskProjectActivityError(mark.id, access: access, in: context)
-            }
-            return WorkProjectThreadMark(resolution: resolution, refusal: refusal)
+            return WorkProjectThreadMark(resolution: resolution, refusal: resolution.liveMark?.isArchived == true ? .archived : nil)
         }
     }
 
@@ -323,12 +295,8 @@ extension ConversationStore {
             )
             guard placements.isEmpty else { return false }
             if try Self.resolvedDeskProjectID(projectID, in: context) == nil { return true }
-            if try Self.deskRows("WorkDeskProject", key: "id", id: projectID, in: context)
-                .first?.value(forKey: "archivedAt") != nil { return true }
-            do {
-                try Self.validateWorkDeskProjectSelection(projectID, access: self.proAccessProvider(), in: context)
-                return false
-            } catch WorkDeskStoreError.projectSelectionRequired { return true }
+            return try Self.deskRows("WorkDeskProject", key: "id", id: projectID, in: context)
+                .first?.value(forKey: "archivedAt") != nil
         }
     }
 
@@ -381,7 +349,7 @@ extension ConversationStore {
                 vaultKeys = try Self.applyReviewedProjectDeletion(review, deleteMaterials: deleteMaterials, in: context,
                     afterValidation: afterValidation)
             }
-            try Self.applyDeskMutation(mutation, access: self.proAccessProvider(), in: context)
+            try Self.applyDeskMutation(mutation, in: context)
             let changed = context.hasChanges
             if changed { try context.save() }
             var snapshot = try Self.deskOrganization(in: context)
@@ -417,15 +385,15 @@ extension ConversationStore {
     }
 
     private nonisolated static func applyDeskMutation(
-        _ mutation: WorkDeskMutation, access: ProAccessSnapshot = .init(), in context: NSManagedObjectContext
+        _ mutation: WorkDeskMutation, in context: NSManagedObjectContext
     ) throws {
         switch mutation {
         case let .createProjectFrom(project, materialIDs, source, expected, automaticallyAssignColor):
-            try applyDeskMutation(.createProject(project, materialIDs: [], automaticallyAssignColor: automaticallyAssignColor), access: access, in: context)
+            try applyDeskMutation(.createProject(project, materialIDs: [], automaticallyAssignColor: automaticallyAssignColor), in: context)
             try applyDeskLocationMutation(.moveLocations(materialIDs: materialIDs, from: source, to: .project(project.id),
-                                                        positions: [:], expected: expected), access: access, in: context)
+                                                        positions: [:], expected: expected), in: context)
         case .moveLocations, .addLocations, .removeLocations, .positionLocations, .restoreLocations, .reorderLocations, .moveAndReorderLocations:
-            try applyDeskLocationMutation(mutation, access: access, in: context)
+            try applyDeskLocationMutation(mutation, in: context)
         case .deleteReviewedProject:
             // Validated and applied before this metadata-only switch.
             break
@@ -435,9 +403,6 @@ extension ConversationStore {
             guard try deskRows("WorkDeskProject", key: "id", id: project.id, in: context).isEmpty else {
                 throw WorkDeskStoreError.identifierCollision
             }
-            // A caller cannot bypass the allowance by creating an archived
-            // record directly. Every new project starts active.
-            try requireAvailableDeskProjectSlot(access: access, in: context)
             let color = automaticallyAssignColor
                 ? WorkDeskProjectColor.leastUsed(in: try deskOrganization(in: context).projects.map(\.color))
                 : project.color
@@ -453,8 +418,6 @@ extension ConversationStore {
             setDeskPoint(project.position, on: row)
             try assignDeskMaterials(materialIDs, projectID: project.id, in: context)
         case let .archiveProject(id, isArchived):
-            // Validate without normalizing duplicates: a refused restoration
-            // must not modify even an older physical duplicate row.
             let rows = try deskRows("WorkDeskProject", key: "id", id: id, in: context)
             guard !rows.isEmpty, !rows.contains(where: { $0.value(forKey: "deletedAt") != nil }),
                   rows.contains(where: { $0.value(forKey: "title") as? String != nil }) else {
@@ -462,25 +425,9 @@ extension ConversationStore {
             }
             let archived = rows.first?.value(forKey: "archivedAt") != nil
             guard archived != isArchived else { break }
-            if !isArchived { try requireAvailableDeskProjectSlot(access: access, in: context) }
             normalizeDeskDuplicates(rows)
             let archivedAt: Date? = isArchived ? Date() : nil
             editDeskRows(rows) { $0.setValue(archivedAt, forKey: "archivedAt") }
-        case let .selectFreeProjects(keeping, expectedActiveProjectIDs):
-            let activeIDs = Set(try deskOrganization(in: context).projects.filter { !$0.isArchived }.map(\.id))
-            guard !access.hasProAccess,
-                  activeIDs.count > Constants.maxActiveWorkProjects,
-                  keeping.count <= Constants.maxActiveWorkProjects,
-                  keeping.isSubset(of: activeIDs), activeIDs == expectedActiveProjectIDs else {
-                throw WorkDeskStoreError.projectSelectionChanged
-            }
-            // Only the explicit confirmation reaches here. Zero selected is
-            // valid: the person may choose to archive all completed projects.
-            let archivedAt = Date()
-            for id in activeIDs.subtracting(keeping) {
-                let rows = try liveDeskProjectRows(id, in: context)
-                editDeskRows(rows) { $0.setValue(archivedAt, forKey: "archivedAt") }
-            }
         case let .updateProject(id, title, brief, preferredGatewayRef, expectedUpdatedAt):
             try validateDeskText(title: title, brief: brief)
             let rows = try liveDeskProjectRows(id, in: context)
@@ -540,7 +487,7 @@ extension ConversationStore {
                 try writeDeskLocationState(materialID: materialID, desired: remaining, previous: locations, in: context)
             }
         case let .assign(materialIDs, projectID):
-            if let projectID { try requireActiveDeskProject(projectID, access: access, in: context) }
+            if let projectID { try requireActiveDeskProject(projectID, in: context) }
             try requireDeskMaterials(materialIDs, in: context)
             try assignDeskMaterials(materialIDs, projectID: projectID, in: context)
         case let .moveMaterial(id, position):
@@ -774,22 +721,11 @@ extension ConversationStore {
     }
 
     nonisolated static func requireActiveDeskProject(
-        _ id: UUID, access: ProAccessSnapshot, in context: NSManagedObjectContext
+        _ id: UUID, in context: NSManagedObjectContext
     ) throws {
         let rows = try liveDeskProjectRows(id, in: context)
         guard rows.first?.value(forKey: "archivedAt") == nil else {
             throw WorkDeskStoreError.projectArchived
-        }
-        try validateWorkDeskProjectSelection(id, access: access, in: context)
-    }
-
-    private nonisolated static func requireAvailableDeskProjectSlot(access: ProAccessSnapshot, in context: NSManagedObjectContext) throws {
-        guard !access.hasProAccess else { return }
-        // Counting the resolved snapshot deduplicates CloudKit rows and honors
-        // tombstones. Archived projects still resolve their materials normally.
-        let activeCount = try deskOrganization(in: context).projects.filter { !$0.isArchived }.count
-        guard activeCount < Constants.maxActiveWorkProjects else {
-            throw WorkDeskStoreError.activeProjectLimitReached
         }
     }
 

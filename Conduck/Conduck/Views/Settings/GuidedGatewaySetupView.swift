@@ -91,8 +91,6 @@
 //  guided branches. Hand-editing a URL/token stays reachable OUTSIDE the guide —
 //  the primer's "Set up manually" (`onPrimerManual`) and the Personal AI list's
 //  gateway rows / "+ Add custom gateway" — so the guide never competes with itself.
-//  Full gateway allowance disables new self-hosted/custom setup with a visible
-//  explanation. Existing built-ins remain editable and OpenRouter stays available.
 //
 //  Presentation is the CALLER's job: `.fullScreenCover` on iOS, a FULL-SCREEN
 //  overlay on macOS. This view only builds the content + provides Close/Done
@@ -107,7 +105,6 @@ struct GuidedGatewaySetupView: View {
     /// The LIVE Settings view-model — passed through to every step view so saves
     /// reflect in the Settings screen behind the sheet (never a fresh VM).
     @Bindable var viewModel: SettingsViewModel
-    @State private var planFlow = GatewayPlanFlow()
 
     /// Where to start. `nil`/`.later` opens the primer (when `showPrimer`) or the
     /// chooser; a concrete path jumps straight to that lane's first step (skipping
@@ -129,10 +126,6 @@ struct GuidedGatewaySetupView: View {
     /// (non-optional) so a missing wiring is a compile error, not a silent
     /// "mark seen + stuck on the primer".
     let onPrimerManual: () -> Void
-
-    /// Whether the custom lane is offered on the chooser. `false` when the caller
-    /// has filled the configured-gateway allowance. The disabled card explains it.
-    let customLaneAvailable: Bool
 
     /// Which screen is showing. The primer (step 0) precedes the chooser for an
     /// eligible unconfigured first-timer; otherwise the chooser is the entry point
@@ -191,15 +184,13 @@ struct GuidedGatewaySetupView: View {
         initialPath: GatewayPath?,
         onDismiss: @escaping () -> Void,
         onPrimerManual: @escaping () -> Void,
-        showPrimer: Bool = false,
-        customLaneAvailable: Bool = true
+        showPrimer: Bool = false
     ) {
         self.viewModel = viewModel
         self.initialPath = initialPath
         self.showPrimer = showPrimer
         self.onDismiss = onDismiss
         self.onPrimerManual = onPrimerManual
-        self.customLaneAvailable = customLaneAvailable
         _step = State(initialValue: GuidedGatewaySetupView.initialStep(initialPath: initialPath, showPrimer: showPrimer))
     }
 
@@ -377,7 +368,6 @@ struct GuidedGatewaySetupView: View {
         // `SettingsViewModel.remoteAgentCommitEpoch` (bumped inside
         // `saveRemoteAgent`, so it covers this sheet AND the hosted-model step),
         // not from a callback this view would have to relay.
-        .gatewayPlanSheets(viewModel: viewModel, flow: planFlow)
         .sheet(isPresented: $showingPairingImport, onDismiss: {
             // Advance to success ONLY on a verified connection (`connectedRef`),
             // carrying the ref so the success screen names the gateway + its
@@ -420,21 +410,9 @@ struct GuidedGatewaySetupView: View {
             )
 
         case .chooser:
-            // The "where does your AI live?" fork. Full-agent / custom push that
-            // lane's fork step IN this sheet; hosted pushes the hosted step. The
-            // Custom card is disabled when the configured allowance is full.
-            // The live snapshot also catches changes since presentation. Bailing out is the sheet's
-            // top-trailing Close — the chooser carries no "set up later" link.
             GatewayChooserStepView(
-                onFullAgent: {
-                    if viewModel.canConfigureRemoteAgent(.builtin(.openclaw))
-                        || viewModel.canConfigureRemoteAgent(.builtin(.hermes)) { goTo(.fork(.fullAgent)) }
-                    else { planFlow.showingUpgrade = true }
-                },
-                onCustom: {
-                    if viewModel.canAddConfiguredGateway { goTo(.fork(.custom)) }
-                    else { planFlow.showingUpgrade = true }
-                },
+                onFullAgent: { goTo(.fork(.fullAgent)) },
+                onCustom: { goTo(.fork(.custom)) },
                 onHostedModel: { goTo(.hostedModel) }
             )
 

@@ -140,7 +140,6 @@ nonisolated struct CoordinatorVoiceWire: Codable, Sendable {
 enum CoordinatorConsultation {
     #if os(watchOS)
     static func advice(_ query: CoordinatorVoiceQuery) async throws -> CoordinatorVoiceAdvice {
-        guard ProSubscriptionStore.shared.hasProAccess else { throw CoordinatorVoiceProblem.setup }
         do {
             try await WatchWorkTextRelay.awaitSessionActivation(
                 isActivated: { WCSession.default.activationState == .activated },
@@ -236,7 +235,6 @@ enum CoordinatorConsultation {
 
     #if os(iOS)
     static func respond(to packet: CoordinatorVoiceWire) async -> [String: Any] {
-        await ProSubscriptionStore.shared.awaitInitialAccess(maximumWait: .seconds(2))
         do {
             let authorized: @MainActor () -> Bool = {
                 packet.isCurrent() && PhoneSessionManager.shared.isWatchEnabled

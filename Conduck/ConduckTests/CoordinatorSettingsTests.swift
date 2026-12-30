@@ -13,8 +13,8 @@ final class CoordinatorSettingsTests: XCTestCase {
     private let address = URL(string: "https://agent.example.test")!
     private let profile = CoordinatorProfile(included: true, capabilities: [.code], notes: "Build logs")
 
-    private func makeManager(_ dependencies: SettingsDependencies = .inMemory(), pro: Bool = true) -> SettingsManager {
-        SettingsManager(dependencies: dependencies, proAccess: { ProAccessSnapshot(hasProAccess: pro) })
+    private func makeManager(_ dependencies: SettingsDependencies = .inMemory()) -> SettingsManager {
+        SettingsManager(dependencies: dependencies)
     }
 
     #if os(iOS)
@@ -34,8 +34,6 @@ final class CoordinatorSettingsTests: XCTestCase {
         XCTAssertTrue(replies)
         XCTAssertFalse(prompts)
         XCTAssertNil(cloud.object(forKey: SettingsManager.coordinatorShortRepliesKey))
-        let free = await makeManager(local, pro: false).coordinatorSpeaksShortReplies()
-        XCTAssertFalse(free)
         await reopened.setCoordinatorEnabled(false)
         await reopened.setCoordinatorEnabled(true)
         let reset = await reopened.coordinatorSpeaksShortReplies()
@@ -85,7 +83,7 @@ final class CoordinatorSettingsTests: XCTestCase {
         XCTAssertEqual(active, captureID)
     }
 
-    func testSingleDraftConsentAndDisabledOrFreeSettingsCannotArmAutomaticDelivery() async {
+    func testSingleDraftConsentAndDisabledSettingsCannotArmAutomaticDelivery() async {
         let local = SettingsDependencies.inMemory()
         local.defaults.set(true, forKey: "coordinator.enabled")
         local.defaults.set(true, forKey: "coordinator.speakPrompts")
@@ -96,9 +94,6 @@ final class CoordinatorSettingsTests: XCTestCase {
         XCTAssertFalse(upgraded.enabled)
 
         await settings.setCoordinatorEnabled(true)
-        let free = makeManager(local, pro: false)
-        await free.setCoordinatorAutomatic(true)
-        await free.setCoordinatorStartsHere(true)
         let initial = await settings.coordinatorRoster()
         let starts = await settings.coordinatorStartsHere()
         let speaks = await settings.coordinatorSpeaksPrompts()
@@ -109,7 +104,7 @@ final class CoordinatorSettingsTests: XCTestCase {
         await settings.setCoordinatorAutomatic(true)
         await settings.setCoordinatorStartsHere(true)
         await settings.setCoordinatorSpeaksPrompts(true)
-        await free.setCoordinatorEnabled(false)
+        await settings.setCoordinatorEnabled(false)
         await settings.setCoordinatorEnabled(true)
         let reenabled = await settings.coordinatorRoster()
         let opensMain = await settings.coordinatorStartsHere()
@@ -147,37 +142,28 @@ final class CoordinatorSettingsTests: XCTestCase {
         XCTAssertEqual(peer.candidates.map(\.profile), [CoordinatorProfile()])
     }
 
-    func testOnlyVerifiedProEnablesRoutingAndAnInactiveGatewayCannotParticipate() async {
-        let local = SettingsDependencies.inMemory()
-        let settings = makeManager(local, pro: false)
-        await settings.setRemoteAgentURL(address, for: agent)
-        await settings.setRemoteAgentAuthScheme(.none, for: agent)
-        await settings.setCoordinatorProfile(profile, for: agent)
-        await settings.setCoordinatorEnabled(true)
-        let free = await settings.coordinatorRoster()
-        XCTAssertFalse(free.enabled)
-        XCTAssertFalse(free.hasPro)
-        XCTAssertEqual(free.candidates.map(\.profile), [profile])
-
-        let paid = makeManager(local)
-        await paid.setCoordinatorEnabled(true)
-        for _ in 0..<Constants.maxConfiguredGateways {
-            let gateway = CustomGateway(id: UUID(), name: "Team")
-            await paid.upsertCustomGateway(gateway)
-            await paid.setRemoteAgentURL(address, for: gateway.ref)
-            await paid.setRemoteAgentAuthScheme(.none, for: gateway.ref)
+    @MainActor
+    func testCoordinatorIncludesEverySelectedGatewayOnlyAfterOptIn() async throws {
+        let settings = makeManager()
+        try await settings.setRemoteAgentToken("example-decisions", for: hosted)
+        for index in 1...4 {
+            let gateway = CustomGateway(id: UUID(), name: "Team \(index)")
+            await settings.upsertCustomGateway(gateway)
+            await settings.setRemoteAgentURL(address, for: gateway.ref)
+            await settings.setRemoteAgentAuthScheme(.none, for: gateway.ref)
+            await settings.setCoordinatorProfile(.init(included: true, notes: "Team \(index)"), for: gateway.ref)
         }
-        let paidRoster = await paid.coordinatorRoster()
-        XCTAssertTrue(paidRoster.hasPro)
-        XCTAssertEqual(paidRoster.candidates.count, Constants.maxConfiguredGateways + 1)
-        let chosen = await settings.chooseActiveRemoteAgents([agent])
-        XCTAssertTrue(chosen)
-        let expired = await settings.coordinatorRoster()
-        XCTAssertFalse(expired.hasPro)
-        XCTAssertEqual(expired.candidates.map(\.ref), [agent])
+        let initial = await settings.coordinatorRoster()
+        XCTAssertEqual(initial.issue, .disabled)
+        await settings.setCoordinatorEnabled(true)
+        let active = await settings.coordinatorRoster()
+        XCTAssertNil(active.issue)
+        XCTAssertEqual(active.eligible.count, 4)
+        XCTAssertFalse(active.automatic)
         await settings.setCoordinatorEnabled(false)
-        let disabled = await settings.coordinatorEnabled()
-        XCTAssertFalse(disabled)
+        let disabled = await settings.coordinatorRoster()
+        XCTAssertEqual(disabled.issue, .disabled)
+        XCTAssertFalse(active.stillMatches(disabled))
     }
 
     func testCoordinatorUsesTheGatewayKeyIndependentlyOfHostedChatAndSpeech() async throws {

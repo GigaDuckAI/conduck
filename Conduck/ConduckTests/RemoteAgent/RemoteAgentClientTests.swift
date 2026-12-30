@@ -63,7 +63,7 @@ final class RemoteAgentClientTests: XCTestCase {
             return (response, Data(payload.utf8))
         }
         var previews: [String] = []
-        let reply = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+        let reply = try await RemoteAgentClient().send(
             backend: .openrouter, ref: .builtin(.openrouter), url: baseURL, token: token,
             model: "fixture", newUserText: "Where?", fileServerReady: false,
             transport: .unevaluated(session: session), onReplyDelta: { previews.append($0) })
@@ -84,7 +84,7 @@ final class RemoteAgentClientTests: XCTestCase {
                                            headerFields: ["Content-Type": "application/json"])!
             return (response, Data(#"{"choices":[{"message":{"content":"single reply"}}]}"#.utf8))
         }
-        let reply = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+        let reply = try await RemoteAgentClient().send(
             backend: .openclaw, ref: .custom(UUID()), url: baseURL, token: token,
             newUserText: "Question", fileServerReady: false, transport: .unevaluated(session: session),
             onReplyDelta: { _ in XCTFail("JSON must stay on the complete reply path") })
@@ -101,7 +101,7 @@ final class RemoteAgentClientTests: XCTestCase {
             return (response, Data(#"{"error":{"message":"stream is not supported."}}"#.utf8))
         }
         do {
-            _ = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            _ = try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .custom(UUID()), url: baseURL, token: token,
                 newUserText: "Question", newUserImageDataURIs: ["data:image/jpeg;base64,AA=="],
                 fileServerReady: false, transport: .unevaluated(session: session),
@@ -125,7 +125,7 @@ final class RemoteAgentClientTests: XCTestCase {
             return (response, Data("data: {\"choices\":[{\"delta\":{\"content\":\"unfinished\"}}]}\n\n".utf8))
         }
         do {
-            _ = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            _ = try await RemoteAgentClient().send(
                 backend: .hermes, ref: .builtin(.hermes), url: baseURL, token: token,
                 newUserText: "Question", fileServerReady: false,
                 transport: .unevaluated(session: session), onReplyDelta: { _ in })
@@ -162,7 +162,7 @@ final class RemoteAgentClientTests: XCTestCase {
             .init(role: "assistant", content: "first answer"),
         ]
 
-        let reply = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+        let reply = try await RemoteAgentClient().send(
             backend: .openclaw, ref: .builtin(.openclaw),
             url: baseURL,
             token: token,
@@ -219,7 +219,7 @@ final class RemoteAgentClientTests: XCTestCase {
             return (response, Data(payload.utf8))
         }
 
-        let reply = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+        let reply = try await RemoteAgentClient().send(
             backend: .hermes, ref: .builtin(.hermes),
             url: baseURL,
             token: token,
@@ -263,7 +263,7 @@ final class RemoteAgentClientTests: XCTestCase {
             .init(role: i.isMultiple(of: 2) ? "user" : "assistant", content: "turn \(i)")
         }
 
-        _ = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+        _ = try await RemoteAgentClient().send(
             backend: .openclaw, ref: .builtin(.openclaw),
             url: baseURL,
             token: token,
@@ -296,7 +296,7 @@ final class RemoteAgentClientTests: XCTestCase {
         }
 
         await assertThrowsAppError(.remoteAgentAuthFailed) {
-            try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .builtin(.openclaw), url: self.baseURL, token: self.token,
                 newUserText: "hi", fileServerReady: false,
                 transport: .unevaluated(session: self.session)
@@ -311,7 +311,7 @@ final class RemoteAgentClientTests: XCTestCase {
         }
 
         await assertThrowsAppError(.remoteAgentServerError) {
-            try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .builtin(.openclaw), url: self.baseURL, token: self.token,
                 newUserText: "hi", fileServerReady: false,
                 transport: .unevaluated(session: self.session)
@@ -327,7 +327,7 @@ final class RemoteAgentClientTests: XCTestCase {
         }
 
         await assertThrowsAppError(.remoteAgentInvalidResponse) {
-            try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .builtin(.openclaw), url: self.baseURL, token: self.token,
                 newUserText: "hi", fileServerReady: false,
                 transport: .unevaluated(session: self.session)
@@ -352,7 +352,7 @@ final class RemoteAgentClientTests: XCTestCase {
         }
 
         do {
-            _ = try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            _ = try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .builtin(.openclaw), url: baseURL, token: token,
                 newUserText: "hi", fileServerReady: false,
                 transport: .unevaluated(session: session)
@@ -383,7 +383,7 @@ final class RemoteAgentClientTests: XCTestCase {
         // task checks `Task.isCancelled` inside its URLError catch, so a task
         // cancelled up front is exactly the shape a Stop tap produces.
         let task = Task {
-            try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .builtin(.openclaw), url: self.baseURL, token: self.token,
                 newUserText: "hi", fileServerReady: false,
                 transport: .unevaluated(session: self.session)
@@ -717,7 +717,7 @@ final class RemoteAgentClientTests: XCTestCase {
         // `testGenericTLSFailureOnAPinnedSessionWithoutRejectionStaysRetryable`.
         MockURLProtocol.requestHandler = { _ in throw URLError(.secureConnectionFailed) }
         await assertThrowsAppError(.remoteAgentUnreachable) {
-            try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .builtin(.openclaw), url: self.baseURL, token: self.token,
                 newUserText: "hi", fileServerReady: false,
                 transport: .unevaluated(session: self.session)
@@ -732,7 +732,7 @@ final class RemoteAgentClientTests: XCTestCase {
         // server-side remedy — never "update the pinned fingerprint".
         MockURLProtocol.requestHandler = { _ in throw URLError(.serverCertificateUntrusted) }
         await assertThrowsAppError(.remoteAgentCertUntrusted) {
-            try await RemoteAgentClient(isGatewayActive: { _ in true }).send(
+            try await RemoteAgentClient().send(
                 backend: .openclaw, ref: .builtin(.openclaw), url: self.baseURL, token: self.token,
                 newUserText: "hi", fileServerReady: false,
                 transport: .unevaluated(session: self.session)
@@ -1087,7 +1087,7 @@ extension RemoteAgentClientTests {
     /// actual built-in may opt in to its extra streaming request field.
     @MainActor
     func testStreamUsageOptionIsScopedToTheBuiltInOpenClawConnection() async throws {
-        let client = RemoteAgentClient(isGatewayActive: { _ in true })
+        let client = RemoteAgentClient()
         let preview: RemoteAgentClient.ReplyDelta = { _ in XCTFail("Expected one JSON reply") }
         let cases: [(RemoteAgentBackend, RemoteAgentRef, Bool, Bool)] = [
             (.openclaw, .builtin(.openclaw), true, true),

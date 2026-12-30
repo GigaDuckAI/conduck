@@ -103,15 +103,13 @@ actor SettingsManager {
 
     static let shared = SettingsManager()
 
-    /// App Groups UserDefaults — shared between main app, Widget, and Watch
-    /// targets so any reader sees the latest values without a round-trip.
-    private let proAccess: @Sendable () -> ProAccessSnapshot
-
     /// App UI language stays device-local, separate from the synced speech hint.
     func getAppLanguage() -> AppLanguage {
         AppLanguage(rawValue: defaults.string(forKey: AppLanguageStore.selectionKey) ?? "") ?? .english
     }
 
+    /// App Groups UserDefaults — shared between main app, Widget, and Watch
+    /// targets so any reader sees the latest values without a round-trip.
     private let defaults: any DefaultsStore
 
     /// iCloud Key-Value Store for cross-device sync.
@@ -200,9 +198,7 @@ actor SettingsManager {
     ///   the KVS change feed. Production passes `.processDefault`; a test builds
     ///   an isolated `.inMemory()` bundle so nothing it writes can reach the
     ///   real App Group, iCloud KVS, or Keychain.
-    init(dependencies: SettingsDependencies = .processDefault,
-         proAccess: @escaping @Sendable () -> ProAccessSnapshot = { ProAccess.current }) {
-        self.proAccess = proAccess
+    init(dependencies: SettingsDependencies = .processDefault) {
         self.defaults = dependencies.defaults
         self.iCloudStore = dependencies.ubiquitous
         self.secrets = dependencies.secrets
@@ -480,7 +476,7 @@ actor SettingsManager {
     func saveCoordinatorConfiguration(_ configuration: CoordinatorConfiguration,
                                       customToken: String?, replacing original: CoordinatorRoster) -> Bool {
         let previous = coordinatorConfiguration()
-        guard original.hasPro, proAccess().hasProAccess, configuration.isValid,
+        guard configuration.isValid,
               previous == original.configuration, coordinatorToken(for: previous) == original.token,
               let data = try? JSONEncoder().encode(configuration) else { return false }
         let credentials = CoordinatorCredentialStore(secrets: secrets)
@@ -502,8 +498,7 @@ actor SettingsManager {
         return true
     }
 
-    /// Forget is always available, including after a plan change. Disable
-    /// routing before restoring the default so a private setup cannot switch
+    /// Disable routing before restoring the default so a private setup cannot switch
     /// to the hosted service until the user explicitly enables it again.
     @discardableResult
     func forgetCoordinatorEndpoint(replacing original: CoordinatorRoster) -> Bool {
@@ -538,10 +533,8 @@ actor SettingsManager {
         defaults.bool(forKey: Self.coordinatorEnabledKey)
     }
 
-    /// This is a preference, never an entitlement. The current verified
-    /// entitlement travels separately in every roster used for a decision.
     func setCoordinatorEnabled(_ enabled: Bool) {
-        guard !enabled || proAccess().hasProAccess, coordinatorEnabled() != enabled else { return }
+        guard coordinatorEnabled() != enabled else { return }
         defaults.set(enabled, forKey: Self.coordinatorEnabledKey)
         if !enabled {
             defaults.removeObject(forKey: Self.coordinatorAutomaticKey)
@@ -593,7 +586,6 @@ actor SettingsManager {
     /// question cannot grant this, or change the Watch's own reply settings.
     func coordinatorSpeaksShortReplies() -> Bool {
         coordinatorEnabled() && defaults.bool(forKey: Self.coordinatorShortRepliesKey)
-            && proAccess().hasProAccess
     }
 
     func setCoordinatorSpeaksShortReplies(_ enabled: Bool) {
@@ -602,7 +594,7 @@ actor SettingsManager {
     #endif
 
     private func setCoordinatorOption(_ enabled: Bool, key: String) {
-        guard !enabled || (coordinatorEnabled() && proAccess().hasProAccess),
+        guard !enabled || coordinatorEnabled(),
               defaults.bool(forKey: key) != enabled else { return }
         defaults.set(enabled, forKey: key)
         coordinatorDidChange()
@@ -679,7 +671,7 @@ actor SettingsManager {
         return true
     }
 
-    /// Resolve labels, usage limits, local purposes and actual destinations
+    /// Resolve labels, local purposes and actual destinations
     /// together in one actor turn. The router is independent of the selected
     /// chat model and never borrows a speech key.
     func coordinatorRoster() -> CoordinatorRoster {
@@ -694,7 +686,7 @@ actor SettingsManager {
             )
         }
         let configuration = coordinatorConfiguration()
-        return CoordinatorRoster(enabled: coordinatorEnabled(), hasPro: proAccess().hasProAccess,
+        return CoordinatorRoster(enabled: coordinatorEnabled(),
                                  token: coordinatorToken(for: configuration), candidates: candidates,
                                  automatic: coordinatorAutomatic(), configuration: configuration)
     }
@@ -4466,17 +4458,6 @@ actor SettingsManager {
         // treated as a live default.
         if let ref = stored, configured.contains(ref) { return .usable(ref) }
 
-        // A plan-inactive definition is still a saved gateway, including while
-        // StoreKit is verifying a cold launch. The availability filter must not
-        // make an otherwise healthy default look forgotten and permanently adopt
-        // OpenRouter (the exempt survivor), or clear its active conversation.
-        let activation = gatewayActivationState()
-        let hasInactiveSavedGateways = activation.savedRefs != activation.activeRefs
-        if let ref = stored, activation.savedRefs.contains(ref), !activation.permits(ref) {
-            return .defaultUnavailable(pointer: ref, candidates: configured,
-                                       pointerIsParked: pointerIsParked)
-        }
-
         if configured.isEmpty {
             return zeroConfiguredVerdict(
                 pointer: stored ?? .builtin(Constants.remoteAgentDefaultBackendDefault)
@@ -4494,8 +4475,7 @@ actor SettingsManager {
                hasStoredRemoteAgentEvidence(broken) {
                 return .readingUnreliable(pointer: broken)
             }
-            if !hasInactiveSavedGateways,
-               configured.count == 1, let only = configured.first, keychainReadable,
+            if configured.count == 1, let only = configured.first, keychainReadable,
                !hasPendingBearerCandidate(excluding: only) {
                 if repairing { adoptDefault(only, replacing: broken) }
                 return .adopted(ref: only, replacing: broken)
@@ -4509,8 +4489,7 @@ actor SettingsManager {
         // is handed back to the user: a pointer the device invented is
         // indistinguishable from one the user chose, and only the user can tell
         // them apart. PERSIST NOTHING on the `.selectionRequired` arm.
-        if !hasInactiveSavedGateways,
-           configured.count == 1, let only = configured.first, keychainReadable,
+        if configured.count == 1, let only = configured.first, keychainReadable,
            !hasPendingBearerCandidate(excluding: only) {
             if repairing {
                 defaults.set(only.rawString, forKey: Constants.remoteAgentDefaultBackendKVSKey)
@@ -5186,73 +5165,16 @@ actor SettingsManager {
         customGateways().first { $0.id == id }
     }
 
-    /// The custom-gateway count (for the cap UI gate).
-    func customGatewayCount() -> Int {
-        customGateways().count
-    }
-
-    /// Live admission check. Reading never truncates or disables a roster that
-    /// came from an older build or concurrent iCloud edits. Only a new saved
-    /// definition consumes capacity; existing definitions can always be repaired.
-    func canConfigureRemoteAgent(_ ref: RemoteAgentRef) -> Bool {
-        if ref == .builtin(.openrouter) || proAccess().hasProAccess { return true }
-        let state = gatewayActivationState()
-        return state.savedRefs.contains(ref)
-            || (!state.requiresSelection && state.activeRefs.count < Constants.maxConfiguredGateways)
-    }
-
-    func gatewayFreeSelection() -> GatewayFreeSelection? {
-        let data = defaults.data(forKey: GatewayFreeSelection.storageKey)
-            ?? iCloudStore.data(forKey: GatewayFreeSelection.storageKey)
-        return data.flatMap { try? JSONDecoder().decode(GatewayFreeSelection.self, from: $0) }
-    }
-
-    func gatewayActivationState() -> GatewayActivationState {
-        GatewayActivationState.resolve(savedRefs: remoteAgentInventory().allowanceRefs,
-            selection: gatewayFreeSelection(), access: proAccess())
-    }
-
-    func isRemoteAgentActive(_ ref: RemoteAgentRef) -> Bool {
-        let access = proAccess()
-        if ref == .builtin(.openrouter) || access.hasProAccess { return true }
-        let state = gatewayActivationState()
-        // This answers plan access only; snapshot/auth validation separately
-        // rejects an unknown or unconfigured destination.
-        return state.savedRefs.count <= Constants.maxConfiguredGateways || state.permits(ref)
-    }
-
-    /// Selection never erases configurations, changes the default or reroutes an
-    /// existing conversation. Its bound ref is checked again before dispatch.
-    @discardableResult
-    func chooseActiveRemoteAgents(_ refs: Set<RemoteAgentRef>) -> Bool {
-        let saved = remoteAgentInventory().allowanceRefs
-        guard refs.count <= Constants.maxConfiguredGateways, refs.isSubset(of: saved) else { return false }
-        persistGatewayFreeSelection(GatewayFreeSelection(selectedRefs: Set(refs.map(\.rawString)),
-            reviewedRefs: Set(saved.map(\.rawString))))
-        return true
-    }
-
-    private func persistGatewayFreeSelection(_ selection: GatewayFreeSelection) {
-        guard let data = try? JSONEncoder().encode(selection) else { return }
-        defaults.set(data, forKey: GatewayFreeSelection.storageKey)
-        iCloudStore.set(data, forKey: GatewayFreeSelection.storageKey)
-        postSettingsDidChangeRemotely()
-    }
-
     enum GatewayConfigurationCommitResult: Sendable, Equatable {
         case committed(urlChanged: Bool)
-        case limitReached
         case invalidConfiguration
         case missingToken
         case credentialWriteFailed
     }
 
     /// The manual editor and pairing importer commit through this single actor
-    /// turn. Capacity is checked before any write, including the Keychain; no
-    /// suspension can let another window claim the last slot between that check
-    /// and persistence. A credential write is the only fallible mutation and
-    /// happens first, so its failure leaves the previous definition intact.
-    /// Low-level setters remain uncapped for migration, sync and restoration.
+    /// turn. Validate the entire definition before touching the Keychain.
+    /// Write the credential first so its failure leaves the previous definition intact.
     func commitRemoteAgentConfiguration(
         ref: RemoteAgentRef,
         url: URL,
@@ -5262,21 +5184,17 @@ actor SettingsManager {
         model: String?,
         customGateway: CustomGateway?
     ) -> GatewayConfigurationCommitResult {
-        guard canConfigureRemoteAgent(ref) else { return .limitReached }
-        let activationBefore = gatewayActivationState()
-        let isNew = ref != .builtin(.openrouter) && !activationBefore.savedRefs.contains(ref)
         guard EndpointURLPolicy.isAdmissible(url),
               !(fingerprint != nil && EndpointURLPolicy.pinCannotApply(to: url)) else {
             return .invalidConfiguration
         }
-        var roster = persistedCustomGateways()
+        let roster: (data: Data, liveIDs: Set<UUID>)?
         if case .custom(let id) = ref {
-            guard let customGateway, customGateway.id == id else { return .invalidConfiguration }
-            if let index = roster.firstIndex(where: { $0.id == id }) {
-                roster[index] = customGateway
-            } else {
-                roster.append(customGateway)
-            }
+            guard let customGateway, customGateway.id == id,
+                  let prepared = prepareCustomGatewayUpsert(customGateway) else { return .invalidConfiguration }
+            roster = prepared
+        } else {
+            roster = nil
         }
         let effectiveToken = token?.trimmingCharacters(in: .whitespacesAndNewlines)
         if authScheme.requiresToken {
@@ -5291,9 +5209,9 @@ actor SettingsManager {
             }
         }
         let urlChanged = getRemoteAgentURL(for: ref) != url
-        if case .custom = ref {
-            persistCustomGateways(roster)
-            pruneRetiredBadges(liveIDs: Set(roster.map(\.id)))
+        if let roster {
+            persistCustomGateways(roster.data)
+            pruneRetiredBadges(liveIDs: roster.liveIDs)
         }
         setRemoteAgentURL(url, for: ref)
         setRemoteAgentAuthScheme(authScheme, for: ref)
@@ -5302,13 +5220,6 @@ actor SettingsManager {
         if case .builtin(let backend) = ref,
            RemoteAgentBackendRegistry.lookup(id: backend).showsModelField {
             setRemoteAgentModel(model, for: ref)
-        }
-        let access = proAccess()
-        if isNew, !access.hasProAccess {
-            let saved = activationBefore.savedRefs.union([ref])
-            persistGatewayFreeSelection(GatewayFreeSelection(
-                selectedRefs: Set(activationBefore.activeRefs.union([ref]).map(\.rawString)),
-                reviewedRefs: Set(saved.map(\.rawString))))
         }
         return .committed(urlChanged: urlChanged)
     }
@@ -5322,29 +5233,31 @@ actor SettingsManager {
         guard let index = list.firstIndex(where: { $0.id == id }) else { return false }
         list[index].colorID = colorID
         list[index].monogram = monogram
-        persistCustomGateways(list)
-        return true
+        return persistCustomGateways(list)
     }
 
     /// Add or update a custom gateway's ROSTER fields (name / model / badge).
     /// URL / token / cert are persisted separately via the per-ref setters at
-    /// the call site. ADD is capped at `Constants.maxCustomGateways` — returns
-    /// `false` (UI surfaces the cap hint) when full; UPDATE never trips the cap.
+    /// the call site.
     @discardableResult
     func upsertCustomGateway(_ gateway: CustomGateway) -> Bool {
+        guard let roster = prepareCustomGatewayUpsert(gateway) else { return false }
+        persistCustomGateways(roster.data)
+        pruneRetiredBadges(liveIDs: roster.liveIDs)
+        return true
+    }
+
+    /// Encode before a credential write. The live IDs retire any stale badges
+    /// for gateways that have reappeared since the last roster sync.
+    private func prepareCustomGatewayUpsert(_ gateway: CustomGateway) -> (data: Data, liveIDs: Set<UUID>)? {
         var list = persistedCustomGateways()
         if let index = list.firstIndex(where: { $0.id == gateway.id }) {
             list[index] = gateway
         } else {
-            guard list.count < Constants.maxCustomGateways else { return false }
             list.append(gateway)
         }
-        persistCustomGateways(list)
-        // A gateway that exists cannot also be a forgotten one. Covers both a
-        // recreation under a recycled uuid and a record derived from a roster
-        // snapshot that was merely stale.
-        pruneRetiredBadges(liveIDs: Set(list.map(\.id)))
-        return true
+        guard let data = try? JSONEncoder().encode(list) else { return nil }
+        return (data, Set(list.map(\.id)))
     }
 
     /// Delete a custom gateway: clears its per-ref URL / token / cert slots AND
@@ -5555,7 +5468,7 @@ actor SettingsManager {
     /// the live roster plus the forgotten ones, adapted into the same shape the
     /// badge resolvers already take.
     ///
-    /// Display surfaces only. Routing, the picker, the cap check, configured-ref
+    /// Display surfaces only. Routing, the picker, configured-ref
     /// discovery and the share-target snapshot keep reading `customGateways()`:
     /// a forgotten gateway must never be selectable, and keeping the two rosters
     /// as separate calls means a consumer that does not know about retirement
@@ -5565,17 +5478,22 @@ actor SettingsManager {
     }
 
     /// One actor-consistent display snapshot for Usage. Historical identities
-    /// stay separate from the roster used for routing and gateway allowances.
+    /// stay separate from the roster used for routing.
     func usageGatewayIdentitySnapshot() -> UsageGatewayIdentitySnapshot {
         UsageGatewayIdentitySnapshot(live: customGateways(), retired: retiredGatewayBadges())
     }
 
-    private func persistCustomGateways(_ list: [CustomGateway]) {
-        if let data = try? JSONEncoder().encode(list) {
-            defaults.set(data, forKey: Constants.customGatewaysRegistryKey)
-            iCloudStore.set(data, forKey: Constants.customGatewaysRegistryKey)
-            iCloudStore.synchronize()
-        }
+    @discardableResult
+    private func persistCustomGateways(_ list: [CustomGateway]) -> Bool {
+        guard let data = try? JSONEncoder().encode(list) else { return false }
+        persistCustomGateways(data)
+        return true
+    }
+
+    private func persistCustomGateways(_ data: Data) {
+        defaults.set(data, forKey: Constants.customGatewaysRegistryKey)
+        iCloudStore.set(data, forKey: Constants.customGatewaysRegistryKey)
+        iCloudStore.synchronize()
         postSettingsDidChangeRemotely()
     }
 
@@ -5754,9 +5672,7 @@ actor SettingsManager {
     ///
     /// This is a warm path (window appear, conversation open, menu-bar arm,
     /// CarPlay and share-target snapshots). Send readiness short-circuits before
-    /// the Keychain for an untouched gateway. Free access additionally needs one
-    /// inventory pass so temporarily unreadable saved definitions still occupy
-    /// their slot; verified Pro skips that pass. Never perform it per candidate.
+    /// the Keychain for an untouched gateway.
     func configuredRemoteAgentRefs() -> [RemoteAgentRef] {
         #if DEBUG
         if QAMode.isActive, !QAMode.gatewayOverrides.isEmpty || QAMode.customGatewayOverride != nil {
@@ -5771,14 +5687,10 @@ actor SettingsManager {
         #endif
         ensureKeychainMigrated()
         ensureRemoteAgentMigrated()
-        // One plan snapshot for the entire projection. Re-resolving it for each
-        // ref would scan every saved definition and its Keychain token N times
-        // after a Pro user returns to the free plan with a large retained roster.
-        let activation = proAccess().hasProAccess ? nil : gatewayActivationState()
         var refs = RemoteAgentBackend.allCases
             .map(RemoteAgentRef.builtin)
-            .filter { isRemoteAgentSendable($0) && (activation?.permits($0) ?? true) }
-        for gateway in customGateways() where isRemoteAgentSendable(.custom(gateway.id)) && (activation?.permits(.custom(gateway.id)) ?? true) {
+            .filter { isRemoteAgentSendable($0) }
+        for gateway in customGateways() where isRemoteAgentSendable(.custom(gateway.id)) {
             refs.append(.custom(gateway.id))
         }
         return refs
@@ -5903,13 +5815,6 @@ actor SettingsManager {
     /// active-conversation/session pointer is NOT per-backend; the bound backend
     /// is recovered from the resolved `Conversation.backend`.
     func remoteAgentSnapshot(for ref: RemoteAgentRef) -> RemoteAgentSnapshot? {
-        guard isRemoteAgentActive(ref) else { return nil }
-        return remoteAgentConfigurationSnapshot(for: ref)
-    }
-
-    /// Administrative configuration access, including inactive saved gateways.
-    /// Sending always uses the access-checked snapshot above.
-    func remoteAgentConfigurationSnapshot(for ref: RemoteAgentRef) -> RemoteAgentSnapshot? {
         #if DEBUG
         if QAMode.isActive, case .builtin(let backend) = ref, let override = QAMode.gatewayOverrides[backend] {
             return RemoteAgentSnapshot(
@@ -6373,7 +6278,7 @@ actor SettingsManager {
         }
         // Snapshot the roster ONCE so each custom sub-envelope reads its name /
         // model / badge without re-walking the registry per ref.
-        let customs = customGateways()
+        let customs = inventory.customGateways
         // One timestamp for the outer envelope AND each sub-envelope (consistency
         // — a single broadcast carries one logical stamp, not N drifting `Date()`
         // reads).
@@ -6383,7 +6288,7 @@ actor SettingsManager {
         // a ref from a different verdict.
         let watchDefault = watchEffectiveDefault()
         let subEnvelopes: [RemoteAgentBroadcastEnvelope] = configured.compactMap { ref in
-            guard let snapshot = remoteAgentConfigurationSnapshot(for: ref) else {
+            guard let snapshot = remoteAgentSnapshot(for: ref) else {
                 return nil
             }
             // Built-ins pass nil for all four custom display fields; a custom
@@ -6464,10 +6369,7 @@ actor SettingsManager {
             // Sent only as `false`, and only when the iPhone has no chosen
             // default at all — without it the wrist reads the compatibility
             // fallback as a choice and sends there.
-            defaultBackendChosen: watchDefault.chosen ? nil : false,
-            knownGatewayRefs: Array(inventory.allowanceRefs.map(\.rawString)).sorted(),
-            freeGatewaySelection: gatewayFreeSelection(),
-            requiresFreeGatewaySelection: !proAccess().hasProAccess && proAccess().hasExpiredSubscription
+            defaultBackendChosen: watchDefault.chosen ? nil : false
         )
     }
 
@@ -7675,13 +7577,6 @@ actor SettingsManager {
             } else {
                 defaults.removeObject(forKey: Constants.appleOnDeviceEngineModeKVSKey)
             }
-            didChange = true
-        }
-
-        if changedKeys.contains(GatewayFreeSelection.storageKey) {
-            if let data = iCloudStore.data(forKey: GatewayFreeSelection.storageKey) {
-                defaults.set(data, forKey: GatewayFreeSelection.storageKey)
-            } else { defaults.removeObject(forKey: GatewayFreeSelection.storageKey) }
             didChange = true
         }
 

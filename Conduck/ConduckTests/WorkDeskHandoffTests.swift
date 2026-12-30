@@ -524,8 +524,8 @@ final class WorkDeskHandoffTests: XCTestCase {
         XCTAssertEqual(fixture.submittedLaneID, fixture.connections[0].files?.durableLaneID)
     }
 
-    func testPausedProjectAfterReviewRefusesFilesAndTextBeforeAnyEgress() async {
-        for refusal in [WorkDeskStoreError.projectArchived, .projectSelectionRequired] {
+    func testArchivedOrDeletedProjectAfterReviewRefusesFilesAndTextBeforeAnyEgress() async {
+        for refusal in [WorkDeskStoreError.projectArchived, .projectNotFound] {
             for includesFile in [false, true] {
                 let fixture = Fixture(files: true)
                 let file = fixture.add(kind: .file, name: "Private.pdf", data: Data([0, 255]), mime: "application/pdf")
@@ -555,7 +555,7 @@ final class WorkDeskHandoffTests: XCTestCase {
     }
 
     func testProjectPauseDuringMultipleUploadsStopsRemainingFilesAndCleansAttempt() async {
-        for refusal in [WorkDeskStoreError.projectArchived, .projectSelectionRequired] {
+        for refusal in [WorkDeskStoreError.projectArchived, .projectNotFound] {
             let fixture = Fixture(files: true)
             let first = fixture.add(kind: .file, name: "First.pdf", data: Data([0, 255]), mime: "application/pdf")
             let second = fixture.add(kind: .file, name: "Second.pdf", data: Data([0, 255]), mime: "application/pdf")

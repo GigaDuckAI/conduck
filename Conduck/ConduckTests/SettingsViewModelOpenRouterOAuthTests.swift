@@ -762,9 +762,10 @@ final class SettingsViewModelOpenRouterOAuthTests: XCTestCase {
         let after = await SettingsManager.shared.getRemoteAgentToken(for: openrouter)
         XCTAssertEqual(after, issuedKey)
     }
-    func testOAuthConnectionRemainsAvailableAtConfiguredGatewayCap() async throws {
-        let seeded = (0..<Constants.maxConfiguredGateways).map {
-            CustomGateway(id: UUID(), name: "Allowance \($0)")
+
+    func testOAuthConnectionPreservesCustomRoster() async throws {
+        let seeded = (0..<4).map {
+            CustomGateway(id: UUID(), name: "Saved \($0)")
         }
         // Preserve the suite's unrelated roster fixture and restore it verbatim.
         let priorLocal = defaults.data(forKey: Constants.customGatewaysRegistryKey)
@@ -779,8 +780,6 @@ final class SettingsViewModelOpenRouterOAuthTests: XCTestCase {
         defaults.set(data, forKey: Constants.customGatewaysRegistryKey)
         TestStores.kvs.set(data, forKey: Constants.customGatewaysRegistryKey)
         let vm = await makeVM()
-        XCTAssertFalse(vm.canAddConfiguredGateway)
-        XCTAssertTrue(vm.canConfigureRemoteAgent(openrouter))
         guard let staged = await stageSignIn(vm: vm, counter: CallCounter()) else {
             return XCTFail("Expected a transaction on a build with a callback scheme")
         }
@@ -789,8 +788,8 @@ final class SettingsViewModelOpenRouterOAuthTests: XCTestCase {
         XCTAssertNil(vm.openRouterIssuedKeyTail(handle: staged.handle))
         let stored = await SettingsManager.shared.getRemoteAgentToken(for: openrouter)
         XCTAssertEqual(stored, issuedKey)
-        let inventory = await SettingsManager.shared.remoteAgentInventory()
-        XCTAssertEqual(inventory.allowanceRefs.count, Constants.maxConfiguredGateways)
+        let roster = await SettingsManager.shared.customGateways()
+        XCTAssertEqual(roster.map(\.id), seeded.map(\.id))
     }
 
 }
