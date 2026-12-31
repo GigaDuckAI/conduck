@@ -1280,6 +1280,7 @@ final class WatchRecordingService {
         // (which propagates into the async foreground upload).
         let generation = captureGeneration
         processTask = Task {
+            guard generation == captureGeneration else { return }
             // 1. Identity is no longer required for the upload itself (the
             // Mistral STT call is keyed by the bearer-token in
             // `WatchIdentityResolver.getSTTAPIKey()`). User-id resolution is
@@ -1316,6 +1317,9 @@ final class WatchRecordingService {
             }
 
             let compressionResult = await AudioCompressor.compress(originalData)
+            // Compression can outlive a cancel and the next recording may
+            // already own both the file and the background fallback cache.
+            guard generation == captureGeneration else { return }
             let audioData = compressionResult.data
             let audioFormat = compressionResult.format
 
@@ -1327,12 +1331,6 @@ final class WatchRecordingService {
             // Cache for potential background fallback
             compressedAudioData = audioData
             compressedAudioFormat = audioFormat
-
-            // Cancel-supersede: bail before ANY dispatch when the user
-            // cancelled during compression — covers both branches below
-            // (a cancelled turn must neither upload nor enqueue durably;
-            // `cancelRecording()` already removed the audio file).
-            guard generation == captureGeneration else { return }
 
             // Fresh-process race guard: no envelope has EVER been applied this
             // process AND the iPhone is reachable → pull current settings with a
@@ -1352,6 +1350,7 @@ final class WatchRecordingService {
             // charging a full 2.5 s to the user.
             if WatchSettingsReader.shared.lastEnvelopeTimestamp == 0, WCSession.default.isReachable {
                 _ = await WatchSessionManager.shared.pullSettingsFromPhone(maxWait: 1.5)
+                guard generation == captureGeneration else { return }
             }
 
             // Resolve the active STT provider from settings. iPhone broadcasts
@@ -1420,7 +1419,8 @@ final class WatchRecordingService {
                     await runRelay(
                         audioFileURL: relayURL,
                         originalFileURL: fileURL,
-                        providerID: relayProviderID
+                        providerID: relayProviderID,
+                        generation: generation
                     )
                 }
                 return
@@ -1460,14 +1460,20 @@ final class WatchRecordingService {
     func runRelay(
         audioFileURL: URL,
         originalFileURL: URL,
-        providerID: String?
+        providerID: String?,
+        generation: Int
     ) async {
+        // This unstructured task may first run after cancellation. Check
+        // the originating generation before reading another turn's binding.
+        // Cancellation owns the recorder file. Only a separate, freshly
+        // staged compressed copy is ours to release here.
+        guard generation == captureGeneration else {
+            if audioFileURL != originalFileURL {
+                try? FileManager.default.removeItem(at: audioFileURL)
+            }
+            return
+        }
         let language = WatchSettingsReader.shared.preferredLanguage
-        // Cancel-supersede token, re-checked once the reply await returns. This
-        // Task is detached from `processTask` on purpose (a wrist-drop must not
-        // kill a relay), so the generation is the ONLY thing that tells a live
-        // reply apart from one the user already cancelled.
-        let generation = captureGeneration
 
         // Claim token — the ONE id every delivery attempt / retry / late
         // reply for this capture correlates on (the iPhone dedups by it).
@@ -1758,10 +1764,9 @@ final class WatchRecordingService {
     /// user's own cancel (same posture as `bailStaleArm`).
     private func bailIfCancelledRelay(generation: Int) -> Bool {
         guard generation != captureGeneration else { return false }
-        pendingRelayRequestID = nil
-        compressedAudioData = nil
-        compressedAudioFormat = nil
-        WatchLog.note(.stt, "relay.staleCancel", ["turn": turnTag])
+        // The current claim and compressed audio may belong to another
+        // capture. Only cancelRecording() clears the cancelled turn's data.
+        WatchLog.note(.stt, "relay.staleCancel")
         return true
     }
 

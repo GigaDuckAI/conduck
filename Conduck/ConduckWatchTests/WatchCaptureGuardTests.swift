@@ -223,6 +223,42 @@ final class WatchCaptureGuardTests: XCTestCase {
 
     // MARK: - Cancel-supersede (runRelay — the iPhone-relay branch)
 
+    /// Reproduce a relay task that starts after Cancel and a new pick.
+    /// The old capture must consume neither the new target nor its audio.
+    func testCancelledStagedRelayNeverEnqueuesOnAReplacementPick() async throws {
+        let service = WatchRecordingService()
+        service.store = ConversationStore(inMemory: true)
+        service.relayTranscribe = { _, _, _, _ in
+            XCTFail("Cancelled audio reached the relay.")
+            throw AppError.audioProcessingFailed
+        }
+        let baseline = AppleRelayPendingQueue.shared.entryCount
+        let files = FileManager.default
+        let original = files.temporaryDirectory.appendingPathComponent("original-\(UUID()).m4a")
+        let staged = files.temporaryDirectory.appendingPathComponent("staged-\(UUID()).m4a")
+        defer {
+            try? files.removeItem(at: original)
+            try? files.removeItem(at: staged)
+        }
+        try Data([1]).write(to: original)
+        try Data([2]).write(to: staged)
+        let generation = service.captureGeneration
+        service.cancelRecording()
+        WatchSettingsReader.shared.setPendingInAppNewConversationBackend("hermes")
+        service.state = .uploading
+
+        for clip in [staged, original] {
+            await service.runRelay(audioFileURL: clip, originalFileURL: original, providerID: nil,
+                                   generation: generation)
+        }
+
+        XCTAssertFalse(files.fileExists(atPath: staged.path))
+        XCTAssertEqual(try Data(contentsOf: original), Data([1]))
+        XCTAssertEqual(AppleRelayPendingQueue.shared.entryCount, baseline)
+        XCTAssertEqual(WatchSettingsReader.shared.peekPendingInAppNewConversationBackend(), "hermes")
+        XCTAssertEqual(service.state, .uploading)
+    }
+
     /// The relay leg's Task is deliberately detached from `processTask` (a
     /// wrist-drop must not kill a relay) and the queue is enqueue-first durable
     /// — so a cancel that only bumped the generation would still ship the turn
@@ -255,8 +291,10 @@ final class WatchCaptureGuardTests: XCTestCase {
             .appendingPathComponent("relay-guard-\(UUID().uuidString).m4a")
         try Data(repeating: 0xAB, count: 4096).write(to: audioURL)
 
+        let generation = service.captureGeneration
         let relay = Task {
-            await service.runRelay(audioFileURL: audioURL, originalFileURL: audioURL, providerID: nil)
+            await service.runRelay(audioFileURL: audioURL, originalFileURL: audioURL, providerID: nil,
+                                   generation: generation)
         }
         // Let the relay Task enqueue and reach its reply suspension point.
         await Task.yield()
@@ -297,7 +335,8 @@ final class WatchCaptureGuardTests: XCTestCase {
         try Data(repeating: 0xCD, count: 4096).write(to: audioURL)
         defer { try? FileManager.default.removeItem(at: audioURL) }
 
-        await service.runRelay(audioFileURL: audioURL, originalFileURL: audioURL, providerID: nil)
+        await service.runRelay(audioFileURL: audioURL, originalFileURL: audioURL, providerID: nil,
+                               generation: service.captureGeneration)
 
         let conversations = try await store.fetchConversations()
         XCTAssertEqual(conversations.count, 1,

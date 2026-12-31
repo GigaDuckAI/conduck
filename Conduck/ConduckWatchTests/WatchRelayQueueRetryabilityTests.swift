@@ -250,7 +250,8 @@ final class WatchRelayQueueRetryabilityTests: XCTestCase {
         let audioURL = try makeRelayAudio()
         defer { try? FileManager.default.removeItem(at: audioURL) }
 
-        await service.runRelay(audioFileURL: audioURL, originalFileURL: audioURL, providerID: nil)
+        await service.runRelay(audioFileURL: audioURL, originalFileURL: audioURL, providerID: nil,
+                               generation: service.captureGeneration)
         let requestID = try XCTUnwrap(relayed, "The relay seam was never reached.")
         defer { _ = AppleRelayPendingQueue.shared.claimEntry(requestID: requestID) }
         let entry = try XCTUnwrap(AppleRelayPendingQueue.shared.peekEntry(requestID: requestID))
@@ -293,7 +294,8 @@ final class WatchRelayQueueRetryabilityTests: XCTestCase {
         let audioURL = try makeRelayAudio()
         defer { try? FileManager.default.removeItem(at: audioURL) }
 
-        await service.runRelay(audioFileURL: audioURL, originalFileURL: audioURL, providerID: nil)
+        await service.runRelay(audioFileURL: audioURL, originalFileURL: audioURL, providerID: nil,
+                               generation: service.captureGeneration)
 
         let requestID = try XCTUnwrap(relayed)
         XCTAssertNil(

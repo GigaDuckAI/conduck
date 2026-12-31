@@ -307,11 +307,8 @@ struct ConduckApp: App {
         .defaultPosition(.center)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
-        // The app now has a real top menu bar (regular Dock app). These commands
-        // extend it: TextEditingCommands routes ⌘A/⌘C/⌘V/⌘X to the composer
-        // TextField + thread, and the two CommandGroups add ⌘, (Settings) and
-        // ⌘N (New Conversation) — both reopen `main` and drive the same
-        // NotificationCenter bus the menu-bar surface uses.
+        // Reopening Chats must leave the selected conversation intact.
+        // Only New Conversation posts a request for a fresh thread.
         .commands {
             TextEditingCommands()
             CommandGroup(replacing: .appSettings) {
@@ -330,6 +327,12 @@ struct ConduckApp: App {
                     NotificationCenter.default.post(name: .newConversation, object: nil)
                 }
                 .keyboardShortcut("n", modifiers: .command)
+            }
+            CommandGroup(after: .newItem) {
+                Button(String(localized: "Chats", bundle: AppLocalization.bundle(for: appLanguage, in: .main), locale: appLanguage.locale)) {
+                    openWindow(id: "main")
+                }
+                .keyboardShortcut("2", modifiers: .command)
             }
         }
         // No `.defaultLaunchBehavior(.presented)` — under Option A launch is
