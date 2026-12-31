@@ -8102,28 +8102,6 @@
         }
       }
     },
-    "Conduck connects straight to your AI — we never see your data." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck 直接连接你的 AI，我们从不接触你的数据。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduck conecta directamente con tu IA: nunca vemos tus datos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ConduckはAIに直接接続します。私たちがデータを見ることはありません。"
-          }
-        }
-      }
-    },
     "Conduck couldn't send what you shared. Try sharing it again." : {
       "localizations" : {
         "zh-Hans" : {
@@ -8306,6 +8284,28 @@
         }
       }
     },
+    "Conduck sends your messages directly to the services you choose." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduck 会将消息直接发送给你选择的服务。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduck envía tus mensajes directamente a los servicios que elijas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduckは選んだサービスにメッセージを直接送信します。"
+          }
+        }
+      }
+    },
     "Connect" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8324,28 +8324,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接続"
-          }
-        }
-      }
-    },
-    "Connect to any OpenAI-compatible gateway." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接任意兼容 OpenAI 的网关。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conecta con cualquier pasarela compatible con OpenAI."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI互換のゲートウェイに接続できます。"
           }
         }
       }
@@ -9511,28 +9489,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "エラー"
-          }
-        }
-      }
-    },
-    "Every Apple device" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有 Apple 设备"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos los dispositivos Apple"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべてのAppleデバイス"
           }
         }
       }
@@ -10885,6 +10841,28 @@
         }
       }
     },
+    "No Conduck account" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无需 Conduck 账户"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin cuenta de Conduck"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduckのアカウントは不要"
+          }
+        }
+      }
+    },
     "No conversations yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10939,28 +10917,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "一致する結果はありません"
-          }
-        }
-      }
-    },
-    "No middleman" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无中间服务"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sin intermediarios"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "中継サービスなし"
           }
         }
       }
@@ -11128,6 +11084,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OK"
+          }
+        }
+      }
+    },
+    "On your Apple devices" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你的 Apple 设备上"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En tus dispositivos Apple"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対応するAppleデバイス"
           }
         }
       }
@@ -13396,6 +13374,28 @@
         }
       }
     },
+    "Talk to a hosted model, your own agent or a tool you built." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "和云端模型、自己的智能体或自制工具对话。"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Habla con un modelo en la nube, tu propio agente o una herramienta que hayas creado."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラウドのモデルや自分のエージェント、自作のツールと話せます。"
+          }
+        }
+      }
+    },
     "Talk to you later." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15093,6 +15093,28 @@
         }
       }
     },
+    "Your AI and your tools" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 AI 和工具"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu IA y tus herramientas"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "いつものAIとツール"
+          }
+        }
+      }
+    },
     "Your AI provider is out of credits. Add credits with your provider." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15329,28 +15351,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ゲートウェイにモデル名が必要です。iPhoneのConduckで設定してください。"
-          }
-        }
-      }
-    },
-    "Your gateway, your rules" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的网关，你做主"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu pasarela, tus reglas"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自分のゲートウェイ、自分のルール"
           }
         }
       }
@@ -30644,25 +30644,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your AI stays exactly as it is. It just needs a small front door — an adapter — that receives Conduck's messages, hands them to your AI, and sends the answer back."
+            "value" : "An adapter lets your agent or script answer questions in Conduck, like “Did my backup finish?”"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的 AI 保持原样，只需一个小型入口，也就是适配器，接收 Conduck 的消息、交给 AI，再返回答案。"
+            "value" : "通过适配器，你的智能体或脚本就能在 Conduck 中回答“备份完成了吗？”这样的问题。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu IA sigue tal como está. Solo necesita una pequeña entrada, un adaptador, que reciba los mensajes de Conduck, los pase a tu IA y devuelva la respuesta."
+            "value" : "Con un adaptador, tu agente o script puede responder en Conduck a preguntas como «¿Se ha completado la copia de seguridad?»."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AIはそのまま使えます。Conduckのメッセージを受け取り、AIに渡して返信を返す小さな窓口、アダプターを追加するだけです。"
+            "value" : "アダプターを使うと、エージェントやスクリプトが「バックアップは終わった？」といった質問にConduckで答えられます。"
           }
         }
       }
@@ -30673,25 +30673,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "You don't have to build it yourself: copy the instructions below and paste them into the AI coding tool you built yours with. It will do the rest."
+            "value" : "To build and test an adapter, paste the instructions below into your coding assistant. Tell it which project to connect and what you want to ask."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无需自己构建：复制下方说明，粘贴到用来构建 AI 的编程工具中，它会完成剩余工作。"
+            "value" : "将下方的说明粘贴到编程助手中，告诉它你要连接哪个项目、想问什么，让它帮你创建并测试适配器。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No tienes que crearlo tú: copia las instrucciones de abajo y pégalas en la herramienta de programación con IA que usaste para crear la tuya. Ella hará el resto."
+            "value" : "Para crear y probar un adaptador, pega las instrucciones en tu asistente de programación. Dile qué proyecto quieres conectar y qué quieres preguntarle."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自分で作る必要はありません。下の手順をコピーし、AIを作成したコーディングツールに貼り付ければ、残りはツールが行います。"
+            "value" : "以下の手順をコーディングアシスタントに貼り付け、接続したいプロジェクトと質問の例を伝えて、アダプターの作成とテストを依頼します。"
           }
         }
       }
@@ -30702,25 +30702,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "It can trigger your AI's tools — keep it private and require a token."
+            "value" : "An adapter can trigger actions. Keep it private and require a token."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "它可以触发 AI 的工具，请保持私密访问并要求令牌。"
+            "value" : "适配器可以触发操作。请限制访问范围，并要求使用令牌。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puede activar las herramientas de tu IA: mantenlo privado y exige un token."
+            "value" : "Un adaptador puede ejecutar acciones. Mantén el acceso privado y exige un token."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AIのツールを実行できるため、非公開にして認証トークンを必須にしてください。"
+            "value" : "アダプターを通じて操作が実行されることがあります。非公開にして、トークンを必須にしてください。"
           }
         }
       }
@@ -30818,25 +30818,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Keep your AI. Add an adapter."
+            "value" : "Connect with an adapter"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保留你的 AI，添加适配器。"
+            "value" : "通过适配器连接"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conserva tu IA. Añade un adaptador."
+            "value" : "Conexión mediante un adaptador"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AIはそのまま。アダプターを追加。"
+            "value" : "アダプターで接続"
           }
         }
       }
@@ -32016,7 +32016,7 @@
         }
       }
     },
-    "iPhone, iPad, Mac, Watch and CarPlay." : {
+    "iPhone, iPad, Mac, Apple Watch and CarPlay." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -32027,13 +32027,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone, iPad, Mac, Watch y CarPlay."
+            "value" : "iPhone, iPad, Mac, Apple Watch y CarPlay."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone、iPad、Mac、Watch、CarPlay。"
+            "value" : "iPhone、iPad、Mac、Apple Watch、CarPlayに対応。"
           }
         }
       }
@@ -46956,25 +46956,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An adapter lets your AI receive requests from Conduck. Paste these instructions into your coding tool to build one."
+            "value" : "An adapter connects your agent or script to Conduck. Paste these instructions into your coding assistant to build one."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有了适配器，你的 AI 就能接收 Conduck 的请求。将这些说明粘贴到编程工具中即可创建适配器。"
+            "value" : "适配器可以将你的智能体或脚本连接到 Conduck。将这些说明粘贴到编程助手中，让它帮你创建适配器。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un adaptador permite que tu IA reciba solicitudes de Conduck. Pega estas instrucciones en tu herramienta de programación para crear uno."
+            "value" : "Un adaptador conecta tu agente o script con Conduck. Para crear uno, pega estas instrucciones en tu asistente de programación."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アダプターを使うと、AIがConduckからのリクエストを受け取れます。以下の手順をコーディングツールに貼り付けて作成してください。"
+            "value" : "アダプターを使うと、エージェントやスクリプトをConduckに接続できます。以下の手順をコーディングアシスタントに貼り付けて作成を依頼します。"
           }
         }
       }
@@ -47072,25 +47072,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "My AI isn't a server yet"
+            "value" : "I don’t have a compatible API"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "我的 AI 尚未以服务器形式运行"
+            "value" : "我没有兼容的 API"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mi IA aún no es un servidor"
+            "value" : "No tengo una API compatible"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自分のAIはまだサーバーではありません"
+            "value" : "互換APIがない場合"
           }
         }
       }
@@ -71119,25 +71119,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose how Conduck connects: use a server you control or a hosted model with your own API key."
+            "value" : "Use a hosted model or connect your own agent, model or tool through a compatible server."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择 Conduck 的连接方式：使用自己掌控的服务器，或通过自己的 API 密钥使用托管模型。"
+            "value" : "使用云端模型，或通过兼容的服务器连接你自己的智能体、模型或工具。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elige cómo se conecta Conduck: usa un servidor que controlas o un modelo alojado con tu propia clave de API."
+            "value" : "Usa un modelo en la nube o conecta tu agente, modelo o herramienta mediante un servidor compatible."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduckの接続方法を選んでください。自分で管理するサーバー、または自分のAPIキーを使うホスト型モデルに接続できます。"
+            "value" : "クラウドのモデルを使うか、互換サーバー経由で自分のエージェントやモデル、ツールに接続できます。"
           }
         }
       }
@@ -71175,25 +71175,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bring your own AI"
+            "value" : "Bring your own AI or tools"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用自己的 AI"
+            "value" : "接入你的 AI 或工具"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trae tu propia IA"
+            "value" : "Tu IA y tus herramientas"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自分のAIを接続"
+            "value" : "お使いのAIやツールと連携"
           }
         }
       }

@@ -38,7 +38,7 @@ enum UnconfiguredCopy {
     /// the proposition rather than echoing the button.
     static var headline: LocalizedStringResource { LocalizedStringResource(
         "unconfigured.empty.headline",
-        defaultValue: "Bring your own AI"
+        defaultValue: "Bring your own AI or tools"
     , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle) }
 
     /// The two lanes. Names NO vendor: "OpenRouter" is an unexplained noun to
@@ -48,7 +48,7 @@ enum UnconfiguredCopy {
     /// choice of model, not the model.
     static var body: LocalizedStringResource { LocalizedStringResource(
         "unconfigured.empty.body",
-        defaultValue: "Choose how Conduck connects: use a server you control or a hosted model with your own API key."
+        defaultValue: "Use a hosted model or connect your own agent, model or tool through a compatible server."
     , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle) }
 
     /// The act — states the outcome and fits every lane. Not "Get Started" (says

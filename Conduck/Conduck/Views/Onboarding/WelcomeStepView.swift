@@ -25,21 +25,21 @@ struct WelcomeStepView: View {
             // Feature highlights
             VStack(alignment: .leading, spacing: 24) {
                 FeatureRow(
-                    icon: "lock.shield",
-                    title: "Your gateway, your rules", // xcstrings: onboarding-redesign
-                    description: "Connect to any OpenAI-compatible gateway." // xcstrings: onboarding-redesign
+                    icon: "arrow.left.arrow.right",
+                    title: "Your AI and your tools", // xcstrings: onboarding-redesign
+                    description: "Talk to a hosted model, your own agent or a tool you built." // xcstrings: onboarding-redesign
                 )
 
                 FeatureRow(
                     icon: "apps.iphone",
-                    title: "Every Apple device", // xcstrings: onboarding-redesign
-                    description: "iPhone, iPad, Mac, Watch and CarPlay." // xcstrings: onboarding-redesign
+                    title: "On your Apple devices", // xcstrings: onboarding-redesign
+                    description: "iPhone, iPad, Mac, Apple Watch and CarPlay." // xcstrings: onboarding-redesign
                 )
 
                 FeatureRow(
-                    icon: "arrow.left.arrow.right",
-                    title: "No middleman", // xcstrings: onboarding-redesign
-                    description: "Conduck connects straight to your AI — we never see your data." // xcstrings: onboarding-redesign
+                    icon: "lock.shield",
+                    title: "No Conduck account", // xcstrings: onboarding-redesign
+                    description: "Conduck sends your messages directly to the services you choose." // xcstrings: onboarding-redesign
                 )
             }
         } footer: {

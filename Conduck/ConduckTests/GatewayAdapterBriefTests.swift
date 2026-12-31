@@ -176,20 +176,21 @@ final class GatewayAdapterBriefTests: XCTestCase {
         )
     }
 
-    /// The handoff is INSIDE the narrowed scope, not past it: the user runs
-    /// `conduck-connect` on the next screen and needs the adapter's port and token
-    /// to do it. Both paths must ask for the hand-back before they say STOP.
-    func testBriefHandsBackCredentialsBeforeStopping() {
+    /// The operator needs the port and a private way to retrieve the credential
+    /// on the host. Both the hosted and offline instructions must cover this
+    /// before the coding assistant stops. Chat is not a credential channel.
+    func testBriefKeepsTokensOutOfChatOnBothPaths() throws {
         let brief = GatewayAdapterBriefView.clipboardBrief
-        for needle in [
-            "port, bearer token, working folder and supervisor details", // best path
-            "handed me its port and token",                              // either path
-        ] {
-            XCTAssertTrue(
-                brief.contains(needle),
-                "clipboardBrief must require the operator hand-off before STOP: \(needle)"
-            )
+        let paths = brief.components(separatedBy: "If you can't fetch those URLs")
+        XCTAssertEqual(paths.count, 2)
+        for path in paths {
+            let stop = try XCTUnwrap(path.range(of: "STOP"))
+            let instructions = path[..<stop.lowerBound]
+            XCTAssertTrue(instructions.contains("Give me the port"))
+            XCTAssertTrue(instructions.contains("retrieve the token privately on the host"))
         }
+        XCTAssertFalse(brief.contains("port, bearer token, working folder"))
+        XCTAssertFalse(brief.contains("handed me its port and token"))
     }
 
     /// The public CLI has one canonical spelling per action. The brief must

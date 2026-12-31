@@ -11,8 +11,8 @@
 // the reader that help affordances here sometimes say nothing — a tax on the
 // sheets that DO deliver. So this sheet promises EXPLANATION ("what do I
 // enter") and keeps it with first-party facts only: Conduck's own URL contract,
-// where auth can live in general, and the adapter path for an AI that isn't a
-// server yet.
+// where auth can live in general, and the adapter path for an agent or script
+// without a compatible API.
 //
 // The split is by the user's CURRENT CAPABILITY (already have an
 // OpenAI-compatible API vs not a server yet), not by which framework they
@@ -160,7 +160,7 @@ struct CustomGatewayHelpSheet: View {
         }
     }
 
-    /// Path 2: the user's AI is not an HTTP server yet → the adapter story.
+    /// Path 2 covers tools that need an adapter to answer chat requests.
     /// Same brief, build-guide URL, and contract URL as the guided flow's escape
     /// hatch. The copy CTA gets its own row; the two site links stack vertically
     /// below it — a third item in a horizontal row compresses on compact iPhones.
@@ -170,12 +170,12 @@ struct CustomGatewayHelpSheet: View {
                 systemImage: "laptopcomputer",
                 title: LocalizedStringResource(
                     "settings.remoteAgent.customHelp.adapter.header",
-                    defaultValue: "My AI isn't a server yet"
+                    defaultValue: "I don’t have a compatible API"
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
             )
             bodyText(LocalizedStringResource(
                 "settings.remoteAgent.customHelp.adapter.body",
-                defaultValue: "An adapter lets your AI receive requests from Conduck. Paste these instructions into your coding tool to build one."
+                defaultValue: "An adapter connects your agent or script to Conduck. Paste these instructions into your coding assistant to build one."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
 
             Button(action: copyBrief) {

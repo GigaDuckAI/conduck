@@ -8,6 +8,13 @@ for the version available on your device.
 Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
+## [2.1.1-28] — clearer setup for your AI and tools
+
+[Changes since build 27](https://github.com/GigaDuckAI/conduck/compare/v2.1-27...v2.1.1-28)
+
+- The welcome screen and first chat explain how to connect a hosted model, your own agent or a tool you built.
+- Custom server help shows how a script can answer a question through an adapter. The setup prompt now asks for instructions to retrieve your token privately on the server.
+
 ## [2.1-27] — simpler setup and tutorials that fit your screen
 
 [Changes since build 26](https://github.com/GigaDuckAI/conduck/compare/v2.1-26...v2.1-27)
@@ -52,7 +59,7 @@ from 1.2 to 1.5.
   before sending. Review is the default. The routing provider receives
   your request, roles and limited task context when you ask for a suggestion.
 - Ask Coordinator from Shortcuts on iPhone, iPad and Apple Watch.
-  [Setup and privacy details](README.md#use-several-gateways-in-one-coordinator-chat).
+  [Setup and privacy details](docs/coordinator.md).
 
 ### Interface changes
 

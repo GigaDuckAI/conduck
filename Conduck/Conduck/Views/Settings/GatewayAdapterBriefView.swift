@@ -3,13 +3,11 @@
 // Conduck
 // GatewayAdapterBriefView.swift
 //
-// The shared setup guide offers this from readiness to users whose AI does
-// not yet have an OpenAI-compatible chat API.
+// The shared setup guide offers this from readiness for agents or tools
+// that need an OpenAI-compatible chat API.
 //
-// The reset this screen delivers: you don't rebuild anything. Your AI stays as
-// it is; it just needs a tiny OpenAI-compatible "front door" (an adapter) so
-// Conduck can talk to it — and the AI coding tool you built yours with can write
-// that adapter for you. The bordered copy action leads on every platform; a
+// The screen explains what an adapter does and how to ask a coding assistant
+// to build one. The bordered copy action leads on every platform. A
 // learn-more sentence links the human build guide and the contract page. The
 // copied brief (`clipboardBrief`) delegates to the hosted build brief — narrowed
 // to stop before exposure/pairing, which this flow owns — with a self-contained
@@ -45,7 +43,7 @@ struct GatewayAdapterBriefView: View {
             // Title — same register + styling as the fork step's title.
             Text(LocalizedStringResource(
                 "gatewaySetup.adapter.title",
-                defaultValue: "Keep your AI. Add an adapter."
+                defaultValue: "Connect with an adapter"
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             .onboardingScaledFont(.title2, weight: .bold)
             .foregroundStyle(AppColors.textEmphasis)
@@ -72,16 +70,15 @@ struct GatewayAdapterBriefView: View {
 
     // MARK: - Body card
 
-    /// The mental-model reset: your AI is untouched; it just needs a small front
-    /// door, and you don't build it by hand. Two paragraphs plus the one security
-    /// instruction as a calm in-card lock row — the flow's single semantic use of
+    /// A concrete example, a handoff to the coding assistant and one security
+    /// instruction in a calm in-card lock row — the flow's single semantic use of
     /// amber, deliberately WITHOUT a filled/stroked hazard box (the old callout
     /// out-shouted the screen's actions and read scarier than the fact warrants).
     private var bodyCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(LocalizedStringResource(
                 "gatewaySetup.adapter.body1",
-                defaultValue: "Your AI stays exactly as it is. It just needs a small front door — an adapter — that receives Conduck's messages, hands them to your AI, and sends the answer back."
+                defaultValue: "An adapter lets your agent or script answer questions in Conduck, like “Did my backup finish?”"
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             .onboardingScaledFont(.subheadline)
             .foregroundStyle(AppColors.textSecondary)
@@ -89,7 +86,7 @@ struct GatewayAdapterBriefView: View {
 
             Text(LocalizedStringResource(
                 "gatewaySetup.adapter.body2",
-                defaultValue: "You don't have to build it yourself: copy the instructions below and paste them into the AI coding tool you built yours with. It will do the rest."
+                defaultValue: "To build and test an adapter, paste the instructions below into your coding assistant. Tell it which project to connect and what you want to ask."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             .onboardingScaledFont(.subheadline)
             .foregroundStyle(AppColors.textSecondary)
@@ -114,7 +111,7 @@ struct GatewayAdapterBriefView: View {
                 .accessibilityHidden(true)
             Text(LocalizedStringResource(
                 "gatewaySetup.adapter.caution.row",
-                defaultValue: "It can trigger your AI's tools — keep it private and require a token."
+                defaultValue: "An adapter can trigger actions. Keep it private and require a token."
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             .onboardingScaledFont(.footnote)
             .foregroundStyle(AppColors.textSecondary)
@@ -333,10 +330,10 @@ struct GatewayAdapterBriefView: View {
     /// the actual control is that the command is absent. The boundary is stated in
     /// WORDS, never as the hosted brief's step numbers — that numbering lives in
     /// another repo, nothing here guards it, and a shifted number once cut the
-    /// operator handoff (the port and token this flow needs on its NEXT screen) out
+    /// operator handoff (the port and private token retrieval instructions) out
     /// of scope. `GatewayAdapterBriefTests` locks these.
     static let clipboardBrief: String = """
-    Build a "Conduck adapter v1" for my existing AI agent, so the Conduck app can talk to it.
+    Build a "Conduck adapter v1" for my existing agent or tool so I can talk to it in Conduck. Here, “agent” can also be a script that answers requests using its own logic.
 
     Best path — if you have web access, read and follow the build brief:
     https://conduck.com/setup/adapter/build.md
@@ -344,7 +341,7 @@ struct GatewayAdapterBriefView: View {
     curl -fsSLO https://github.com/gigaduckai/conduck-connect/releases/latest/download/conduck-connect.sh
     CI=1 CONDUCK_TOKEN="$TOKEN" bash conduck-connect.sh --check-adapter http://127.0.0.1:8480
     CI=1 CONDUCK_TOKEN="$TOKEN" bash conduck-connect.sh --check-adapter --deep http://127.0.0.1:8480
-    With CI=1 set, no check will ask; if one somehow does, answer no. Then hand me the port, bearer token, working folder and supervisor details, and STOP — do NOT set up HTTPS, expose anything to a network, or pair a device. Exposure and pairing are not yours to run: I'll handle them myself through Conduck's guided setup afterwards. The full wire contract is https://conduck.com/setup/adapter/v1.md — record the document revision you build against.
+    With CI=1 set, no check will ask; if one somehow does, answer no. Give me the port, working folder and supervisor details. Explain how to retrieve the token privately on the host. Keep tokens, file passwords and setup codes out of chat, logs, project files and test reports. Then STOP. Do NOT set up HTTPS, expose anything to a network, or pair a device. Exposure and pairing are not yours to run: I'll handle them myself through Conduck's guided setup afterwards. The full wire contract is https://conduck.com/setup/adapter/v1.md — record the document revision you build against.
 
     First, inspect my project — don't guess. If it ALREADY runs a long-lived HTTP server with the two routes below, tell me and skip the build.
 
@@ -365,7 +362,7 @@ struct GatewayAdapterBriefView: View {
     CI=1 CONDUCK_TOKEN="$TOKEN" bash conduck-connect.sh --check-adapter http://127.0.0.1:8480
     CI=1 CONDUCK_TOKEN="$TOKEN" bash conduck-connect.sh --check-adapter --deep http://127.0.0.1:8480
 
-    Either path: STOP once the supervised adapter is verified on loopback and you've handed me its port and token. Do NOT set up HTTPS or expose it to any network — exposure and pairing are mine to run, and I'll do them myself through Conduck's guided setup afterwards.
+    On either path, verify the supervised adapter on loopback. Give me the port and explain how to retrieve the token privately on the host. Never put the token in chat. Then STOP. I'll handle HTTPS, exposure and pairing through Conduck's guided setup.
     """
 }
 
