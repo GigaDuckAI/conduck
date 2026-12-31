@@ -76,13 +76,7 @@ struct ConversationThreadView: View {
     /// the same gating `DictationPopoverView.workingView` and
     /// `ConversationActivityMark` already apply to their own state transitions.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var visibilityOwnerID = UUID()
-    @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
-    @Environment(\.workDeskOpenConversation) private var workDeskOpenConversation
-    #if os(iOS)
-    @Environment(\.phoneWorkbenchRouter) private var phoneWorkbenchRouter
-    #endif
 
     /// A marker write this view owed and could not take, because the thread was
     /// not exposed at the moment the event that owed it arrived. Drives the
@@ -110,9 +104,8 @@ struct ConversationThreadView: View {
     /// the same pose and don't flicker A→B during the launch render sequence
     /// (host start-empty → resolved empty conversation thread).
     let emptyMascot: String
-    /// Work can retain a readable thread while its project is archived or
-    /// awaiting an active selection. Explicit retries are new delivery attempts.
-    var allowsNewAttempts = true
+    /// Compact layouts can offer whole-thread copy on each bubble instead.
+    var showsCopyToolbarItem = true
 
     /// Whether the user is pinned to the bottom of the scroll. When true, a
     /// new reply auto-scrolls into view; when false (scrolled up), the
@@ -155,11 +148,6 @@ struct ConversationThreadView: View {
     /// 1.5 s checkmark flip after the toolbar "Copy conversation" tap —
     /// mirrors `MessageBubble.didCopy`.
     @State private var didCopyAll = false
-
-    /// Brief confirmation for the explicit Chat → Work action. It carries the
-    /// durable Work id so the banner can cross the top-level Work/Chats shell
-    /// without teaching this thread anything about Workboard navigation state.
-    @State private var workCaptureNotice: MessageWorkCaptureNotice?
 
     /// The terminal spoken-voice refusal behind the current built-in-voice
     /// fallback, until the user dismisses it (`.spokenReplyVoiceRefused`).
@@ -205,28 +193,25 @@ struct ConversationThreadView: View {
         }
         #if os(iOS) || os(macOS)
         .modifier(AppReviewChatActivity(
-            active: workbenchDestinationIsActive, atBottom: isAtBottom,
+            atBottom: isAtBottom,
             liveReplyID: viewModel.foregroundReplyID, latest: viewModel.messages.last,
-            speaker: speaker, savedToWork: workCaptureNotice?.completedSaveID
+            speaker: speaker
         ))
-        .appReviewBusy(workbenchDestinationIsActive && (
+        .appReviewBusy(
             // Read markers can trigger a background reload of the same
             // messages. Only the initial load interrupts the quiet period.
             speaker.state != .idle || viewModel.isAwaitingReply
                 || (viewModel.isLoading && !viewModel.hasLoadedInitialMessages)
                 || viewModel.loadError != nil || viewModel.sendError != nil
-                || voiceRefusal != nil || workCaptureBlocksReview
+                || voiceRefusal != nil
                 || viewModel.messages.last?.status == "failed" || !viewModel.boundGatewayAvailable
                 || viewModel.showsGatewayWaitIndicator || showingCloneTargets
                 || showingFileSetup || reviewingRefusals != nil
                 || filePreview.previewURL != nil || viewModel.showingGatewaySheet
-        ))
+        )
         #endif
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
-                if let notice = workCaptureNotice {
-                    workCaptureBanner(notice)
-                }
                 // Recovery banner: the bound gateway is gone/unconfigured — the
                 // thread stays readable; offer Clone & continue (no dead-end).
                 if !viewModel.messages.isEmpty && !viewModel.boundGatewayAvailable {
@@ -253,7 +238,6 @@ struct ConversationThreadView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .spokenReplyVoiceRefused)) { note in
-            guard workbenchDestinationIsActive else { return }
             guard let code = note.userInfo?[SpokenReplyVoiceRefusal.errorCodeKey] as? Int else { return }
             voiceRefusal = AppError.from(errorCode: code, message: nil)
         }
@@ -266,7 +250,7 @@ struct ConversationThreadView: View {
         // Settings (same reasoning as `TroubleshootButton`). On dismiss the
         // lane identity is re-resolved, so a repointed or removed server retires
         // its fault rows immediately rather than on the next unrelated reload.
-        .sheet(isPresented: activeFileSetup, onDismiss: {
+        .sheet(isPresented: $showingFileSetup, onDismiss: {
             Task { await viewModel.refreshFileLaneDerivedState() }
         }) {
             if let ref = viewModel.boundRef {
@@ -291,7 +275,7 @@ struct ConversationThreadView: View {
         // carries its own title and its own Done, exactly as `CertificateTrustSheet`
         // does, so a navigation container would only add an empty bar above copy
         // that already says what the sheet is.
-        .sheet(item: activeRefusalReview) { review in
+        .sheet(item: $reviewingRefusals) { review in
             OutputRefusalReviewSheet(
                 entries: review.entries,
                 boundRef: viewModel.boundRef,
@@ -313,7 +297,6 @@ struct ConversationThreadView: View {
         // suppresses banners for replies that land for it. iPad multi-scene +
         // macOS multi-window register independently through their owner identities.
         .onAppear {
-            guard workbenchDestinationIsActive else { return }
             ActiveViewTracker.track(viewModel.conversationID, ownerID: visibilityOwnerID)
             // The acknowledgement seam. Opening the thread IS the act of
             // looking at it, so it stamps the read marker (which un-bolds its
@@ -334,21 +317,6 @@ struct ConversationThreadView: View {
             // job in `handleMessageCountChange`.
             attemptAutoSpeak()
             #endif
-        }
-        .onChange(of: workbenchDestinationIsActive) { _, isActive in
-            if isActive {
-                ActiveViewTracker.track(viewModel.conversationID, ownerID: visibilityOwnerID)
-                markThreadViewed()
-                acknowledgeVisibleFailure()
-                NotificationDeepLink.clearDelivered(for: viewModel.conversationID)
-                claimCloneContinuation()
-                #if os(iOS)
-                attemptAutoSpeak()
-                #endif
-            } else {
-                ActiveViewTracker.untrack(viewModel.conversationID, ownerID: visibilityOwnerID)
-                dismissTransientChatUI()
-            }
         }
         // A reply landing while the user is READING must never light the row
         // they are looking at, so re-stamp on every new tail. Keyed on the tail
@@ -439,11 +407,9 @@ struct ConversationThreadView: View {
         // `ConversationLibraryView` detail and macOS `MainWindowView`.
         // `.primaryAction` is valid on iOS AND macOS (`.topBarTrailing` is
         // iOS-only). Hidden — not disabled — on an empty thread: a brand-new
-        // chat has nothing to copy. Never on the iPhone bar, which has no room
-        // for a fifth control: there Copy conversation rides in every bubble's
-        // actions menu instead (`showsCopyToolbarItem`).
+        // chat has nothing to copy. Compact hosts can move this action to the bubble menu.
         .toolbar {
-            if workbenchDestinationIsActive, showsCopyToolbarItem, !viewModel.messages.isEmpty {
+            if showsCopyToolbarItem, !viewModel.messages.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: copyAllTapped) {
                         Image(systemName: didCopyAll ? "checkmark" : "doc.on.doc")
@@ -468,30 +434,15 @@ struct ConversationThreadView: View {
         #endif
     }
 
-    // Successful notices disappear after five seconds, before the quiet
-    // interval ends. VoiceOver keeps the notice open until dismissed.
-    private var workCaptureBlocksReview: Bool {
-        guard let workCaptureNotice else { return false }
-        return voiceOverEnabled || workCaptureNotice.completedSaveID == nil
-    }
-
     private var activeGatewaySheet: Binding<Bool> {
         // Local @Bindable bridge — the VM is held as a plain `let` (see its doc).
         @Bindable var viewModel = viewModel
-        return $viewModel.showingGatewaySheet.gated(by: workbenchDestinationIsActive)
-    }
-
-    private var activeFileSetup: Binding<Bool> {
-        $showingFileSetup.gated(by: workbenchDestinationIsActive)
-    }
-
-    private var activeRefusalReview: Binding<OutputRefusalReview?> {
-        $reviewingRefusals.gated(by: workbenchDestinationIsActive)
+        return $viewModel.showingGatewaySheet
     }
 
     private var activePreviewURL: Binding<URL?> {
         @Bindable var filePreview = filePreview
-        return $filePreview.previewURL.gated(by: workbenchDestinationIsActive)
+        return $filePreview.previewURL
     }
 
     private func dismissTransientChatUI() {
@@ -501,10 +452,7 @@ struct ConversationThreadView: View {
         if showingFileSetup { showingFileSetup = false }
         if reviewingRefusals != nil { reviewingRefusals = nil }
         if voiceRefusal != nil { voiceRefusal = nil }
-        if workCaptureNotice != nil { workCaptureNotice = nil }
-        // Invalidate not only the preview already on screen but every async
-        // download/adoption that still owns a future presentation claim. A
-        // hidden Chat must never reopen Quick Look or a Save panel over Work.
+        // Invalidate pending Quick Look and Save requests as the thread closes.
         filePreview.cancelPendingPresentation()
         if speaker.state != .idle {
             speaker.stop()
@@ -531,7 +479,6 @@ struct ConversationThreadView: View {
                         MessageBubble(
                             message: message,
                             showsGatewayWaitIndicator: viewModel.showsGatewayWaitIndicator,
-                            allowsNewAttempts: allowsNewAttempts,
                             canRetryNow: viewModel.canRetryNow,
                             boundRef: viewModel.boundRef,
                             speakState: speaker.speakState(for: message.id),
@@ -546,7 +493,6 @@ struct ConversationThreadView: View {
                             filePreview: filePreview,
                             onCopy: { viewModel.copy(message) },
                             onCopyConversation: bubbleCopyConversation,
-                            onAddToWork: { captureMessageInWork(message) },
                             onSpeak: { speaker.speak(message.text, messageID: message.id) },
                             onRetry: { Task { await viewModel.retry(message) } },
                             onResendWithoutPhoto: { Task { await viewModel.resendWithoutPhoto(message) } },
@@ -734,9 +680,9 @@ struct ConversationThreadView: View {
     /// every device the user owns, permanently, because nothing re-bolds a row.
     private var threadIsExposed: Bool {
         #if os(macOS)
-        workbenchDestinationIsActive && appearsActive
+        appearsActive
         #else
-        workbenchDestinationIsActive && appearsActive && ThreadCoverage.isThreadExposed
+        appearsActive && ThreadCoverage.isThreadExposed
         #endif
     }
 
@@ -1437,10 +1383,6 @@ struct ConversationThreadView: View {
             // dead button.
             viewModel.showingGatewaySheet = false
             if let newID {
-                if let workDeskOpenConversation {
-                    workDeskOpenConversation(newID)
-                    return
-                }
                 NotificationCenter.default.post(
                     name: .openConversationDeepLink,
                     object: nil,
@@ -1492,95 +1434,6 @@ struct ConversationThreadView: View {
 
     // MARK: - Copy conversation
 
-    private func captureMessageInWork(_ message: MessageRecord) {
-        Task { @MainActor in
-            do {
-                let receipt = try await ConversationStore.shared.captureMessageToWork(
-                    message,
-                    conversationID: viewModel.conversationID
-                )
-                presentWorkCaptureNotice(MessageWorkCaptureNotice(receipt: receipt))
-            } catch {
-                presentWorkCaptureNotice(.init(itemID: nil, message: error.localizedDescription, isError: true))
-            }
-        }
-    }
-
-    private func presentWorkCaptureNotice(_ notice: MessageWorkCaptureNotice) {
-        let animation: Animation? = reduceMotion ? nil : .easeOut(duration: 0.18)
-        withAnimation(animation) { workCaptureNotice = notice }
-        AccessibilityAnnouncer.announce(notice.message)
-        guard !voiceOverEnabled else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(5))
-            guard workCaptureNotice?.id == notice.id else { return }
-            withAnimation(animation) { workCaptureNotice = nil }
-        }
-    }
-
-    private func workCaptureBanner(_ notice: MessageWorkCaptureNotice) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "rectangle.stack.badge.checkmark")
-                .foregroundStyle(notice.isError ? AppColors.warning : AppColors.brandTeal)
-            Text(verbatim: notice.message)
-                .font(.subheadline)
-                .foregroundStyle(AppColors.textPrimary)
-                .lineLimit(2)
-            Spacer(minLength: 8)
-            if let itemID = notice.itemID {
-                Button {
-                    NotificationCenter.default.post(
-                        name: .openWorkboardDeepLink,
-                        object: nil,
-                        userInfo: [NotificationDeepLink.workItemIDKey: itemID.uuidString]
-                    )
-                } label: {
-                    Text(LocalizedStringResource("workboard.chatCapture.open", defaultValue: "Open Work", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 36)
-                        .background(AppColors.brandAmber.opacity(0.12), in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .choiceCardButton(cornerRadius: 18)
-                .foregroundStyle(AppColors.brandAmber)
-            }
-            MessageActionButton(
-                systemImage: "xmark",
-                tint: AppColors.textTertiary,
-                accessibilityLabel: Text(LocalizedStringResource(
-                    "common.dismiss",
-                    defaultValue: "Dismiss"
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-            ) {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                    workCaptureNotice = nil
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(AppColors.borderSubtle, lineWidth: 1)
-        }
-        .padding(.horizontal, 12)
-        .accessibilityElement(children: .contain)
-    }
-
-    /// The bar's Copy item belongs to the shells with room for it — iPad's
-    /// detail bar and the Mac window. The phone bar is four glyphs and one
-    /// dropdown by budget, so there the whole-thread copy lives in the bubble
-    /// menu; `phoneWorkbenchRouter` is present only in that shell.
-    private var showsCopyToolbarItem: Bool {
-        #if os(iOS)
-        return phoneWorkbenchRouter == nil
-        #else
-        return true
-        #endif
-    }
-
     /// The bubble menu's whole-thread copy: present exactly where the bar's
     /// Copy item is not. Typed here so the ternary never has to infer it.
     private var bubbleCopyConversation: (() -> Void)? {
@@ -1629,73 +1482,6 @@ struct ConversationThreadView: View {
 
     private static let bottomAnchorID = "thread.bottom.anchor"
     private static let thinkingAnchorID = "thread.thinking.anchor"
-}
-
-/// Shared capture acknowledgement for the full thread and Mac quick reply.
-/// Attachment caveats outrank the ordinary success or duplicate wording.
-struct MessageWorkCaptureNotice: Identifiable, Equatable {
-    let id = UUID()
-    let itemID: UUID?
-    let message: String
-    let isError: Bool
-    private(set) var completedSaveID: UUID?
-
-    init(itemID: UUID?, message: String, isError: Bool) {
-        self.itemID = itemID
-        self.message = message
-        self.isError = isError
-    }
-
-    init(receipt: WorkMessageCaptureReceipt) {
-        let detail: String
-        if receipt.failedMaterialCount > 0 {
-            detail = receipt.failedMaterialCount == 1
-                ? String(
-                    localized: "workboard.chatCapture.partial.one",
-                    defaultValue: "Added to Work. One attachment needs another try."
-                , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-                : String.localizedStringWithFormat(
-                    String(
-                        localized: "workboard.chatCapture.partial",
-                        defaultValue: "Added to Work. %lld attachments need another try."
-                    , bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-                    Int64(receipt.failedMaterialCount)
-                )
-        } else if receipt.refusedMaterialCount > 0 {
-            // A sibling of the partial notice, not a variant of it:
-            // nothing failed and nothing is going to be retried, so the
-            // sentence names the door that does keep a recording. No
-            // count in it — one sentence for one recording and for five
-            // is the honest answer, and a number would buy a plural rule
-            // in every language for a case nobody can act on differently.
-            detail = String(
-                localized: "workboard.chatCapture.recordingRefused",
-                defaultValue: "Added to Work without the recording. Add recordings yourself with the attachment button in Work."
-            , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-        } else if receipt.referencedOnlyMaterialCount > 0 {
-            detail = receipt.referencedOnlyMaterialCount == 1
-                ? String(
-                    localized: "workboard.chatCapture.remote.one",
-                    defaultValue: "Added to Work. One gateway file remains available from the original chat."
-                , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-                : String.localizedStringWithFormat(
-                    String(
-                        localized: "workboard.chatCapture.remote",
-                        defaultValue: "Added to Work. %lld gateway files remain available from the original chat."
-                    , bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-                    Int64(receipt.referencedOnlyMaterialCount)
-                )
-        } else {
-            detail = receipt.wasAlreadyCaptured
-                ? String(localized: "workboard.chatCapture.already", defaultValue: "This message is already in Work.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-                : String(localized: "workboard.chatCapture.saved", defaultValue: "Added to Work. Nothing was sent.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-        }
-        self.init(itemID: receipt.itemID, message: detail, isError: false)
-        if !receipt.wasAlreadyCaptured, receipt.failedMaterialCount == 0,
-           receipt.refusedMaterialCount == 0, receipt.referencedOnlyMaterialCount == 0 {
-            completedSaveID = id
-        }
-    }
 }
 
 // MARK: - MessageBubble
@@ -1860,7 +1646,6 @@ private struct MessageBubble: View, Equatable {
     /// several awaits earlier on macOS, which would suppress this dot for the
     /// entire pre-dispatch window — exactly the window it exists to cover.
     let showsGatewayWaitIndicator: Bool
-    let allowsNewAttempts: Bool
     let canRetryNow: Bool
     /// The conversation's bound gateway ref — resolves the file-server snapshot
     /// for an assistant-bubble download-chip tap. Nil before the VM resolves it
@@ -1917,7 +1702,6 @@ private struct MessageBubble: View, Equatable {
     /// Whole-thread copy from this bubble's menu — present only in the shell
     /// whose bar carries no Copy item (iPhone); nil elsewhere.
     let onCopyConversation: (() -> Void)?
-    let onAddToWork: () -> Void
     let onSpeak: () -> Void
     /// Re-fire a failed user turn (drives the delivery row's "Try again").
     let onRetry: () -> Void
@@ -1960,7 +1744,6 @@ private struct MessageBubble: View, Equatable {
     static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
         lhs.message == rhs.message
             && lhs.showsGatewayWaitIndicator == rhs.showsGatewayWaitIndicator
-            && lhs.allowsNewAttempts == rhs.allowsNewAttempts
             && lhs.canRetryNow == rhs.canRetryNow
             && lhs.boundRef == rhs.boundRef
             && lhs.speakState == rhs.speakState
@@ -2203,7 +1986,7 @@ private struct MessageBubble: View, Equatable {
             // Actions stack vertically (trailing) — the photo-recovery labels
             // are long, and a horizontal row overflows the narrow popover.
             VStack(alignment: .trailing, spacing: 6) {
-                if allowsNewAttempts && presentation.offersRetry {
+                if presentation.offersRetry {
                     Button(action: onRetry) {
                         HStack(spacing: 3) {
                             Image(systemName: "arrow.clockwise")
@@ -2219,7 +2002,7 @@ private struct MessageBubble: View, Equatable {
                     .inlineLinkButton()
                     .disabled(!canRetryNow)
                 }
-                if allowsNewAttempts && presentation.offersResendWithoutPhoto {
+                if presentation.offersResendWithoutPhoto {
                     Button(action: onResendWithoutPhoto) {
                         Text(LocalizedStringResource("declinedTurn.action.resendWithoutPhoto", defaultValue: "Resend without photo", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             .font(.caption.weight(.semibold))
@@ -2228,7 +2011,7 @@ private struct MessageBubble: View, Equatable {
                     .inlineLinkButton()
                     .disabled(!canRetryNow)
                 }
-                if allowsNewAttempts && presentation.offersKeepChattingWithoutPhotos {
+                if presentation.offersKeepChattingWithoutPhotos {
                     Button(action: onKeepChattingWithoutPhotos) {
                         Text(LocalizedStringResource("declinedTurn.action.keepChatting", defaultValue: "Keep chatting without photos", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
                             .font(.caption.weight(.semibold))
@@ -2969,7 +2752,6 @@ private struct MessageBubble: View, Equatable {
                 tint: footerTint,
                 messageText: message.text,
                 onCopy: copyTapped,
-                onSaveToWork: onAddToWork,
                 onCopyConversation: menuCopyConversation
             )
         }

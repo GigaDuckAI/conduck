@@ -4,17 +4,11 @@
 // Conduck
 // MenuBarController.swift
 //
-// The menu-bar status item + popover lifecycle, now driving a
-// conversation surface instead of a single-turn dictation popover. Owns:
-//   - the NSStatusItem icon (6 states: idle / recording / processing-STT /
-//     replying / error — plus the static idle),
-//   - the popover (voice-only thread; transient idle, applicationDefined ONLY
-//     during recording, transient again during the multi-minute agent wait),
-//   - the context menu (Start Recording · Open Conversations · Launch at
-//     Login · Settings · Quit),
-//   - the global default-⌘⇧1 shortcut.
+// The menu-bar controller manages the status icon, popover and context menu.
+// The two configurable hotkeys invoke Ask and Screenshot & Ask. In voice mode
+// they start or stop recording. Text mode opens the composer for review.
 //
-// 6th "replying" icon state: driven by `coordinator.quickViewModel?
+// The replying icon is driven by `coordinator.quickViewModel?
 // .isAwaitingReply` (between STT-done and reply-received) — the QUICK lane,
 // because the menu-bar icon narrates the hotkey capture flow, not whatever
 // thread the window is browsing. The controller observes BOTH
@@ -25,15 +19,10 @@
 //   - `.applicationDefined` ONLY during recording (no orphaned audio session),
 //   - back to `.transient` during the agent wait so the user can click away;
 //     the in-flight Task survives on the long-lived VM, and a completion
-//     notification + the 6th icon state carry progress.
+//     notification + the reply icon carry progress.
 //
-// On show: the app is ACTIVATED and the popover window is made key+front so it
-// receives keyboard events — notably Esc, caught by a local key-down monitor
-// (`installEscMonitor`) and routed to `handleEscape`. Activation is required
-// because a background app's windows can't become key (so neither a monitor nor
-// the responder chain would see the key); ordering the popover front keeps it
-// above any open `main`. Tradeoff: a ⌘⇧1 invocation from another app brings
-// Conduck forward — the cost of an in-popover Esc.
+// On show the panel becomes key so compose keys and Esc reach the local
+// event monitor. Activate the app only when the panel cannot become key.
 
 import AppKit
 import KeyboardShortcuts
@@ -83,16 +72,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     /// overlay and returns the cropped region as PNG `Data`.
     private let regionCapture = RegionCaptureController()
 
-    /// True from a ⌃⌘W press until the flow it started resolves — the region
-    /// overlay included.
-    ///
-    /// `coordinator.workCaptureIsActive` cannot cover that stretch: nothing is
-    /// claimed until the drag finishes, so a second press while the crosshair is
-    /// still up would read the lane as free and race the first one into it. The
-    /// overlay stands for as long as somebody takes to choose a region, which
-    /// makes this by far the widest window in the flow.
-    private var workCapturePressInFlight = false
-
     private var dictationService: DictationService { coordinator.dictationService }
 
     init(coordinator: MenuBarCoordinator) {
@@ -112,7 +91,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             installFailureBadge(on: button)
         }
 
-        // Configure popover — hosts the voice-only conversation surface. A local
+        // Configure popover — hosts the quick conversation surface. A local
         // key-down monitor (installed while the popover is open) handles Esc →
         // `handleEscape()`; the popover is set as our delegate so we tear the
         // monitor down on close. See `showPopover()` / `popoverDidClose(_:)`.
@@ -147,56 +126,13 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 self?.handleRegionCapturePress()
             }
         }
-
-        KeyboardShortcuts.onKeyUp(for: .captureToWork) { [weak self] in
-            Task { @MainActor in
-                self?.handleWorkCapturePress()
-            }
-        }
     }
 
     // MARK: - Click Handling
 
     @objc private func statusBarButtonClicked(_ sender: NSStatusBarButton) {
-        // A SECONDARY click is the menu in every state, and it is asked before
-        // any lane. HIG makes right/control-click the context-menu gesture, and
-        // the arms below act on a primary click's meaning: the `.recording` arm
-        // stops and SENDS, so a right-click reaching it hands a turn to a
-        // gateway on the way to a menu the person was opening — including the
-        // "Capture to Work…" row, whose whole point is that nothing is sent.
+        // A secondary click must open the menu without stopping and sending the recording.
         if isSecondaryClick() { return showContextMenu() }
-        // The WORK lane is resolved FIRST, because it is invisible to
-        // `dictationService.state` — that switch reads `.idle` through an
-        // entire ⌃⌘W capture, so a click would otherwise be read as "open the
-        // popover onto an idle app" while a microphone is live. The Work HUD
-        // deliberately draws no "Stop and Save" button, which leaves the mouse
-        // as the only stop affordance for somebody who cleared the ⌃⌘W binding
-        // in Settings; without this arm there is none at all.
-        // …but a LIVE CHAT recording outranks every non-recording Work state.
-        // The two lanes are mutually exclusive at the microphone, not at the
-        // surface: a Work FAILURE holds the HUD open while owning no microphone
-        // at all, and ⌘⇧1 is deliberately gated on the live Work mic rather
-        // than on the HUD, so an Ask can be recording underneath a standing
-        // Work error. Whichever lane actually holds the microphone is the one a
-        // click has to be able to stop.
-        if coordinator.workCaptureIsActive, dictationService.state != .recording {
-            if workRecordingIsLive {
-                // Click-to-stop, the same gesture that stops a chat recording —
-                // and a stop, never a discard: the words are the point.
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    await coordinator.finishWorkVoiceCapture()
-                }
-            } else if !popover.isShown {
-                // Starting up, or working through the transcription that
-                // follows a stop. Show the capture that is running and start
-                // NOTHING: a second one would fight the first for the
-                // microphone lease and lose, and the refusal would land behind
-                // the HUD that hid it.
-                showPopover()
-            }
-            return
-        }
         switch dictationService.state {
         case .recording:
             // Click during recording stops it (natural click-to-stop).
@@ -245,7 +181,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     // MARK: - Keyboard Shortcut
 
     private func handleShortcutPress() {
-        guard !workRecordingIsLive else { return standDownForBusyMicrophone() }
         switch dictationService.state {
         case .idle, .error:
             // TEXT input mode: ⌘⇧1 is a popover TOGGLE — open with the compose
@@ -255,10 +190,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             // `discardPendingFailedTurn` (summoning isn't a fresh capture; the
             // stash dies via Dismiss / Esc-over-error / a successful send).
             if coordinator.menuBarInputMode == .text {
-                // ⌘⇧1 is Chat's door, so it leaves the Work-only surface first —
-                // a navigation, never a discard: the Work composition is parked
-                // where it was written and the Chat draft comes back underneath.
-                coordinator.closeWorkOnlyCompose()
                 if popover.isShown {
                     dismissPopover()
                 } else {
@@ -290,8 +221,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             showPopover()
             dictationService.toggleRecording()
         case .recording:
-            // Mode-independent: a live capture (in text mode only reachable via
-            // the window composer's mic — the shared service) stops on press.
+            // A second hotkey press stops the current recording.
             dictationService.toggleRecording()
         case .processing:
             if !popover.isShown { showPopover() }
@@ -304,16 +234,16 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     /// shows the popover, plays a subtle start cue, and starts the voice turn —
     /// the screenshot rides that turn (`MenuBarCoordinator.handleTranscript`).
     private func handleRegionCapturePress() {
-        guard !workRecordingIsLive else { return standDownForBusyMicrophone() }
         if dictationService.state == .recording {
             dictationService.toggleRecording()   // stop-and-send the in-flight capture turn
             return
         }
-        // Same destination check as ⌘⇧1, and BEFORE the region drag: asking the
-        // user to select a region, then a microphone, for a turn that cannot be
-        // delivered is worse than the plain hotkey case. Covers text mode too —
-        // its compose surface is gated on the same readiness, so a staged
-        // screenshot would land somewhere with no thumbnail and no way to discard.
+        // A screenshot belongs only to a fresh question. An older transcription
+        // or a send suspended behind a gateway lookup still owns its image slot.
+        guard dictationService.state != .processing, !coordinator.turnStarting else {
+            if !popover.isShown { showPopover() }
+            return
+        }
         guard !coordinator.isQuickCaptureKnownUnavailable else {
             coordinator.noteQuickCaptureRefused()
             showPopover()
@@ -321,33 +251,25 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         }
         Task { @MainActor in
             let textMode = coordinator.menuBarInputMode == .text
-            // Only a captured region proceeds; every other answer aborts
-            // silently with nothing staged — `.cancelled` (Esc, a
-            // misclick-sized drag, an outside dismiss), `.unavailable` (a
-            // permission the person declined). `.skipped` belongs to the Work
-            // overlay alone and never reaches here: a question ABOUT a region
-            // has no meaning without the region. Text mode skips the mic half
-            // of the preflight — its question is typed, never recorded.
-            guard case .captured(let data) = await regionCapture.captureRegion(
-                purpose: .ask,
-                requiresMicrophone: !textMode
-            ) else { return }
+            // A cancellation, denied permission or failed screenshot must
+            // never start the microphone. A typed question needs no mic.
+            guard let data = await regionCapture.captureRegion(requiresMicrophone: !textMode) else { return }
+            // Permission dialogs and the picker can remain open while another
+            // hotkey runs or the input mode changes. Never attach these pixels
+            // to a different question or toggle a recording started elsewhere.
+            guard textMode == (coordinator.menuBarInputMode == .text),
+                  dictationService.state != .recording,
+                  dictationService.state != .processing,
+                  !coordinator.turnStarting else { return }
             if textMode {
+                // A read-only peek at a different chat hides the composer.
+                coordinator.clearPopoverOverride()
                 // TEXT input mode: stage the region + open the compose surface
                 // (thumbnail above the focused field; Return sends both as one
                 // turn). No audio cue (nothing armed — the thumbnail IS the
                 // cue), no destination arm (text arms at Return), no
                 // stash-discard (summoning isn't a fresh capture). A second
                 // ⌘⇧2 re-grabs and REPLACES the staged image.
-                //
-                // ⌘⇧2 is one of Chat's doors, so it leaves the Work-only
-                // surface first, exactly as ⌘⇧1 does — a navigation, never a
-                // discard: the Work words and the Work picture stay parked for
-                // the next ⌃⌘W. Without it the aim stays on the desk, Return
-                // saves this question to Work instead of sending it, and the
-                // region just dragged is invisible on the way there, because
-                // the Work surface's thumbnail reads the Work slot.
-                coordinator.closeWorkOnlyCompose()
                 coordinator.setPendingCaptureImage(data)
                 showPopover()
                 await SettingsManager.shared.markScreenshotAskTipSeen()
@@ -367,199 +289,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             dictationService.toggleRecording()
             // Using the feature retires the one-time discovery tip.
             await SettingsManager.shared.markScreenshotAskTipSeen()
-        }
-    }
-
-    /// What a CAPTURE hotkey does while a microphone is already held: show the
-    /// popover, which shows whatever is running, and start nothing.
-    ///
-    /// Lane-neutral on purpose — it is called from the Ask doors while the Work
-    /// microphone is live AND from the Work door while an Ask (or the main
-    /// window's composer) holds it, so it may name neither lane.
-    ///
-    /// Letting the press proceed would be worse than useless. The refused lane
-    /// takes the lease refusal into an error state, and the popover shows only
-    /// one capture at a time — so the refusal would be invisible at the moment
-    /// it happened and would then SURFACE, stale, the instant the other capture
-    /// finished: an error about a microphone conflict that no longer exists,
-    /// attached to a press the user made a minute earlier. ⌘⇧2 and ⌃⌘W would
-    /// additionally spend a region drag first.
-    ///
-    /// Never a stop: a hotkey that ended somebody else's recording would send
-    /// (Ask) or commit (Work) a capture the person was not looking at.
-    ///
-    /// The Ask doors scope their question to a LIVE Work recording, not to
-    /// `workCaptureIsActive`: the microphone is released at the stop, so a
-    /// capture still owing its transcript blocks nothing.
-    private func standDownForBusyMicrophone() {
-        if !popover.isShown { showPopover() }
-    }
-
-    /// "Capture to Work" (⌃⌘W) — the desk's own hotkey. It opens with the SAME
-    /// drag-select overlay "Screenshot & Ask" uses, because a note about what is
-    /// on screen is the thing people actually reach for; the difference is that
-    /// here the picture is OPTIONAL (Return skips it, Esc abandons the whole
-    /// press), so a missing Screen Recording permission can never deny somebody
-    /// a voice note.
-    ///
-    /// The screenshot therefore comes FIRST, before any surface is raised: the
-    /// overlay covers the screen the person wants a picture of, and a popover
-    /// summoned ahead of it would be in the shot.
-    ///
-    /// Shaped like `handleRegionCapturePress` in its press semantics (a second
-    /// press stops and saves) and deliberately UNLIKE it in two ways, because
-    /// Work is not a send:
-    ///
-    /// - No `isQuickCaptureKnownUnavailable` guard. That guard exists so words
-    ///   are never spent on a turn no gateway can deliver; a Work capture is
-    ///   delivered to local storage, so refusing it for a missing gateway would
-    ///   deny the one capture lane that still works when everything else is
-    ///   down.
-    /// - No `armQuickCapture()`. There is no destination to latch — the desk is
-    ///   the destination — and arming would bind this private capture to the
-    ///   quick CHAT lane's snapshot, which is exactly the confusion the Work
-    ///   lane exists to prevent.
-    ///
-    /// The live/idle question is asked of the WORK recorder, never of
-    /// `dictationService`: the two lanes own different recorders, and a chat
-    /// capture holding the mic must be refused by the microphone lease (which
-    /// the coordinator surfaces), not silently stopped by this press.
-    private func handleWorkCapturePress() {
-        if coordinator.workCaptureErrorIsTerminal {
-            // A failure with nothing left to finish is a receipt, not a capture.
-            // The HUD holds the surface until it is dismissed, so a press that
-            // returned here would make ⌃⌘W inert until the person hunted down
-            // the ✕. Dismiss the dead error and carry on as a FRESH press —
-            // which is what they asked for by pressing the capture key.
-            //
-            // The dismissal moves the cancellation generation, and it moves it
-            // now, synchronously: the reservation below is read inside a Task
-            // that cannot run until this method returns, so this press can never
-            // read its own dismissal as somebody else's bail.
-            coordinator.cancelWorkVoiceCapture()
-        } else if coordinator.workCaptureIsActive {
-            // Second press on a capture in hand: stop and save, or finish the
-            // one that still owes a transcript. Never a discard — the words are
-            // already the point, and this hotkey has no other stop affordance.
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                await coordinator.finishWorkVoiceCapture()
-            }
-            return
-        }
-        // A microphone is already held — the popover's own Ask recording, or the
-        // main window's composer. Raising the crosshair now would let the person
-        // drag a region and then drop the press at the post-await guard, or
-        // refuse it at the lease, either way AFTER the drag was spent. Text mode
-        // needs no microphone and is not asked. Never a stop: this key must
-        // never be the thing that sends an Ask turn to a gateway.
-        //
-        // The refusal sentence is set only when the held microphone is NOT the
-        // popover's own: that recording draws its own HUD, which the stand-down
-        // is about to show, and a "microphone is in use" line under a visibly
-        // running capture explains nothing the surface does not already say.
-        if coordinator.menuBarInputMode == .voice, SpeechExclusivity.shared.isRecordingActive {
-            if dictationService.state != .recording { coordinator.noteWorkCaptureRefusedMicrophoneBusy() }
-            return standDownForBusyMicrophone()
-        }
-        // A press whose overlay is still up already owns this lane. Dropping the
-        // second one keeps "one press, one flow" true without depending on how
-        // the region controller answers a re-entrant call.
-        guard !workCapturePressInFlight else { return }
-        workCapturePressInFlight = true
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer { workCapturePressInFlight = false }
-            // Reserved BEFORE the await and compared after it. The overlay and
-            // the ScreenCaptureKit acquisition behind it are the longest
-            // suspension in this flow, and for all of it the lane owns nothing:
-            // no recorder state, no claim, no flag an Esc can change. Once the
-            // overlay tears itself down the popover can take key again, so a
-            // bail pressed while the picture is still being acquired would
-            // otherwise be answered by a microphone coming up behind the popover
-            // that same press had just closed.
-            let cancellationAtPress = coordinator.workCaptureCancellationGeneration
-            let textMode = coordinator.menuBarInputMode == .text
-            // Text mode skips the microphone half of the preflight — its note
-            // is typed, never recorded — so a person who turned voice off is
-            // never asked for a permission the press cannot use.
-            let screenshot: Data?
-            switch await regionCapture.captureRegion(
-                purpose: .work,
-                requiresMicrophone: !textMode
-            ) {
-            case .captured(let data):
-                screenshot = data
-            case .skipped:
-                // Return on the overlay: carry on with no picture. This is why
-                // the result is an enum and not a `Data?` — `nil` also means a
-                // denied permission and a failed grab, and a capture that
-                // silently proceeds on those is a capture that ate an error.
-                screenshot = nil
-            case .cancelled, .unavailable:
-                // One Esc gets out of an accidental ⌃⌘W: no popover, no cue, no
-                // microphone, nothing staged anywhere.
-                return
-            }
-            // The overlay is modal to the person but not to the app, and it
-            // stands for as long as the drag takes. Two different things can
-            // therefore have happened underneath it.
-            //
-            // A BAIL — Esc, the HUD's ✕, `cancelActiveCapture` — moves the
-            // generation, and this press is over: nothing staged, no popover,
-            // no microphone. That is the whole point of one press in, one press
-            // out, and it is checked FIRST because a cancellation outranks any
-            // question about who else is busy.
-            //
-            // Or something else CLAIMED a capture lane and won, which makes
-            // this press the stale one: staging its screenshot would hang the
-            // picture on words it has nothing to do with, and starting the
-            // recorder would fight a live microphone for a lease it cannot get.
-            //
-            // The Ask microphone is asked about only in VOICE mode, exactly as
-            // the pre-overlay stand-down asks: a typed Work note needs no
-            // microphone, so a live Ask recording is no reason to refuse it —
-            // and refusing it HERE, after the drag, discards a completed region
-            // with no explanation at all, which is the one thing the stand-down
-            // above exists to replace. The Work-lane conditions stay
-            // unconditional: two Work captures at once is still one too many,
-            // whichever way the note is written.
-            guard coordinator.workCaptureCancellationGeneration == cancellationAtPress,
-                  !coordinator.workCaptureIsActive,
-                  !workRecordingIsLive,
-                  textMode || dictationService.state != .recording else { return }
-            if textMode {
-                // TEXT input mode: no microphone at all. The compose surface
-                // opens in its Work-only state, where Return saves to the desk,
-                // with the dragged region staged in the WORK-ONLY image slot —
-                // never `pendingCaptureImage`, which rides the next chat turn.
-                // Both are set BEFORE the popover is shown so the surface never
-                // draws one frame of the Chat header, or of an empty thumbnail
-                // well, over words meant for the desk.
-                coordinator.setPendingWorkCaptureImage(screenshot)
-                coordinator.openComposeForWorkOnly()
-                showPopover()
-                return
-            }
-            // OWNERSHIP FIRST, SURFACE SECOND. `showPopover` reports the thread
-            // it opens onto as visible, which acknowledges it as read and
-            // swallows its banner — and the HUD this press is about to raise
-            // covers that thread. The claim also pins the popover below: the
-            // microphone can take seconds to come up, and the recorder reads
-            // `.idle` for all of it.
-            coordinator.claimPopoverForWorkVoiceCapture()
-            updatePopoverBehavior()
-            showPopover()
-            // The same "capture armed, start talking" cue ⌘⇧2 plays, and for
-            // the same reason: it has to precede the mic going live, or it
-            // lands in the recording. A refused lease therefore plays a cue and
-            // then shows the refusal the coordinator sets — the alternative is
-            // a silent start.
-            CompletionFeedbackPlayer.play(mode: "sound")
-            // The Bool is deliberately dropped: a refused microphone lease is
-            // surfaced by the coordinator in the popover that is already open,
-            // and the controller has nothing to add to it.
-            _ = await coordinator.beginWorkVoiceCapture(screenshot: screenshot)
         }
     }
 
@@ -593,19 +322,9 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             }
         }
         installEscMonitor()
-        // Report the quick thread as VISIBLE — the settled-visibility callback
-        // that settles both of its attention markers — but ONLY when opening
-        // onto settled content. During the window-composer-mic
-        // auto-open (`handleStateChange` opens for a capture in
-        // recording/processing/error) the popover shows a HUD, not the quick
-        // thread, and the quick lane may be stale. `handleStateChange` re-sets
-        // this when a reply settles into an already-open popover.
-        //
-        // A Work capture owns the whole popover for the same reason and with
-        // the same consequence: the surface on screen is its HUD, so a reply
-        // arriving behind it was never seen, and marking its thread visible
-        // would clear the unread mark and swallow the banner.
-        if dictationService.state == .idle, !coordinator.workCaptureIsActive {
+        // A recording covers the conversation, so opening the HUD cannot
+        // clear its unread marker. Report visibility after the reply settles.
+        if dictationService.state == .idle {
             coordinator.setPopoverVisibleConversation(coordinator.displayedPopoverConversationID)
         }
     }
@@ -643,12 +362,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 // pressing Esc over a crosshair is cancelling the crosshair,
                 // not the popover. Scoping the consume to the popover's OWN
                 // window fixes that without this controller having to know the
-                // overlay exists, and it covers ⌘⇧2 and ⌃⌘W identically.
-                //
-                // The other way out — close the popover before raising the
-                // overlay — is not available: a popover may be holding a parked
-                // Work composition, and a close that stranded those words is a
-                // worse bug than the one being fixed.
+                // overlay exists.
                 //
                 // Cost: Esc typed into the MAIN window no longer closes an open
                 // popover. That is the same scoping the compose keys below
@@ -752,16 +466,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         AutoSpeakMailbox.shared.clear()
     }
 
-    /// Esc = unconditional cancel-and-CLOSE, every mode/state (one press = out).
-    /// Routes through the coordinator's universal teardown, which discards a live
-    /// recording (audio dropped, no STT), an in-flight agent reply, a staged ⌘⇧2
-    /// screenshot, the typed draft, an error surface, and any stranded-turn stash,
-    /// then resets the destination latch — so nothing spills into the next
-    /// ⌘⇧1/⌘⇧2 summon and the popover never lands on a stale screen. Mirrors the
-    /// on-screen Cancel/Dismiss controls (same teardown). The IMPLICIT click-away
-    /// dismiss stays gentle and PRESERVES compose state (see `popoverDidCloseHook`).
-    /// Driven by the local key monitor (`installEscMonitor`), live only while the
-    /// popover is open → popover-scoped.
+    /// A popover-scoped Esc cancels the visible capture or draft and closes
+    /// the panel. An implicit click-away preserves the draft instead.
     private func handleEscape() {
         coordinator.cancelActiveCapture()
         dismissPopover()
@@ -805,18 +511,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 // rather than from anything that happened in this process.
                 _ = coordinator.unreadReplyConversationIDs   // drive the unread dot
                 _ = coordinator.failedConversationIDs        // drive the failure dot
-                // The Work lane runs on its OWN recorder, so its capture is
-                // invisible to `dictationService.state`. Untracked, a ⌃⌘W
-                // recording would leave the popover `.transient` — one click
-                // outside would close it and orphan a live audio session — and
-                // the status item would sit on the idle duck while the mic ran.
-                _ = coordinator.workVoiceRecorder.state
-                // …and the claim that PRECEDES that state. The recorder is
-                // `.idle` from the ⌃⌘W press until the microphone is actually
-                // live, so untracked, the popover would stay `.transient`
-                // across the one window in which a click-away can orphan a
-                // start — and would never be released again afterwards either.
-                _ = coordinator.workVoiceStartIsInFlight
             } onChange: {
                 Task { @MainActor [weak self] in
                     self?.handleStateChange()
@@ -829,26 +523,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     private var isAwaitingReply: Bool {
         coordinator.quickViewModel?.isAwaitingReply ?? false
-    }
-
-    /// True while the Work recorder's microphone is live. Distinct from
-    /// `coordinator.workCaptureIsActive`, which stays true through the save that
-    /// follows the stop: only the LIVE mic may pin the popover open.
-    private var workRecordingIsLive: Bool {
-        if case .recording = coordinator.workVoiceRecorder.state { return true }
-        return false
-    }
-
-    /// True while the Work recorder is doing anything at all — recording, or
-    /// working through the transcription that follows. Drives the status item,
-    /// which narrates whichever capture lane is busy.
-    private var workCaptureIsBusy: Bool {
-        switch coordinator.workVoiceRecorder.state {
-        case .recording, .processing, .preparingVoice:
-            return true
-        case .idle, .error:
-            return false
-        }
     }
 
     private func handleStateChange() {
@@ -869,11 +543,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 // thread as viewed (keeps `popoverVisibleConversationID` current
                 // as the quick lane rebinds, and clears any dot the reply-
                 // arrived event raised in the same tick).
-                // …but not while Work owns the popover: the surface on screen
-                // is the Work capture, not the quick thread, so reporting that
-                // thread as visible would clear its unread mark for a reply the
-                // user never saw.
-                if popover.isShown, !coordinator.workCaptureIsActive {
+                if popover.isShown {
                     coordinator.setPopoverVisibleConversation(coordinator.displayedPopoverConversationID)
                 }
             case .recording, .processing:
@@ -887,35 +557,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private func updateIcon() {
         guard let button = statusItem?.button else { return }
 
-        // The Work lane gets the SAME two busy glyphs the chat lane gets, so
-        // "the mic is live" reads identically whichever hotkey opened it. It is
-        // resolved first only because `dictationService.state` stays `.idle`
-        // through a Work capture.
-        //
-        // …but a LIVE Ask recording outranks a Work lane that is merely BUSY.
-        // The two lanes are exclusive at the MICROPHONE, not at the surface: a
-        // Work capture working through its transcription owns no microphone, and
-        // ⌘⇧1 is gated on the live Work mic rather than on the HUD, so an Ask
-        // can be recording underneath. Reading "Transcribing" over a live
-        // microphone is the one thing this glyph may never do — it is the only
-        // ambient signal the recording exists, and the popover and the click
-        // resolve the same conflict the same way.
-        if workCaptureIsBusy, dictationService.state != .recording {
-            switch coordinator.workVoiceRecorder.state {
-            case .recording:
-                button.image = NSImage(systemSymbolName: "record.circle.fill",
-                                       accessibilityDescription: String(localized: "Recording", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-            default:
-                button.image = NSImage(systemSymbolName: "ellipsis.circle.fill",
-                                       accessibilityDescription: String(localized: "Transcribing", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-            }
-            // No dots over a busy icon (same rule as every non-idle state
-            // below): they narrate settled chat replies, not a capture in hand.
-            updateFailureBadge(visible: false, on: button)
-            updateUnreadBadge(visible: false, on: button)
-            return
-        }
-
         switch dictationService.state {
         case .recording:
             button.image = NSImage(systemSymbolName: "record.circle.fill",
@@ -928,7 +569,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                                    accessibilityDescription: String(localized: "Error", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
         case .idle:
             if isAwaitingReply {
-                // 6th state — agent reply in flight.
+                // agent reply in flight.
                 button.image = NSImage(systemSymbolName: "sparkles",
                                        accessibilityDescription: String(localized: "Waiting for reply", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
             } else {
@@ -950,22 +591,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     private func updatePopoverBehavior() {
-        // A live WORK recording pins the popover exactly as a chat recording
-        // does — the audio session is the same kind of thing, and a click-away
-        // that orphaned it would lose words the desk had already promised to
-        // keep. Checked first because the Work lane is invisible to
-        // `dictationService.state`, which reads `.idle` throughout.
-        //
-        // The START is pinned with it. The microphone can take seconds to come
-        // up (a permission prompt, the speech preflight) and the RECORDER reads
-        // `.idle` for that whole stretch too, so a pin scoped to `.recording`
-        // leaves the popover transient exactly while there is nothing on screen
-        // yet to justify it: one click outside and the recording begins behind a
-        // closed popover, with no surface anywhere to stop it.
-        if workRecordingIsLive || coordinator.workVoiceStartIsInFlight {
-            popover.behavior = .applicationDefined
-            return
-        }
         switch dictationService.state {
         case .recording:
             // Lock the popover open during recording so an outside click can't
@@ -1162,28 +787,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         screenshotAskItem.target = self
         menu.addItem(screenshotAskItem)
 
-        let captureToWorkItem = NSMenuItem(
-            // "Capture", not "Record": one press can take a screenshot, a
-            // recording, or a typed note, and the menu has to name the action
-            // the same way Settings and the popover hint do — three names for
-            // one hotkey is how a person concludes there are three features.
-            title: String(localized: LocalizedStringResource(
-                "menu.captureToWork",
-                defaultValue: "Capture to Work…"
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)),
-            action: #selector(captureToWorkFromMenu),
-            // No responder-chain key-equivalent, same as its two neighbours:
-            // ⌃⌘W is owned by KeyboardShortcuts, and a live menu equivalent
-            // could double-fire while the context menu is key-tracking.
-            keyEquivalent: ""
-        )
-        captureToWorkItem.target = self
-        menu.addItem(captureToWorkItem)
-
-        // The capture group ends here. Without the rule, three verbs that start
-        // something and two rows that merely open a window read as one
-        // undifferentiated run of five, and a capture command sitting among
-        // "Open …" rows scans as a browse.
         menu.addItem(.separator())
 
         let conversationsItem = NSMenuItem(
@@ -1196,22 +799,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         )
         conversationsItem.target = self
         menu.addItem(conversationsItem)
-
-        let workItem = NSMenuItem(
-            // No ellipsis: the item raises the desk directly. An ellipsis
-            // promises that the command will ask for something first (HIG), and
-            // this one asks for nothing. The rewording takes a NEW key rather
-            // than editing the old row's value, so no shipped translation of
-            // "Open Work…" survives against the new English string.
-            title: String(localized: LocalizedStringResource(
-                "menu.openWorkDesk",
-                defaultValue: "Open Work"
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)),
-            action: #selector(openWorkFromMenu),
-            keyEquivalent: ""
-        )
-        workItem.target = self
-        menu.addItem(workItem)
 
         menu.addItem(.separator())
 
@@ -1268,18 +855,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     // MARK: - Menu Actions
 
-    /// "Start Recording" — Ask's third door, and the SAME door as ⌘⇧1.
-    ///
-    /// It delegates rather than repeating the ladder, exactly as
-    /// `screenshotAndAskFromMenu` and `captureToWorkFromMenu` already do. A menu
-    /// item with an arm of its own re-arms a turn already in flight: the menu is
-    /// reachable during an Ask recording and its transcription (a secondary
-    /// click opens it in every state), and `armQuickCapture()` pressed there
-    /// re-resolves the destination — a TTL boundary or a changed default can
-    /// retarget the send the popover is already showing. `handleShortcutPress`
-    /// arms only from `.idle`/`.error`, stops (never re-arms) from `.recording`,
-    /// carries the live-Work-microphone stand-down and the
-    /// `discardPendingFailedTurn()` this door never had.
+    /// Use the same handler as ⌘⇧1. A separate arm while a capture is live
+    /// could re-resolve the destination of a turn already on screen.
     @objc private func startRecordingFromMenu() {
         // Defensive mode re-check (the item is mode-conditional, but the menu
         // could have been built a beat before a Settings change landed). Kept
@@ -1296,15 +873,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     /// compose surface focuses its field on appear. No arm, no recording (the
     /// same open path as the text-mode ⌘⇧1 branch).
     @objc private func openPopoverForTyping() {
-        // "Type a Message…" is Chat's third door, so it leaves the Work-only
-        // surface exactly as ⌘⇧1 and ⌘⇧2 do — a navigation, not a discard: the
-        // Work composition stays parked for the next ⌃⌘W. Without it this item
-        // opens onto the desk's surface, where Return saves a message the
-        // person asked to send.
-        //
-        // Ahead of the `isShown` check, because the aim is wrong whether or not
-        // the popover happens to be open already.
-        coordinator.closeWorkOnlyCompose()
+        coordinator.clearPopoverOverride()
         if !popover.isShown { showPopover() }
     }
 
@@ -1312,22 +881,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         handleRegionCapturePress()
     }
 
-    /// The menu door into the Work lane — the same handler as ⌃⌘W, so the two
-    /// entry points can never acquire different rules. The item's title says
-    /// "Capture" in both input modes: one press can take a screenshot, a
-    /// recording, or a typed note, and a mode-conditional title would name the
-    /// same key twice.
-    @objc private func captureToWorkFromMenu() {
-        handleWorkCapturePress()
-    }
-
     @objc private func openConversationsFromMenu() {
         openConversationsWindow()
-    }
-
-    @objc private func openWorkFromMenu() {
-        NSApp.activate(ignoringOtherApps: true)
-        NotificationCenter.default.post(name: .showWorkboard, object: nil)
     }
 
     @objc private func toggleLaunchAtLogin(_ sender: NSMenuItem) {

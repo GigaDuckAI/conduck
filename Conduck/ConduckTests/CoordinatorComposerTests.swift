@@ -47,7 +47,7 @@ final class CoordinatorComposerTests: XCTestCase {
         recorder.transcriptionHopForTesting = { _ in .success("Read the server status") }
         let result = await recorder._finishCaptureForTesting()
         XCTAssertEqual(try result.get(), "Read the server status")
-        let remaining = await queue.claimNext(surface: .chat)
+        let remaining = await queue.claimNext()
         XCTAssertEqual(remaining?.entry.audioData, directAudio)
         let extra = await queue.waitingCount()
         XCTAssertEqual(extra, 0)

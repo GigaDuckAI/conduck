@@ -59,100 +59,6 @@ enum WatchRecordingState: Equatable {
     }
 }
 
-/// Which of the wrist's two capture lanes a recording belongs to.
-///
-/// A SEPARATE AXIS from `WatchCaptureTarget`, not another case of it, and the
-/// separation is the safety property: a target answers "which conversation",
-/// and every answer it can give ends at a gateway. Work has no conversation, no
-/// gateway and no dispatch — folding it in as a third case would put the one
-/// destination that must never reach a gateway inside the type whose whole job
-/// is to name one.
-///
-/// `chat` is the ABSENT value everywhere it is persisted or put on a wire, so a
-/// blob or a payload that predates Work keeps its original meaning exactly.
-enum WatchCaptureDestination: String, Codable, Sendable {
-    case chat
-    case work
-}
-
-/// The terminal line a Work capture leaves on the wrist. Work never reaches
-/// `.waiting` and never produces a reply, so it has no use for the recording
-/// state machine's tail — this is the whole of what the capture view renders
-/// once the microphone is done.
-enum WatchWorkCaptureOutcome: Equatable, Sendable {
-    /// The iPhone published the RECORDING to the desk.
-    case saved
-    /// The iPhone was not reachable in time. The clip is durably queued on this
-    /// watch and settles on its own; nothing was lost and nothing is asked of
-    /// the person beyond bringing the phone back into range.
-    case deferredToPhone
-    /// The iPhone answered with a transcript but no durability stamp (a build
-    /// that predates the Work destination). The words are on the desk; the
-    /// recording is not.
-    case savedWordsOnly
-    /// The iPhone holds the recording and had no words for it — transcription
-    /// settled against this clip, so none are coming from here. The opposite
-    /// half of `savedWordsOnly`: nothing is on the desk, and the phone's retry
-    /// card is where the note gets made.
-    case savedWithoutWords
-    /// Refused, with the sentence to show. Carries the message rather than a
-    /// code so the capture view renders one line without a second switch.
-    case refused(reason: String)
-}
-
-extension WatchWorkCaptureOutcome {
-    /// The line a settled Work relay leaves on the wrist.
-    ///
-    /// ONE mapping for both settlement paths — the live continuation in
-    /// `runRelay` and the deferred one the queue reconciles — because the two
-    /// drifting apart is precisely how a screen ends up saying something the
-    /// banner beside it contradicts. `nil` for `.converseHop`: a chat ask has
-    /// no Work line, and this lane never shows one for it. `nil` too for
-    /// `.receiptContradictsDestination`: nothing was settled, so every sentence
-    /// this type can produce would be a claim about a capture that is still
-    /// waiting.
-    nonisolated static func forSettlement(
-        _ settlement: AppleRelayPendingQueue.RelaySettlement
-    ) -> WatchWorkCaptureOutcome? {
-        switch settlement {
-        case .converseHop, .receiptContradictsDestination: return nil
-        case .workAcknowledged: return .saved
-        case .workRecordingOnly: return .savedWithoutWords
-        case .workWordsOnly: return .savedWordsOnly
-        }
-    }
-}
-
-/// Why a Work capture cannot start right now. Asked BEFORE the microphone arms,
-/// because both answers are things the person can act on and neither is worth
-/// discovering after they have already spoken.
-enum WatchWorkCaptureRefusal: Error, Equatable {
-    /// Another turn owns the state machine.
-    case busy
-    /// The relay queue is full of captures still waiting on the iPhone. Work
-    /// entries are eviction-exempt (deleting one would destroy the only copy of
-    /// a recording), so the pressure is answered here instead.
-    case queueFull
-
-    /// The sentence for the wrist. `busy` reuses no existing string because the
-    /// existing busy refusals are silent — the Ask button just declines — while
-    /// this lane has a view of its own that must say something.
-    var message: String {
-        switch self {
-        case .busy:
-            return String(
-                localized: "watch.work.refusal.busy",
-                defaultValue: "Finish what you’re doing first, then try again."
-            , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-        case .queueFull:
-            return String(
-                localized: "watch.work.refusal.queueFull",
-                defaultValue: "Work is waiting for your iPhone. Bring it nearby first."
-            , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-        }
-    }
-}
-
 /// Where a quick-capture turn should land, resolved at TRIGGER time so a
 /// pointer / default-gateway change mid-recording can never silently reroute
 /// the turn (the gateway ref is captured the moment the trigger fires).
@@ -333,35 +239,6 @@ final class WatchRecordingService {
             return false
         }
     }
-    /// Which lane the live capture belongs to. Set by EVERY capture entry point
-    /// (never inferred), so a Work capture cannot leak its destination into the
-    /// next chat ask and a chat ask cannot inherit Work's relay forcing.
-    /// Observable: the capture surfaces render different tails for the two.
-    private(set) var captureDestination: WatchCaptureDestination = .chat
-
-    /// The terminal line for the most recent Work capture, or nil when there is
-    /// nothing to report. A SEPARATE channel from `state` on purpose: Work
-    /// settles minutes after the machine has returned to `.idle` (a deferred
-    /// relay), and every case of `WatchRecordingState` is switched
-    /// exhaustively across the wrist's views — a Work case added there would be
-    /// a source change in every one of them for a value none of them mean.
-    private(set) var workCaptureOutcome: WatchWorkCaptureOutcome?
-
-    /// WHICH Work capture `workCaptureOutcome` describes — the route nonce the
-    /// launchpad minted, which is also the value the capture screen was pushed
-    /// with. The screen renders the line only when the two match.
-    ///
-    /// Without it the outcome is a process-wide singleton, and the wrist can
-    /// hold several deferred Work captures at once: one settling would repaint
-    /// whatever capture's screen happened to be open with a verdict that is not
-    /// its own — "Saved to Work." over a recording still sitting on the wrist.
-    private(set) var workCaptureID: UUID?
-
-    /// The relay claim token that same capture was queued under. The settlement
-    /// arrives from the queue naming the TOKEN (the reply may land in a process
-    /// that never saw the capture), so this is the only thing that can tell a
-    /// settlement for the displayed capture from a settlement for a sibling.
-    private(set) var workRelayRequestID: String?
 
     /// True between the soft-warning fire and the hard cap. Drives the
     /// orange timer + "1 min left" label in the recording view.
@@ -392,13 +269,12 @@ final class WatchRecordingService {
     /// paired iPhone or a live `WCSession` — the relay branch is the DEFAULT
     /// STT path (`apple-on-device`), so its cancel behaviour is the one most
     /// users depend on.
-    var relayTranscribe: @MainActor (String, URL, String?, String?, WatchCaptureDestination) async throws -> RelayReply = { requestID, audioFileURL, language, providerID, destination in
+    var relayTranscribe: @MainActor (String, URL, String?, String?) async throws -> String = { requestID, audioFileURL, language, providerID in
         try await AppleSpeechRelayCoordinator.shared.relay(
             requestID: requestID,
             audioFileURL: audioFileURL,
             language: language,
-            providerID: providerID,
-            destination: destination
+            providerID: providerID
         )
     }
 
@@ -564,9 +440,8 @@ final class WatchRecordingService {
     /// but the conversation is only created several awaits later — and an
     /// unowned `.waiting` reads to `liveTurnOwns` as a RESTORED wait, whose
     /// reply the machine may be released for. An older Chat reply landing in
-    /// that window returned the machine to `.idle`, a Work capture started on
-    /// top of it, and the resumed hop then wrote `.waiting` over a live
-    /// recording whose Stop no longer saved anything.
+    /// that window could otherwise release the machine early, allowing a
+    /// second recording to start before the deferred hop has finished.
     ///
     /// Set BEFORE the first suspension and always in the same write as
     /// `captureRequestID`; read only by `recordMint`, which must keep the
@@ -766,11 +641,6 @@ final class WatchRecordingService {
         }
         captureRequestID = requestID
         inFlightTurnID = UUID()
-        // Stamped, never inherited: the previous capture may have been Work,
-        // and a chat ask that kept that lane would force the relay and settle
-        // through a path that writes to the desk.
-        captureDestination = .chat
-        workCaptureOutcome = nil
         switch target {
         case .existing(let id):
             // Pin the converse hop to this conversation; clear any stale Ask
@@ -803,154 +673,6 @@ final class WatchRecordingService {
         logCaptureStart("startCapture")
         _startRecording()
         return .started
-    }
-
-    // MARK: - Work capture entry point
-    //
-    // The wrist's second lane. It shares the microphone, the compressor and the
-    // relay with Chat and NOTHING else: no target is resolved, no gateway is
-    // consulted, no conversation is pinned or minted, and no converse hop is
-    // reachable from anything it produces. The iPhone parks the recording and
-    // publishes its words; this watch only carries the clip there.
-
-    /// Why a Work capture cannot start, or nil when it can. The UI asks FIRST
-    /// so the refusal is a sentence on a button press rather than a discovery
-    /// after the person has spoken.
-    ///
-    /// Two refusals, and the second is the one worth explaining: the relay
-    /// queue is at its cap and every Work entry in it is eviction-exempt, so
-    /// accepting this capture would force the queue to delete a recording that
-    /// exists nowhere else. Refusing costs a sentence; accepting costs audio.
-    func canStartWorkCapture() -> WatchWorkCaptureRefusal? {
-        if state != .idle {
-            // A lingering `.error` is not "busy": every capture entry point
-            // supersedes one, so refusing here would brick the lane behind a
-            // toast the person may never have seen.
-            if case .error = state {} else { return .busy }
-        }
-        if AppleRelayPendingQueue.refusesNewWorkCapture(
-            queueDepth: AppleRelayPendingQueue.shared.entryCount
-        ) {
-            return .queueFull
-        }
-        return nil
-    }
-
-    /// Start a Work capture on behalf of `requestID` (the route nonce the
-    /// launchpad minted). Mirrors `startCapture(boundTo:requestID:)`: the same
-    /// error supersede, the same idle guard, the same
-    /// `alreadyRunning`-vs-`refusedBusy` distinction for the deliberate
-    /// double start, and the same synchronous hand-off to `_startRecording`.
-    ///
-    /// A capacity refusal ALSO reports `.refusedBusy` — the outcome type says
-    /// what happened to the machine, and nothing was armed either way — but
-    /// leaves its sentence in `workCaptureOutcome` so the capture view can
-    /// render it even if the caller never asked `canStartWorkCapture()`.
-    @discardableResult
-    func startWorkCapture(requestID: UUID) -> WatchCaptureStartOutcome {
-        if case .error = state, captureRequestID != requestID { dismissError() }
-        // The screen this start belongs to owns every line below, refusals
-        // included — so the ownership stamp is written BEFORE the first exit,
-        // and the previous capture's relay token goes with it (a settlement for
-        // that one may still be in flight, and it no longer owns this screen).
-        workCaptureID = requestID
-        workRelayRequestID = nil
-        guard state == .idle else {
-            if let live = captureRequestID, live == requestID {
-                WatchLog.note(.capture, "capture.duplicate", ["via": "startWorkCapture", "state": state.phaseKind])
-                return .alreadyRunning
-            }
-            WatchLog.note(.capture, "capture.refused", ["via": "startWorkCapture", "state": state.phaseKind])
-            workCaptureOutcome = .refused(reason: WatchWorkCaptureRefusal.busy.message)
-            return .refusedBusy
-        }
-        if let refusal = canStartWorkCapture() {
-            WatchLog.note(.capture, "capture.refused", ["via": "startWorkCapture", "why": String(describing: refusal)])
-            workCaptureOutcome = .refused(reason: refusal.message)
-            return .refusedBusy
-        }
-        captureRequestID = requestID
-        inFlightTurnID = UUID()
-        captureDestination = .work
-        workCaptureOutcome = nil
-        // Work owns none of the routing state. Clearing rather than leaving it
-        // is the point: an unconsumed Ask hint or a stale composer pin would
-        // otherwise ride along and give this capture a conversation it must
-        // never have.
-        WatchSettingsReader.shared.clearPendingInAppNewConversationBackend()
-        pendingConversationID = nil
-        pendingPinStampsQuickPointer = false
-        mintedConversationID = nil
-        pendingTypedSend = false
-        // No source: `captureSource` exists to decide whether a REPLY
-        // auto-speaks, and Work produces no reply. Nil fails that verdict,
-        // which is the correct answer rather than an absent one.
-        captureSource = nil
-        logCaptureStart("startWorkCapture")
-        _startRecording()
-        return .started
-    }
-
-    /// Drop the terminal line once the capture view has shown it (a dismissal,
-    /// a return to the launchpad), so a later capture does not open on the
-    /// previous one's outcome.
-    func clearWorkCaptureOutcome() {
-        workCaptureOutcome = nil
-        // The ownership stamp goes with the line: the person has read this
-        // capture's verdict and left, so a settlement that lands afterwards has
-        // no screen to correct — it still posts its banner, which is what the
-        // person actually reads by then.
-        workCaptureID = nil
-        workRelayRequestID = nil
-    }
-
-    /// Report a DEFERRED Work settlement — the queue resolved an entry whose
-    /// capture view is long gone. Called by `AppleRelayPendingQueue`; the
-    /// banner it posts alongside is what the person actually reads, and this
-    /// keeps the wrist's own surface truthful if they are still looking at it.
-    ///
-    /// `requestID` is the settled entry's claim token, and it is CHECKED rather
-    /// than assumed: the wrist can hold several deferred Work captures at once
-    /// (they are exempt from both queue caps), so the one that settles is
-    /// routinely not the one on screen. A mismatch is not an error — the banner
-    /// has already gone out and the entry is durably settled; the only thing
-    /// withheld is a line about a capture the person is not looking at.
-    func noteWorkCaptureSettled(
-        _ settlement: AppleRelayPendingQueue.RelaySettlement,
-        requestID: String?
-    ) {
-        guard let requestID, let shown = workRelayRequestID, shown == requestID else {
-            WatchLog.note(.capture, "work.settled.elsewhere", [
-                "id": WatchLog.shortID(requestID ?? ""),
-                "how": String(describing: settlement)
-            ])
-            return
-        }
-        guard let outcome = WatchWorkCaptureOutcome.forSettlement(settlement) else {
-            // `.converseHop` — a chat ask, which has no Work line to write.
-            return
-        }
-        workCaptureOutcome = outcome
-    }
-
-    /// Retire a Work capture's live leg with the line to show for it.
-    ///
-    /// Work goes straight back to `.idle` rather than parking in `.error` or
-    /// `.waiting`: there is no reply coming and no gateway in flight, so the
-    /// machine has nothing left to own, and leaving it occupied would refuse
-    /// the next capture for no reason. The outcome travels on its own channel,
-    /// which every capture entry point clears.
-    private func finishWorkCapture(_ outcome: WatchWorkCaptureOutcome) {
-        compressedAudioData = nil
-        compressedAudioFormat = nil
-        WatchRecordingCoordinator.shared.isRecordingFlowActive = false
-        clearInFlight()
-        captureDestination = .chat
-        state = .idle
-        recordingTime = 0
-        // AFTER the reset: `clearInFlight` and the state write must not be able
-        // to clear the line they exist to make room for.
-        workCaptureOutcome = outcome
     }
 
     /// Trigger-time resolution for a HEADLESS capture (Action Button /
@@ -1128,8 +850,6 @@ final class WatchRecordingService {
         // re-label X's turn `.composer` and silently cost it its legitimate
         // arrival auto-speak. Refuse before touching the pins.
         guard state == .idle else { return }
-        captureDestination = .chat
-        workCaptureOutcome = nil
         pendingConversationID = conversationID
         pendingPinStampsQuickPointer = false
         pendingTypedSend = false
@@ -1154,8 +874,6 @@ final class WatchRecordingService {
         // a predecessor's. (Placed after the idle guard: a refused no-op send
         // must not drop a legitimately pending request.)
         AutoSpeakMailbox.shared.clear()
-        captureDestination = .chat
-        workCaptureOutcome = nil
         pendingConversationID = conversationID
         pendingPinStampsQuickPointer = false
         pendingTypedSend = true
@@ -1446,7 +1164,7 @@ final class WatchRecordingService {
             // the file, clears pins/hint, resets `.idle`. Every capture
             // entry point re-establishes its own pins, so nothing the NEXT
             // capture needs is lost.
-            discardTooShortCapture()
+            cancelRecording()
             return
         }
 
@@ -1526,10 +1244,6 @@ final class WatchRecordingService {
         nearMaxDuration = false
         state = .idle
         recordingTime = 0
-        // Back to the default lane, and the terminal line the user is
-        // cancelling goes with it.
-        captureDestination = .chat
-        workCaptureOutcome = nil
         WatchRecordingCoordinator.shared.isRecordingFlowActive = false
         // A cancelled in-app Ask must not leave a stale pending-backend hint
         // that a later headless trigger would consume (no silent reroute).
@@ -1546,32 +1260,6 @@ final class WatchRecordingService {
         if retiredActiveCapture {
             captureDiscardCount += 1
         }
-    }
-
-    /// The two SILENT discards — the double-tap grace window and the
-    /// header-only byte floor — with the one line a Work capture needs.
-    ///
-    /// Chat needs none: its draft shell pops on `captureDiscardCount` and the
-    /// overlay goes with it. Work has no draft and reports through
-    /// `workCaptureOutcome`, which a cancel deliberately clears — so without
-    /// this the capture screen would sit on "Saving…" forever after a mis-tap,
-    /// which reads as a capture in progress rather than one that never was.
-    private func discardTooShortCapture() {
-        let wasWork = captureDestination == .work
-        cancelRecording()
-        if wasWork {
-            workCaptureOutcome = .refused(reason: Self.workTooShortMessage)
-        }
-    }
-
-    /// The mis-tap line. It says what to do differently rather than what went
-    /// wrong, because nothing did: the person's finger landed twice, or the
-    /// recorder never got a syllable.
-    private static var workTooShortMessage: String {
-        String(
-            localized: "watch.work.tooShort",
-            defaultValue: "That was too short to save. Try again and speak a little longer."
-        , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
     }
 
     // MARK: - Processing Pipeline
@@ -1591,10 +1279,6 @@ final class WatchRecordingService {
         // The Task itself is stored so `cancelRecording()` can cancel it
         // (which propagates into the async foreground upload).
         let generation = captureGeneration
-        // Read the lane ONCE, beside the supersede token and for the same
-        // reason: everything below suspends, and the pipeline must settle the
-        // capture that entered it, not whichever one owns the machine later.
-        let destination = captureDestination
         processTask = Task {
             // 1. Identity is no longer required for the upload itself (the
             // Mistral STT call is keyed by the bearer-token in
@@ -1627,7 +1311,7 @@ final class WatchRecordingService {
                 // Same discard semantics as the grace window (see
                 // `stopRecording`): the file is removed and the machine resets
                 // to `.idle` without an error banner.
-                discardTooShortCapture()
+                cancelRecording()
                 return
             }
 
@@ -1698,16 +1382,7 @@ final class WatchRecordingService {
             // FAILED (`didCompress == false` — the compressor fell back to the
             // original bytes), the on-disk recorder file already IS those
             // bytes, so we reuse `fileURL` directly.
-            //
-            // WORK forces the relay whatever the provider is, because the
-            // relay is not just how the wrist transcribes — it is how the
-            // BYTES reach the iPhone, and the iPhone is what publishes the
-            // recording to the desk. A Work capture transcribed on this watch
-            // would leave the audio here with nowhere to go: the wrist mounts
-            // no payload store, so it cannot write a recording to the desk
-            // itself.
-            let needsiPhoneRelay = destination == .work
-                || activePresetID == "apple-on-device"
+            let needsiPhoneRelay = activePresetID == "apple-on-device"
                 || provider.dynamicEndpointKey != nil
             if needsiPhoneRelay {
                 let relayURL: URL
@@ -1745,8 +1420,7 @@ final class WatchRecordingService {
                     await runRelay(
                         audioFileURL: relayURL,
                         originalFileURL: fileURL,
-                        providerID: relayProviderID,
-                        destination: destination
+                        providerID: relayProviderID
                     )
                 }
                 return
@@ -1786,8 +1460,7 @@ final class WatchRecordingService {
     func runRelay(
         audioFileURL: URL,
         originalFileURL: URL,
-        providerID: String?,
-        destination: WatchCaptureDestination = .chat
+        providerID: String?
     ) async {
         let language = WatchSettingsReader.shared.preferredLanguage
         // Cancel-supersede token, re-checked once the reply await returns. This
@@ -1823,26 +1496,15 @@ final class WatchRecordingService {
             // it here is what keeps words addressed to one gateway from being
             // delivered to another (or appended to a thread on it) when the
             // relay defers. Peeked, never consumed: the LIVE hop still owns the
-            // hint. Chat only — a Work capture cleared the hint on the way in
-            // and reaches no gateway at all.
-            backendRef: destination == .chat
-                ? WatchSettingsReader.shared.peekPendingInAppNewConversationBackend()
-                : nil,
-            // PERSISTED, not remembered: the reply that settles this entry may
-            // land in a process that never saw the capture, and only this field
-            // can tell that process the capture must not reach a gateway.
-            destination: destination
+            // hint.
+            backendRef: WatchSettingsReader.shared.peekPendingInAppNewConversationBackend()
         )
         // Publish the id BEFORE the first byte leaves, so a cancel landing at
         // any point from here on can claim the entry out from under the relay.
         pendingRelayRequestID = requestID
-        // A Work capture's screen outlives this leg (a deferral settles minutes
-        // later, from the queue, naming this token), so the token is what binds
-        // that settlement back to the capture the person is looking at.
-        if destination == .work { workRelayRequestID = requestID }
 
         do {
-            let reply = try await relayTranscribe(requestID, queuedAudioURL, language, providerID, destination)
+            let text = try await relayTranscribe(requestID, queuedAudioURL, language, providerID)
             if bailIfCancelledRelay(generation: generation) { return }
             // The live relay leg is over: every branch below either claims the
             // entry itself or (deferral) deliberately hands it to the queue for
@@ -1857,99 +1519,17 @@ final class WatchRecordingService {
             // the timeout fired, the reply reconciled, and a drain re-fire's
             // continuation ALSO got the cached verdict) — reset silently, the
             // other path's hop is the one that counts.
-            // ONE settlement rule for the live leg and the deferred ones alike
-            // (`AppleRelayPendingQueue.settleSuccess` supplies the same closures
-            // for a queued entry): the destination decides, the claim happens
-            // inside it, and the Work arms cannot reach the converse hop
-            // because the hop is only ever the CHAT closure's body.
-            let result = await AppleRelayPendingQueue.applySettledSuccess(
-                destination: destination,
-                reply: reply,
-                claim: { AppleRelayPendingQueue.shared.claimEntry(requestID: requestID) != nil },
-                completeChat: { text in
-                    compressedAudioData = nil
-                    compressedAudioFormat = nil
-                    WatchRecordingCoordinator.shared.isRecordingFlowActive = false
-                    await startConverseHop(transcript: text)
-                },
-                writeWorkWords: { text in
-                    await AppleRelayPendingQueue.shared.writeWorkWords(
-                        text,
-                        requestID: requestID,
-                        createdAt: Date()
-                    )
-                },
-                finishWork: { settlement in
-                    guard let outcome = WatchWorkCaptureOutcome.forSettlement(settlement) else { return }
-                    finishWorkCapture(outcome)
-                }
-            )
-            switch result {
-            case .applied:
-                break
-            case .superseded:
-                // A late `reconcile` already claimed and settled this very turn
-                // — reset silently; the other path's outcome is the one that
-                // counts.
-                retireSupersededRelay(destination: destination)
-            case .workWordsUnwritten:
-                // The words could not be written, so the entry — and the
-                // recording — stay queued. Say that rather than claiming a save
-                // that did not happen; the next drain tries again.
-                surfaceRelayVerdict(
-                    Self.workNoteUnwrittenMessage,
-                    destination: destination,
-                    deferred: false
-                )
-            case .destinationContradicted:
-                // The reply says the desk holds this capture and the lane says
-                // gateway. Nothing was claimed, so the entry and the recording
-                // are both still here — which is exactly what the deferral line
-                // already describes, and it is the only sentence that asserts
-                // neither half of the disagreement. The fault itself goes to the
-                // log, where it can be acted on.
-                WatchLog.error(.stt, "stt.relay.destinationMismatch", [
-                    "turn": turnTag,
-                    "entry": destination.rawValue
-                ])
-                // xcstrings: relay-convergence fix
-                surfaceRelayVerdict(
-                    String(localized: "Sent to iPhone. Your transcript will arrive when it reconnects.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-                    destination: destination,
-                    deferred: true
-                )
+            guard AppleRelayPendingQueue.shared.claimEntry(requestID: requestID) != nil else {
+                retireSupersededRelay()
+                return
             }
+            compressedAudioData = nil
+            compressedAudioFormat = nil
+            WatchRecordingCoordinator.shared.isRecordingFlowActive = false
+            await startConverseHop(transcript: text)
         } catch {
             if bailIfCancelledRelay(generation: generation) { return }
             pendingRelayRequestID = nil
-            // WORK, ANY FAILURE — the entry stays queued, and nothing below runs.
-            //
-            // Every arm under this one ends by CLAIMING, and a claim deletes the
-            // queued recording. For a chat ask that is the right trade: the
-            // audio was only ever a means to a transcript the iPhone has now
-            // refused to produce. For Work the audio IS the capture, and until
-            // the iPhone answers `result.work == true` (or its words reach the
-            // desk on the words-only path) this queue holds the ONLY copy — so
-            // no failed attempt earns it, retryable or terminal. The two cases
-            // that make this concrete: a current iPhone whose desk write fails
-            // replies a retryable code precisely so the wrist keeps the clip
-            // (`AppleSpeechRelayCoordinator.workPublicationFailure`), and an
-            // iPhone predating Work has no Work branch at all — it publishes
-            // nothing, deletes its temp file and can answer a terminal code,
-            // which must not take the wrist's copy down with it.
-            //
-            // The line is the deferral, not a failure: what is true for the
-            // person is that their recording is safe on this watch and will
-            // reach Work when the iPhone can take it. `leavesEntryQueued(after:
-            // destination:)` states the same rule for the queue's own two paths.
-            if destination == .work {
-                WatchLog.note(.stt, "stt.relay.work.requeued", [
-                    "turn": turnTag,
-                    "code": (error as? AppError)?.errorCode ?? -1
-                ])
-                finishWorkCapture(.deferredToPhone)
-                return
-            }
             // `AppError` has associated values, so Equatable is not
             // synthesized — `if case` is the canonical pattern match.
             if let appError = error as? AppError,
@@ -1963,7 +1543,6 @@ final class WatchRecordingService {
                 // xcstrings: relay-convergence fix
                 surfaceRelayVerdict(
                     String(localized: "Sent to iPhone. Your transcript will arrive when it reconnects.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-                    destination: destination,
                     deferred: true
                 )
                 return
@@ -2001,7 +1580,6 @@ final class WatchRecordingService {
                 // notification, so no second chance to name the right device.
                 surfaceRelayVerdict(
                     Self.relayKeyUnreadableMessage,
-                    destination: destination,
                     deferred: true
                 )
                 return
@@ -2014,13 +1592,12 @@ final class WatchRecordingService {
                 // first: claim-nil ⇒ a racing reconcile already surfaced this
                 // verdict → silent reset.
                 guard AppleRelayPendingQueue.shared.claimEntry(requestID: requestID) != nil else {
-                    retireSupersededRelay(destination: destination)
+                    retireSupersededRelay()
                     return
                 }
                 // xcstrings: stt-dictation-default
                 surfaceRelayVerdict(
                     String(localized: "On-device voice isn't ready on your iPhone yet. Open Conduck there to set it up.", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-                    destination: destination,
                     deferred: false
                 )
                 return
@@ -2028,83 +1605,41 @@ final class WatchRecordingService {
             // Other AppError (or unknown) — permanent for this capture. Claim
             // first (same exactly-once rule as above), then surface.
             guard AppleRelayPendingQueue.shared.claimEntry(requestID: requestID) != nil else {
-                retireSupersededRelay(destination: destination)
+                retireSupersededRelay()
                 return
             }
             WatchLog.error(.stt, "stt.prep.failed", ["turn": turnTag, "code": (error as? AppError)?.errorCode ?? -1])
             surfaceRelayVerdict(
                 terminalSTTMessage(for: error as? AppError),
-                destination: destination,
                 deferred: false
             )
         }
     }
 
-    /// Land a relay verdict on the lane that owns the capture.
-    ///
-    /// CHAT keeps the state machine's `.error` — the wrist's one error surface,
-    /// with its Retry affordance and the deferral provenance flag the queue's
-    /// drain reads. WORK has no error state of its own and must not borrow
-    /// Chat's: a `.waiting`/`.error` machine refuses the next capture, and a
-    /// Work capture that timed out has nothing pending for the machine to hold
-    /// — its recording is durably queued and settles on its own. So the same
-    /// sentence becomes the capture's terminal line and the machine goes idle.
-    ///
-    /// `deferred` says the entry is STILL QUEUED and will be re-fired. On Chat
-    /// it tags the toast's provenance (`lastErrorIsRelayDeferral`, which the
-    /// drain and the late reconcile use to decide they may auto-clear it); on
-    /// Work it selects the outcome that promises delivery rather than one that
-    /// reports a failure, because nothing failed — the phone just is not here.
-    private func surfaceRelayVerdict(
-        _ message: String,
-        destination: WatchCaptureDestination,
-        deferred: Bool
-    ) {
-        switch destination {
-        case .chat:
-            compressedAudioData = nil
-            compressedAudioFormat = nil
-            state = .error(message: message)
-            // AFTER the state write: `state.didSet` clears the flag on every
-            // transition, so setting it first would erase it.
-            if deferred { lastErrorIsRelayDeferral = true }
-            WatchRecordingCoordinator.shared.isRecordingFlowActive = false
-        case .work:
-            finishWorkCapture(deferred ? .deferredToPhone : .refused(reason: message))
-        }
+    /// A deferred reply remains queued. Mark that toast so a later
+    /// successful delivery can clear it without dismissing unrelated errors.
+    private func surfaceRelayVerdict(_ message: String, deferred: Bool) {
+        compressedAudioData = nil
+        compressedAudioFormat = nil
+        state = .error(message: message)
+        // `state.didSet` clears the flag on every transition.
+        if deferred { lastErrorIsRelayDeferral = true }
+        WatchRecordingCoordinator.shared.isRecordingFlowActive = false
     }
 
     /// Reset after a verdict a RACING path already claimed and settled. The
     /// winner owns the turn now, so this one leaves no trace: no banner over
     /// someone else's outcome, and nothing latched that could stamp the
     /// winner's mint with this turn's request.
-    private func retireSupersededRelay(destination: WatchCaptureDestination) {
+    private func retireSupersededRelay() {
         compressedAudioData = nil
         compressedAudioFormat = nil
         WatchRecordingCoordinator.shared.isRecordingFlowActive = false
         clearInFlight()
-        captureDestination = .chat
         state = .idle
         recordingTime = 0
-        // The discard counter is a CHAT concern: it exists to pop a `.new`
-        // draft shell that will now never see a mint. Work mounts no draft, and
-        // bumping it here would pop an unrelated thread.
-        if destination == .chat { captureDiscardCount += 1 }
-    }
-
-    /// The line for a Work capture whose words could not be written to the desk
-    /// after an iPhone build that predates Work answered with a transcript and
-    /// no recording.
-    ///
-    /// It promises nothing about WHEN, because the honest answer depends on the
-    /// phone: the entry stays queued and is re-fired, and an updated iPhone
-    /// settles it properly on the next attempt. What the sentence can promise
-    /// is the part that matters — the capture is still here, on this watch.
-    private static var workNoteUnwrittenMessage: String {
-        String(
-            localized: "watch.work.noteUnwritten",
-            defaultValue: "Couldn’t add that to Work yet. It’s still on your watch."
-        , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        // A superseded draft will never mint its own conversation.
+        captureDiscardCount += 1
     }
 
     /// The RELAY leg's Keychain-blackout sentence — the wrist form, naming the
@@ -2430,8 +1965,6 @@ final class WatchRecordingService {
         let seal = CoordinatorTasks.seal(id: conversation, destination: recipient.destination)
         let startedAt = Date()
         AutoSpeakMailbox.shared.clear()
-        captureDestination = .chat
-        workCaptureOutcome = nil
         captureRequestID = request
         inFlightTurnID = request
         pendingPinStampsQuickPointer = false
@@ -2724,7 +2257,6 @@ final class WatchRecordingService {
             clearInFlight()
             let message = (error as? AppError)?.errorDescription
                 ?? (error as? WatchGatewayRefusal)?.message
-                ?? (error as? WorkProjectAccessError)?.errorDescription
                 ?? String(localized: "error.unreachable.retry", defaultValue: "Couldn't reach your AI. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
             state = .error(message: message)
         }
@@ -2791,9 +2323,7 @@ final class WatchRecordingService {
         //     machine is OCCUPIED from here until the mint several awaits
         //     later, and an unowned `.waiting` is exactly the shape
         //     `liveTurnOwns` reads as a restored wait — an older Chat reply
-        //     landing in that window took the machine back to `.idle`, a Work
-        //     capture started on it, and this hop's resumed `.waiting` then
-        //     wrote over a live recording whose Stop no longer saved anything.
+        //     can release the machine just as a new recording starts.
         //     The token is never a route nonce, so no draft can adopt the mint
         //     it stamps (`recordMint` compares the two ids).
         let hopRequestID = UUID()
@@ -2805,13 +2335,6 @@ final class WatchRecordingService {
         // lands) — matches the pre-merge behavior of the bound path.
         pendingPinStampsQuickPointer = false
         pendingTypedSend = false
-        // The lane, stamped rather than inherited. A Work capture that failed
-        // and was dismissed leaves `.work` on the machine, and a deferred CHAT
-        // turn taking that machine over would run a real gateway hop under the
-        // launchpad's "Saving to Work…" caption — the one sentence a gateway
-        // turn must never be described by.
-        captureDestination = .chat
-        workCaptureOutcome = nil
         await startConverseHop(
             transcript: transcript,
             consumeAskHint: false,
@@ -3013,27 +2536,9 @@ final class WatchRecordingService {
             }
             return
         }
-        // Match the TAKEOVER to the turn, not just the marker clear (the
-        // failure counterpart does the same). Two ways a reply can be somebody
-        // else's:
-        //
-        //   • The machine is running a WORK capture. No gateway reply can be
-        //     its completion — Work reaches no gateway at all — so this is an
-        //     older Chat turn's reply arriving while a private save is in
-        //     flight. Releasing the machine here would hand it to the next
-        //     capture mid-save, and the Work relay's own `recordingFileURL =
-        //     nil` would then take that replacement capture's handle with it
-        //     ("Recording file not found" on a Stop the person just pressed).
-        //   • The reply is not the live turn's (`liveTurnOwns`). An older
-        //     turn's reply must not reset a newer turn's wait — or, with no pin
-        //     minted yet, release a capture that is still uploading; the store
-        //     and the thread refresh carry it, exactly as they do when the
-        //     machine is not showing a turn at all.
-        //
-        // Either way the OLD turn's persisted marker still goes (it is dead
-        // either way) and the queue still gets its dispatch chance — but the
-        // live capture's pins, hint and request id stay exactly where they are.
-        if captureDestination == .work || !liveTurnOwns(conversationID) {
+        // An older reply can clear its persisted marker without releasing
+        // a new turn that is still uploading or waiting for its own reply.
+        if !liveTurnOwns(conversationID) {
             forgetPersistedInFlight(forConversation: conversationID)
             Task { @MainActor in
                 await AppleRelayPendingQueue.shared.drain()
@@ -3076,25 +2581,8 @@ final class WatchRecordingService {
             if let conversationID { forgetPersistedInFlight(forConversation: conversationID) }
             return
         }
-        // Match the TAKEOVER to the LANE and the turn, exactly as
-        // `handleBackgroundReply` does — same two ways it can be somebody
-        // else's, and the same reason each one matters:
-        //
-        //   • The machine is running a WORK capture. No gateway failure can be
-        //     its completion (Work forces the iPhone relay, so it reaches
-        //     neither the background-STT funnel nor the `.uploading` watchdog
-        //     — both of which pass `conversationID: nil` and are CHAT-only).
-        //     Releasing a live save to `.error` would admit the next capture
-        //     while Work's pipeline is still running, and that pipeline's
-        //     `recordingFileURL = nil` would erase the replacement's handle.
-        //   • The failure is not the live turn's. A nil `conversationID` is an
-        //     unmatchable turn (STT task / failed metadata decode) and keeps
-        //     the takeover, because it is the only thing that unsticks a live
-        //     `.uploading` chat machine.
-        if captureDestination == .work {
-            if let conversationID { forgetPersistedInFlight(forConversation: conversationID) }
-            return
-        }
+        // A failure without a conversation ID (STT task or failed metadata
+        // decode) must still be able to release a stuck upload.
         if let conversationID, !liveTurnOwns(conversationID) {
             // A different turn's failure — keep the live wait (or the live
             // capture) exactly as it is; the notification carries it. Only the
@@ -3158,13 +2646,6 @@ final class WatchRecordingService {
                 state = .idle
                 recordingTime = 0
             } else {
-                // Reply not in yet — restore the thinking state. Stamp the lane
-                // with it: only a GATEWAY turn ever reaches `.waiting` (Work
-                // goes straight back to `.idle`), and a `.work` stamp left over
-                // from a dismissed Work error would both caption this wait
-                // "Saving to Work…" and make its reply look like it belongs to
-                // somebody else.
-                captureDestination = .chat
                 state = .waiting(startedAt: startedAt)
             }
         }
@@ -3307,8 +2788,7 @@ final class WatchRecordingService {
     /// hint and the request id belong to whatever is running NOW. Reaching for
     /// the full `clearInFlight()` here is how an older gateway turn's reply
     /// stripped a newer Ask of the gateway it was addressed to — the ref lived
-    /// only in the hint until the hop consumed it — and handed a live Work save
-    /// to the next capture.
+    /// only in the hint until the hop consumed it.
     private func forgetPersistedInFlight(forConversation conversationID: UUID) {
         guard let raw = appGroupDefaults.string(forKey: Self.inFlightConversationKey),
               raw == conversationID.uuidString else { return }
@@ -3333,7 +2813,7 @@ final class WatchRecordingService {
     ///     nothing yet, so it has no reply and no failure of its own. The
     ///     completion is an older turn's, and treating it as this one's
     ///     releases a machine mid-upload. Both kinds of holder count: a capture
-    ///     (`startCapture` / `startWorkCapture`) and a deferred dispatch, which
+    ///     (`startCapture`) and a deferred dispatch, which
     ///     latches `deferredHopRequestID` before its first suspension precisely
     ///     so this answers false across its unminted window.
     private func liveTurnOwns(_ conversationID: UUID) -> Bool {

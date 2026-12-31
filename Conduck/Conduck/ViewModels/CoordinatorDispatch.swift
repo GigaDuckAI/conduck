@@ -35,7 +35,7 @@ enum CoordinatorDispatch {
     static func submit(
         text: String, in group: UUID, task: CoordinatorTaskRef?,
         to recipient: CoordinatorCandidate, roster: CoordinatorRoster,
-        resolver: WorkDeskConversationResolver = .init(),
+        resolver: ConversationResolver = .init(),
         isCurrent: @escaping @MainActor @Sendable () -> Bool,
         onStart: @escaping @MainActor (ConversationDetailViewModel) -> Void
     ) async -> Bool {
@@ -90,7 +90,7 @@ enum CoordinatorDispatch {
             } else {
                 guard let row = try? await store.fetchConversation(id: id),
                       row.coordinatorID == group, row.coordinatorSeal == seal,
-                      row.projectID == nil, row.backend == recipient.ref.rawString,
+                      row.backend == recipient.ref.rawString,
                       let messages = try? await store.fetchMessages(for: id, newestLimit: 1),
                       messages.isEmpty else { return false }
             }

@@ -24,17 +24,17 @@
 //
 // WHAT THIS FILE PINS
 //
-//   1. The TAXONOMY FACTS the six fixes lean on. Every lane's preservation
+//   1. The TAXONOMY FACTS these fixes lean on. Every lane's preservation
 //      decision is delegated to `AppError`: `shouldPreserveForRetry` is what
 //      puts the bytes in `PendingRetryStore` on iPhone and macOS, and
 //      `isRetryable` is what steers the wrist away from its capture-deleting
-//      branch. Flip either flag and all six lanes silently start destroying
+//      branch. Flip either flag and the lanes silently start destroying
 //      recordings again, with no other test noticing.
 //   2. The RELAY VERDICT CACHE — a real behavioural check on the one pure
 //      function in this chain that the iOS suite can drive. A blackout the
 //      iPhone reports to the Watch must NOT be memoized, or every re-fire of
 //      that requestID replays the outage instead of transcribing.
-//   3. A SOURCE DRIFT GUARD over all six lanes. None of them is reachable
+//   3. A SOURCE DRIFT GUARD over the registered lanes. None of them is reachable
 //      from this suite: two are App Intents, one is `#if os(macOS)`, one is a
 //      SwiftUI view method, and two are in a separate watchOS target. The
 //      property being checked is also about how the code is WRITTEN — that the
@@ -210,12 +210,8 @@ final class STTKeyBlackoutLaneTests: XCTestCase {
              blackoutArm: "throw AppError.sttKeyUnreadable",
              preservation: nil,
              note: "wrist background STT"),
-        // iPhone side of a wrist relay, custom-endpoint arm. The words were
-        // spoken on the WATCH, and the phone PARKED the clip before it ever
-        // reached this verdict — so what travels back is an acknowledgement
-        // that the phone is holding the recording, and the phone's own retry
-        // card owns the capture from there. `preservation` is nil because the
-        // park happens in the relay's phase one, above this function.
+        // A custom-endpoint relay can return a retryable error to the wrist.
+        // The wrist keeps its own queued audio until a terminal reply.
         Lane(path: "Conduck/Services/AppleSpeechRelayCoordinator.swift",
              function: "transcribeViaCustomEndpoint",
              typedRead: "STTKeyReadiness.resolve",
@@ -235,13 +231,6 @@ final class STTKeyBlackoutLaneTests: XCTestCase {
         // the bytes to `PendingRetryStore`.
         Lane(path: "Conduck/Services/InAppAudioRecorder.swift",
              function: "finishAndUpload",
-             // Same split, same reason as the two retry lanes above.
-             // `finishAndUpload` is now a two-statement wrapper: the pipeline
-             // that reads the key runs in `runCaptureToCompletion`, and the
-             // Work screenshot debt is settled ABOVE it, so a capture that ends
-             // anywhere in that pipeline still answers for the picture it is
-             // holding. The key verdict moved with the pipeline.
-             delegatesTo: "runCaptureToCompletion",
              typedRead: "STTKeyReadiness.resolve",
              absenceArm: ".sttMissingAPIKey",
              blackoutArm: ".sttKeyUnreadable",
@@ -282,15 +271,8 @@ final class STTKeyBlackoutLaneTests: XCTestCase {
              blackoutArm: ".sttKeyUnreadable",
              preservation: nil,
              note: "iOS retry card"),
-        // CarPlay, whose two destinations answer this differently. A CHAT
-        // capture still has nowhere to go: its container file is deleted at the
-        // top of `processRecording`, the compressed bytes live only in memory,
-        // and a spoken refusal is the whole of what the driver gets. A WORK
-        // capture is parked in `PendingRetryStore` BEFORE the key is ever read,
-        // which is why `preservation` names the call that does it — the driver
-        // hears that the recording is kept on the phone, and the phone's retry
-        // card is where it is finished. `testTheCarPlayWorkLaneParksTheRecording`
-        // below pins what that park actually is.
+        // CarPlay ends the session with a spoken refusal. There is no
+        // recovery queue for the compressed audio.
         //
         // It also reaches its verdict LIVE rather than from `CarPlaySettings`'s
         // process-lifetime cache, which is what stops a nil cached at launch —
@@ -300,15 +282,12 @@ final class STTKeyBlackoutLaneTests: XCTestCase {
              function: "processRecording",
              typedRead: "STTKeyReadiness.resolve",
              absenceArm: "Add your STT key",
-             // See `testTheCarPlayWorkLaneParksTheRecordingBeforeTheKeyVerdict`
-             // for what `secureWorkNote` does: arm the queue with the compressed
-             // bytes, stamped "carplay", before any of this runs.
              // The spoken blackout line HEDGES the unlock ("if your iPhone just
              // restarted"), because a locked Keychain is only the most likely
              // `.unreadable` — the token is the remedy clause that survives that
              // hedge, not the whole sentence.
              blackoutArm: "unlock it and try again",
-             preservation: "secureWorkNote(",
+             preservation: nil,
              note: "CarPlay in-car capture"),
     ]
 
@@ -364,54 +343,6 @@ final class STTKeyBlackoutLaneTests: XCTestCase {
         XCTAssertEqual(Self.lanes.count, 9, "Nine registered lanes; the loop must have walked all of them.")
     }
 
-    /// What the CarPlay row's `preservation` token actually buys: the Work
-    /// lane's recording is in the device-local queue BEFORE the key verdict is
-    /// reached, stamped with the surface it was spoken at.
-    ///
-    /// The row alone would pass on a `secureWorkNote` that had stopped parking
-    /// anything, and the ordering is the whole claim — a park that happens after
-    /// a blackout refusal is a park that never happens, because the refusal
-    /// speaks and ends the session. The driver is told the recording is kept on
-    /// their iPhone, and that sentence has to be true when it is spoken.
-    func testTheCarPlayWorkLaneParksTheRecordingBeforeTheKeyVerdict() throws {
-        let path = "Conduck/CarPlay/CarPlayRecordingService.swift"
-        let source = try RefusalLaneSource.source(at: path)
-
-        let entry = try RefusalLaneSource.body(
-            ofFunction: "processRecording", in: source, path: path
-        )
-        let parkAt = try XCTUnwrap(
-            entry.range(of: "secureWorkNote(")?.lowerBound,
-            "`processRecording` no longer reaches `secureWorkNote(`, so a Work capture refused on "
-            + "the key verdict below has nothing sheltering its bytes and the spoken line "
-            + "promising the iPhone holds it is false."
-        )
-        let verdictAt = try XCTUnwrap(
-            entry.range(of: "STTKeyReadiness.resolve")?.lowerBound,
-            "`processRecording` no longer reads the key through the typed helper."
-        )
-        XCTAssertLessThan(
-            parkAt, verdictAt,
-            "The park must PRECEDE the key verdict. A refusal speaks and ends the session, so a "
-            + "park written below it never runs for the one capture that needs it most."
-        )
-
-        let secure = try RefusalLaneSource.body(
-            ofFunction: "secureWorkNote", in: source, path: path
-        )
-        XCTAssertNotNil(
-            secure.range(of: "PendingRetryGuard.arm("),
-            "`secureWorkNote` no longer arms the retry queue. Nothing else in the car writes one, "
-            + "so the compressed bytes would live in a scene process the OS can kill at any "
-            + "moment — and the desk holds nothing for this capture until the words land."
-        )
-        XCTAssertNotNil(
-            secure.range(of: "sourceDevice: \"carplay\""),
-            "The parked record no longer says where the words were SPOKEN, so the note the phone "
-            + "eventually publishes is filed under whatever device happened to write it."
-        )
-    }
-
     /// The wrist relay leg is the one lane whose words live in a DURABLE QUEUE
     /// rather than a file handle, and its generic error arm claims that entry —
     /// which deletes the queued audio. A blackout therefore has to take the
@@ -465,12 +396,8 @@ final class STTKeyBlackoutLaneTests: XCTestCase {
         // arms that ASK for the deferral shape, and the helper is what proves the
         // ask still reaches the flag. Counting the assignment inside `runRelay`
         // would now measure the funnel, not the arms.
-        XCTAssertEqual(body.components(separatedBy: "deferred: true").count - 1, 3,
-                       "Exactly three deferral arms: the reply-wait timeout, the blackout, and "
-                       + "`.destinationContradicted` — the reply-side disagreement that claimed nothing, so "
-                       + "the entry and the recording are both still queued. A blackout that stopped asking "
-                       + "for the deferral shape has taken the claim shape instead — or its toast will "
-                       + "outlive the transcript that eventually lands.")
+        XCTAssertEqual(body.components(separatedBy: "deferred: true").count - 1, 2,
+                       "The reply-wait timeout and the blackout must keep the recording queued.")
         let verdict = try RefusalLaneSource.body(ofFunction: "surfaceRelayVerdict", in: source, path: path)
         XCTAssertTrue(verdict.contains("lastErrorIsRelayDeferral = true"),
                       "`surfaceRelayVerdict` is where a deferral arm's `deferred: true` becomes the "

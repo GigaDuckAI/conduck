@@ -441,8 +441,6 @@ final class CarPlayVoiceTimingContractTests: XCTestCase {
 
     func testStartFailureHintIsOneShot() throws {
         let source = sceneDelegateSource()
-        // Consumed in the shared claim both starters take, so the Work row
-        // consumes it on exactly the same terms the AI row does.
         let claim = try functionBody("private func claimStart(", in: source)
         XCTAssertTrue(
             claim.contains("oneShotStartFailureHint = false"),
@@ -479,13 +477,8 @@ final class CarPlayVoiceTimingContractTests: XCTestCase {
             source.components(separatedBy: "oneShotStartFailureHint = true").count - 1, 1,
             "a second writer raises the mic-couldn't-start hint; the picker now accuses the microphone of something else"
         )
-        for starter in ["private func startSession(", "private func startWorkNote("] {
-            let body = try functionBody(starter, in: source)
-            XCTAssertTrue(
-                body.contains("claimStart("),
-                "\(starter) does not go through the claim, so it neither consumes the hint nor holds the one-start rule"
-            )
-        }
+        let start = try functionBody("private func startSession(", in: source)
+        XCTAssertTrue(start.contains("claimStart("), "Every start consumes the one-shot failure hint.")
         let picker = try functionBody("private func refreshPicker()", in: source)
         XCTAssertTrue(
             picker.contains("oneShotStartFailureHint"),
@@ -501,30 +494,15 @@ final class CarPlayVoiceTimingContractTests: XCTestCase {
         )
         XCTAssertNotNil(catalog["carplay.hint.captureStartFailed.detail"])
 
-        // THE VALUES, not just the keys. The whole reason there are two detail
-        // strings is that each names the row that failed, and the ternary
-        // choosing between them is pinned elsewhere by KEY — so editing the Work
-        // row's English to "Tap New voice chat to try again." leaves every guard
-        // in this bundle green while a driver whose private note failed is told,
-        // out loud on the picker, to send it to an AI instead.
         for (key, english) in [
             ("carplay.hint.captureStartFailed.title", "Mic couldn't start"),
             ("carplay.hint.captureStartFailed.detail", "Tap New voice chat to try again."),
-            ("carplay.hint.captureStartFailed.detail.work", "Tap Add to Work to try again.")
         ] {
             XCTAssertEqual(
                 try englishValue(of: key, in: catalog), english,
-                "the hint row no longer says what it means: this one names the row the driver has to tap next, and naming the wrong one routes a private thought to an AI"
+                "The hint must name the row to tap when the microphone fails to start."
             )
         }
-        // …and the two details are DIFFERENT sentences. Equal values satisfy
-        // every assertion above pairwise while the distinction the ternary
-        // exists for is gone.
-        XCTAssertNotEqual(
-            try englishValue(of: "carplay.hint.captureStartFailed.detail", in: catalog),
-            try englishValue(of: "carplay.hint.captureStartFailed.detail.work", in: catalog),
-            "both hint details now read the same, so the failed row can no longer be named"
-        )
     }
 
     // MARK: - Source access

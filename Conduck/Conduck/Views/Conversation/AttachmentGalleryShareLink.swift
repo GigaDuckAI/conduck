@@ -3,15 +3,8 @@
 // Conduck
 // AttachmentGalleryShareLink.swift
 //
-// Chat's half of the gallery header's Share control.
-//
-// WHY A `ShareLink` HERE AND A COORDINATOR IN WORK. What a Work card can share
-// is not known when the control is drawn — a vault original has to be copied
-// out first — so Work prepares on the tap and presents itself
-// (`WorkMaterialShareCoordinator`). A chat image is simpler: its bytes are one
-// store read behind an id the page already carries, so the system's own control
-// is enough, and reaching for Work's coordinator would drag the Work material
-// model into the conversation surface for no gain.
+// The gallery header shares the current image through ShareLink. Its page
+// identifier points straight to the stored chat attachment.
 //
 // NOTHING IS READ UNTIL THE PERSON SHARES. The transferable holds the SAME
 // loader closure the gallery page uses; `DataRepresentation`'s exporter is

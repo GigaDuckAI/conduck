@@ -11,9 +11,7 @@
 //   2. `AttachmentGalleryResidency.residentIndices` — the window that decides
 //      which pages may hold a full-size bitmap. The clamped ends and the
 //      radius-0 (memory-warning) case are the load-bearing ones.
-//   3. `Image.decodedStrictlyBounded` — must return NIL for bytes that are not
-//      an image instead of falling back to an unbounded platform decode, and
-//      the bound it delegates to must actually cap the long edge.
+//   3. Image processing bounds for decoded attachments.
 //   4. `AttachmentGalleryShareItem` — what Chat's Share control actually hands
 //      the system: a CONCRETE encoding (an abstract `public.image` claim is one
 //      no recipient can consume), the page's own bytes unaltered, a filename
@@ -151,6 +149,22 @@ final class AttachmentGalleryPageTests: XCTestCase {
         XCTAssertNil(pages[2].title, "and a name of nothing but spaces is no name")
         XCTAssertEqual(pages[1].accessibilityLabel, "Image 2 of 3",
                        "the spoken label still places the page in the collection")
+    }
+
+    func testShareUsesTheVisiblePageEvenWhenASwipePrecedesTheExport() async throws {
+        let attachments = (0..<3).map { makeImageAttachment(sequence: $0, thumbnail: nil) }
+        let pages = AttachmentGalleryPage.pages(forImageAttachments: attachments)
+        let selection = AttachmentGallerySelection(startIndex: 0, pageCount: pages.count)
+        let bytes: @Sendable (UUID) async throws -> Data = { Data($0.uuidString.utf8) }
+        selection.index = 2
+        let item = try XCTUnwrap(selection.shareItem(in: pages, load: bytes))
+        selection.index = 1
+        let payload = try await item.exported(as: .jpeg)
+        XCTAssertEqual(item.filename, "shot-2.jpg")
+        XCTAssertEqual(payload, Data(attachments[2].id.uuidString.utf8))
+        XCTAssertEqual(selection.shareItem(in: pages, load: bytes)?.filename, "shot-1.jpg")
+        XCTAssertEqual(selection.shareItem(in: Array(pages.prefix(1)), load: bytes)?.filename, "shot-0.jpg")
+        XCTAssertNil(selection.shareItem(in: [], load: bytes))
     }
 
     /// The share sheet needs a name even where the header shows none — a blank
@@ -389,25 +403,6 @@ final class AttachmentGalleryPageTests: XCTestCase {
         return buffer as Data
     }
 
-    func testStrictDecodeReturnsNilForBytesThatAreNotAnImage() async {
-        let notAnImage = Data("this is a note, not a picture".utf8)
-        let image = await Image.decodedStrictlyBounded(from: notAnImage, maxPixel: 4096)
-        XCTAssertNil(image, "the strict path must report failure, never fall back to a platform decode")
-    }
-
-    func testStrictDecodeReturnsNilForEmptyBytes() async {
-        let image = await Image.decodedStrictlyBounded(from: Data(), maxPixel: 4096)
-        XCTAssertNil(image)
-    }
-
-    func testStrictDecodeAcceptsRealImageBytes() async throws {
-        let jpeg = try makeJPEG(width: 300, height: 200)
-        let image = await Image.decodedStrictlyBounded(from: jpeg, maxPixel: 4096)
-        XCTAssertNotNil(image)
-    }
-
-    /// The bound itself, measured on the CGImage the strict decoder returns
-    /// wrapped — `displayCGImage` is the whole of its decode.
     func testTheBoundCapsTheLongEdgeOfARealImage() throws {
         let jpeg = try makeJPEG(width: 512, height: 256)
 
@@ -513,7 +508,7 @@ final class AttachmentGalleryPageTests: XCTestCase {
     /// memory-pressure source, and the arithmetic they drive
     /// (`residentIndices(radius: 0)`) is already pinned above. What no
     /// behavioural test can hold is that both lanes EXIST — an iOS gallery
-    /// without one keeps two extra 4096 px bitmaps decoded at exactly the
+    /// without one keeps two extra bitmaps decoded at exactly the
     /// moment the system is asking for memory back, and nothing fails.
     ///
     /// The Mac's lane is the narrower one: its container mounts the current

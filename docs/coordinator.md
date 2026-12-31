@@ -1,6 +1,6 @@
 # Use several AIs in one chat
 
-In Conduck 2.1, **Coordinator** suggests which of your connections should answer each message. You can ask your office agent about an invoice, switch to a coding question, then ask “When is it due?” and return to the invoice. Each task keeps its own history.
+**Coordinator** suggests a single connection for each message. Ask “Did last night’s backup finish?” and review the suggested backup service. Then ask your coding agent which tests failed. To return to the backup, use the reply arrow on the earlier message and ask “Which folders did it miss?” Each task keeps its own history. You can also choose a connection directly and skip routing.
 
 ## Set up Coordinator
 

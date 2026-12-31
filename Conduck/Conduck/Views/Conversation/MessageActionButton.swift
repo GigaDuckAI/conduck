@@ -4,8 +4,7 @@
 // MessageActionButton.swift
 //
 // Message footer controls shared by the iPhone/iPad/Mac thread and Mac quick
-// reply. Playback stays directly accessible; Copy and Save to Work live in a
-// labelled ellipsis menu, separate from the selectable message text. Two jobs:
+// reply. Playback and Copy stay separate from selectable text. Two jobs:
 //   1. A generous, platform-correct INVISIBLE hit region around a small visible
 //      glyph (the old 12pt glyph had a sub-minimum tap target with zero slop).
 //      iOS gets a full 44×44pt touch target (Apple HIG minimum is 44pt); macOS —
@@ -98,19 +97,15 @@ extension MessageActionButton where Label == AnyView {
 
 // MARK: - MessageActionsMenu
 
-/// A visible menu keeps secondary actions discoverable without taking over
-/// text selection. File recovery belongs beside a relevant file problem,
-/// so every host offers Save to Work and, for text, Copy here. The one host whose
-/// bar has no room for a Copy-conversation item — the iPhone thread — hands
-/// in `onCopyConversation`, and the menu grows a separated thread-level row.
-/// The checkmark briefly acknowledges Copy even after the native menu closes.
+/// Offer a menu when both Copy message and Copy conversation are available.
+/// A single action gets its own button. A captionless file in a host with a
+/// Copy conversation toolbar item needs neither.
 struct MessageActionsMenu: View {
     let didCopy: Bool
     var size: CGFloat = 16
     let tint: Color
     let messageText: String
     let onCopy: () -> Void
-    let onSaveToWork: () -> Void
     /// Whole-thread copy. Nil where the bar already carries that action.
     var onCopyConversation: (() -> Void)? = nil
 
@@ -122,53 +117,60 @@ struct MessageActionsMenu: View {
     }
 
     var body: some View {
-        Menu {
-            if let copyMessageAction {
+        if let copyMessageAction, let onCopyConversation {
+            Menu {
                 Button(action: copyMessageAction) {
-                    Label(
-                        LocalizedStringResource("bubble.actions.copy", defaultValue: "Copy message", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                        systemImage: "doc.on.doc"
-                    )
+                    Label(messageLabel, systemImage: "doc.on.doc")
                 }
-            }
-            Button(action: onSaveToWork) {
-                Label(
-                    LocalizedStringResource("workboard.chatCapture.action", defaultValue: "Save message to Work", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                    systemImage: "rectangle.stack.badge.plus"
-                )
-            }
-            if let onCopyConversation {
-                // A divider and a different glyph: two rows that both say
-                // "copy" must never look like one action listed twice.
                 Divider()
                 Button(action: onCopyConversation) {
-                    Label(
-                        LocalizedStringResource("thread.copyAll.button", defaultValue: "Copy conversation", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-                        systemImage: "doc.plaintext"
-                    )
+                    Label(conversationLabel, systemImage: "doc.plaintext")
                 }
+            } label: {
+                Image(systemName: didCopy ? "checkmark" : "ellipsis")
+                    .font(.system(size: size))
+                    .foregroundStyle(tint)
+                    .frame(width: FooterHitRegion.width, height: FooterHitRegion.height)
+                    .contentShape(Rectangle())
             }
-        } label: {
-            Image(systemName: didCopy ? "checkmark" : "ellipsis")
-                .font(.system(size: size))
-                .foregroundStyle(tint)
-                .frame(width: FooterHitRegion.width, height: FooterHitRegion.height)
-                .contentShape(Rectangle())
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .menuOrder(.fixed)
+            #if os(macOS)
+            .pointerIconButton()
+            #else
+            .buttonStyle(PressableFooterButtonStyle())
+            #endif
+            .accessibilityLabel(Text(menuLabel))
+            .help(Text(menuLabel))
+        } else if let copyMessageAction {
+            copyButton("doc.on.doc", label: messageLabel, action: copyMessageAction)
+        } else if let onCopyConversation {
+            copyButton("doc.plaintext", label: conversationLabel, action: onCopyConversation)
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .menuOrder(.fixed)
-        #if os(macOS)
-        .pointerIconButton()
-        #else
-        .buttonStyle(PressableFooterButtonStyle())
-        #endif
-        .accessibilityLabel(Text(LocalizedStringResource(
-            "bubble.actions.menu", defaultValue: "Message actions"
-        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
-        .help(Text(LocalizedStringResource(
-            "bubble.actions.menu", defaultValue: "Message actions"
-        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
+    }
+
+    private func copyButton(_ symbol: String, label: LocalizedStringResource, action: @escaping () -> Void) -> some View {
+        MessageActionButton(
+            systemImage: didCopy ? "checkmark" : symbol, size: size, tint: tint,
+            accessibilityLabel: Text(didCopy
+                ? LocalizedStringResource("thread.copyAll.copied", defaultValue: "Copied", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+                : label),
+            action: action
+        )
+        .help(Text(label))
+    }
+
+    private var messageLabel: LocalizedStringResource {
+        LocalizedStringResource("bubble.actions.copy", defaultValue: "Copy message", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+    }
+
+    private var conversationLabel: LocalizedStringResource {
+        LocalizedStringResource("thread.copyAll.button", defaultValue: "Copy conversation", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
+    }
+
+    private var menuLabel: LocalizedStringResource {
+        LocalizedStringResource("bubble.actions.menu", defaultValue: "Message actions", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     }
 }
 

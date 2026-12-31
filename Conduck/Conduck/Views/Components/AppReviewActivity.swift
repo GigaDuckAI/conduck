@@ -9,12 +9,12 @@ import SwiftUI
 @MainActor @Observable
 final class AppReviewSession {
     enum Milestone {
-        case reply, playback, workSave
+        case reply, playback
 
         var quietPeriod: Duration {
             switch self {
             case .reply: .seconds(25)
-            case .playback, .workSave: .seconds(8)
+            case .playback: .seconds(8)
             }
         }
     }
@@ -83,12 +83,10 @@ struct AppReviewReplyTracker {
 }
 
 struct AppReviewChatActivity: ViewModifier {
-    let active: Bool
     let atBottom: Bool
     let liveReplyID: UUID?
     let latest: MessageRecord?
     let speaker: ThreadSpeaker
-    var savedToWork: UUID? = nil
 
     @Environment(AppReviewSession.self) private var session: AppReviewSession?
     @Environment(\.scenePhase) private var scenePhase
@@ -96,7 +94,7 @@ struct AppReviewChatActivity: ViewModifier {
     @State private var owner = UUID()
     @State private var tracker = AppReviewReplyTracker()
 
-    private var visible: Bool { active && appearsActive && scenePhase == .active }
+    private var visible: Bool { appearsActive && scenePhase == .active }
 
     private func offer(_ milestone: AppReviewSession.Milestone) {
         guard visible, speaker.state == .idle else { return }
@@ -121,9 +119,6 @@ struct AppReviewChatActivity: ViewModifier {
                 }
             }
             .onChange(of: speaker.finishedPlaybackCount) { _, _ in offer(.playback) }
-            .onChange(of: savedToWork) { _, id in
-                if id != nil { offer(.workSave) }
-            }
             .onChange(of: visible) { _, shown in if !shown { leave() } }
             .onDisappear { leave() }
     }

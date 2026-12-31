@@ -3,20 +3,9 @@
 // Conduck
 // ArmSideReservationTests.swift
 //
-// The three lanes that ARM a capture — the Shortcuts intent through
-// `PendingRetryGuard`, the in-app recorder, and the desk's voice sheet through
-// it — address the entry they minted rather than selecting one out of the
-// queue. This file pins the half of that which the queue's own tests cannot see:
-// that addressing by id is not the same as OWNING, and that every operation an
-// arming lane performs against its entry goes through the RESERVATION.
-//
-// The defect. `PendingRetryGuard.disarm` cleared by id, and so did the
-// recorder's release. Both were correct about WHICH capture; neither could tell
-// whether that capture was still theirs. Meanwhile the app's retry card and the
-// menu bar select through `claimNext`, so a Shortcut completing at the same
-// moment the person tapped Retry deleted the recording the card was
-// mid-transcription on — and for Chat, both surfaces finishing one capture is
-// two user turns and two gateway effects for one thing said once.
+// A Shortcut can still be transcribing when a retry surface picks up its
+// recording. Only the current holder may use the transcript or clear the
+// recording. An identifier alone cannot prove ownership.
 //
 // Two kinds of case here, and the split is deliberate:
 //
@@ -29,7 +18,7 @@
 //     lease-blind operations these lanes used to call. `ConverseIntent` cannot be
 //     driven here at all — `perform()` takes an `IntentFile` from the Shortcuts
 //     runtime and a live STT provider — which is why its guards are written the
-//     way `HeadlessRetryGuardSpanTests` writes them.
+//     way other screen-level guards check notification and ownership paths.
 
 import XCTest
 @testable import Conduck
@@ -71,7 +60,7 @@ final class ArmSideReservationTests: XCTestCase {
     func testTheIntentCannotDisarmACaptureAnotherSurfaceHolds() async throws {
         let id = UUID()
         let bytes = Data(repeating: 0x5A, count: 512)
-        try await store.save(audioData: bytes, metadata: Self.metadata(id: id), workImageData: nil)
+        try await store.save(audioData: bytes, metadata: Self.metadata(id: id))
 
         // The intent's hold, as it stood before it lapsed.
         let reserved = await store.claim(id: id, duration: PendingRetryGuard.leaseDuration)
@@ -127,8 +116,7 @@ final class ArmSideReservationTests: XCTestCase {
         let id = UUID()
         try await store.save(
             audioData: Data(repeating: 0x11, count: 256),
-            metadata: Self.metadata(id: id),
-            workImageData: nil
+            metadata: Self.metadata(id: id)
         )
         let reserved = await store.claim(id: id, duration: PendingRetryGuard.leaseDuration)
         let claim = try XCTUnwrap(reserved)
@@ -176,7 +164,6 @@ final class ArmSideReservationTests: XCTestCase {
         let token = await PendingRetryGuard.arm(
             audio: bytes,
             metadata: Self.metadata(id: armed),
-            workImageData: nil,
             requestNotificationAuthorization: false
         )
 
@@ -199,8 +186,7 @@ final class ArmSideReservationTests: XCTestCase {
         let other = UUID()
         try await store.save(
             audioData: bytes,
-            metadata: Self.metadata(id: other),
-            workImageData: nil
+            metadata: Self.metadata(id: other)
         )
         let reservedByAsking = await store.claim(id: other, duration: 60)
         let issued = try XCTUnwrap(reservedByAsking)
@@ -236,7 +222,7 @@ final class ArmSideReservationTests: XCTestCase {
             owns,
             """
             No entry exists, so no other surface can be holding one. Answering \
-            false here stops a Shortcut writing the recording to the desk on the \
+            false here prevents a Shortcut from sending the transcript on the \
             one path where this process holds the only copy of it.
             """
         )
@@ -249,8 +235,7 @@ final class ArmSideReservationTests: XCTestCase {
         let id = UUID()
         try await store.save(
             audioData: Data(repeating: 0x22, count: 128),
-            metadata: Self.metadata(id: id),
-            workImageData: nil
+            metadata: Self.metadata(id: id)
         )
         let reserved = await store.claim(id: id, duration: 60)
         let mine = try XCTUnwrap(reserved)
@@ -276,45 +261,6 @@ final class ArmSideReservationTests: XCTestCase {
             asks by id says yes. Only the token can say that the capture is \
             somebody else's now, which is the fact a Chat send has to branch on.
             """
-        )
-    }
-
-    /// A verdict written by a lane that lost its reservation would overwrite the
-    /// observation of the surface that actually holds the capture.
-    func testAVerdictFromAnOvertakenLaneIsNotWritten() async throws {
-        let id = UUID()
-        try await store.save(
-            audioData: Data(repeating: 0x33, count: 128),
-            metadata: Self.metadata(id: id, publicationState: .phaseOneFailed),
-            workImageData: nil
-        )
-        let reserved = await store.claim(id: id, duration: 60)
-        let mine = try XCTUnwrap(reserved)
-        let mineToken = PendingRetryGuard.Token(
-            retryID: id,
-            notificationID: "conduck-pending-retry-\(id.uuidString)",
-            audioPreserved: true,
-            claim: mine
-        )
-        await store.release(mine)
-        let takeover = await store.claimNext()
-        _ = try XCTUnwrap(takeover, "another surface takes it over")
-
-        let wrote = await PendingRetryGuard.recordPublicationState(
-            mineToken,
-            transcript: "words from a lane that lost the capture",
-            publicationState: .published
-        )
-        XCTAssertFalse(wrote, "the write is refused, not silently applied")
-
-        let record = await store.load().first { $0.metadata.id == id }?.metadata
-        XCTAssertEqual(
-            record?.publicationState, .phaseOneFailed,
-            "the verdict the holder can still act on is the one still there"
-        )
-        XCTAssertNil(
-            record?.transcript,
-            "and no words were parked by a lane that is not finishing this capture"
         )
     }
 
@@ -355,27 +301,6 @@ final class ArmSideReservationTests: XCTestCase {
         )
     }
 
-    /// The same rule on the in-app lane, where the timer is a stored task.
-    func testTheRecorderRenewsItsReservationWhileARetryRunsAndStopsOnEveryExit() throws {
-        let source = try RefusalLaneSource.source(at: Self.recorderPath)
-        let reserve = try RefusalLaneSource.body(
-            ofFunction: "reserveDurableRetry", in: source, path: Self.recorderPath
-        )
-        XCTAssertTrue(
-            reserve.contains("startRenewingRetryLease()"),
-            "A retry that reserves but never renews loses its capture mid-transcription — a custom "
-            + "provider request is allowed 300 s and attempted three times."
-        )
-        for owner in ["handBackUnfinishedRetry", "releaseDurableRetry"] {
-            let body = try RefusalLaneSource.body(ofFunction: owner, in: source, path: Self.recorderPath)
-            XCTAssertTrue(
-                body.contains("stopRenewingRetryLease()"),
-                "`\(owner)` leaves the renewal running over a reservation it just gave up, so a "
-                + "capture somebody else now holds goes on being renewed by this recorder."
-            )
-        }
-    }
-
     /// L5 for the three lanes this file is about: none of them may still reach
     /// the store through an operation that acts on a capture whether or not the
     /// caller holds it. The bundle-wide census lives in
@@ -391,7 +316,7 @@ final class ArmSideReservationTests: XCTestCase {
             let source = Self.squeezed(try RefusalLaneSource.source(at: path))
             for needle in [
                 "clear(ifCurrentID:",
-                "recordPublicationState(id:",
+                "updateAttempt(id:",
                 "PendingRetryStore.shared.load()",
                 "retryLane.load()",
             ] {
@@ -410,23 +335,23 @@ final class ArmSideReservationTests: XCTestCase {
     /// that replaced them.
     func testTheLeaseBlindCensusMatchesTheShapesItExistsToRefuse() {
         let broken = """
-        _ = await PendingRetryStore.shared.recordPublicationState(
+        _ = await PendingRetryStore.shared.updateAttempt(
             id: captureID,
-            transcript: transcript
+            lastErrorCode: 75
         )
         """
         let migrated = """
-        _ = await PendingRetryStore.shared.recordPublicationState(
+        _ = await PendingRetryStore.shared.updateAttempt(
             claim,
-            transcript: transcript
+            lastErrorCode: 75
         )
         """
         XCTAssertTrue(
-            Self.squeezed(broken).contains("recordPublicationState(id:"),
+            Self.squeezed(broken).contains("updateAttempt(id:"),
             "Control: the id-keyed write really is matched even when it is broken across lines."
         )
         XCTAssertFalse(
-            Self.squeezed(migrated).contains("recordPublicationState(id:"),
+            Self.squeezed(migrated).contains("updateAttempt(id:"),
             "Control: the claim form must NOT match, or the census refuses the fix."
         )
         XCTAssertTrue(
@@ -439,10 +364,7 @@ final class ArmSideReservationTests: XCTestCase {
         )
     }
 
-    /// The fabricated reservation is gone. A token drawn from `UUID()` LOOKS
-    /// like a reservation and is refused by every store operation, which is how
-    /// the Shortcuts lane's durable `.published` verdict was silently not
-    /// written for a whole round.
+    /// A token minted outside the store cannot prove ownership.
     func testNoLaneMintsATokenTheStoreNeverIssued() throws {
         for path in [Self.guardPath, Self.recorderPath, Self.intentPath] {
             let source = Self.squeezed(try RefusalLaneSource.source(at: path))
@@ -466,90 +388,7 @@ final class ArmSideReservationTests: XCTestCase {
         source.filter { !$0.isWhitespace }
     }
 
-    // MARK: - A save that lands the recording and loses the picture
-
-    /// The screenshot is the LAST byte written before the index row, so it is
-    /// the one write that can fail with the recording already committed. What
-    /// followed was not a failed arm: `reconcile` adopts a sidecar/audio pair
-    /// whether or not the row landed, so the queue held a live, claimable entry
-    /// that the surface which made it had been told did not exist — it armed
-    /// nothing, so its next Record Again released nothing, and a later recovery
-    /// re-transcribed a recording the person had already replaced.
-    ///
-    /// The failure is injected by putting a DIRECTORY where the picture's file
-    /// goes: `Data.write(to:)` cannot overwrite one, and nothing else in the arm
-    /// touches that path.
-    func testAScreenshotWriteThatFailsStillArmsTheRecordingItAlreadyCommitted() async throws {
-        let id = UUID()
-        let bytes = Data(repeating: 0x5A, count: 512)
-        try FileManager.default.createDirectory(
-            at: container.appendingPathComponent(PendingRetryFiles.workImage(id)),
-            withIntermediateDirectories: true
-        )
-
-        var reported: Error?
-        do {
-            try await store.save(
-                audioData: bytes,
-                metadata: Self.metadata(id: id, destination: .work, publicationState: .published),
-                workImageData: Data(repeating: 0x11, count: 64)
-            )
-        } catch {
-            reported = error
-        }
-
-        guard case .some(PendingRetrySaveOutcome.recordingParkedWithoutPicture) = reported else {
-            return XCTFail(
-                """
-                A screenshot write that failed reported \(String(describing: reported)) instead of                 the outcome that says the RECORDING is parked. Read as a plain failure, the arm                 the store had already made is one its author can neither reserve nor retire.
-                """
-            )
-        }
-
-        let queued = await store.pendingCount()
-        XCTAssertEqual(
-            queued, 1,
-            "MEASURED: the recording is queued. The entry existed either way — reconcile adopts "
-            + "the sidecar/audio pair — so refusing to commit its row only hid it from its author."
-        )
-        let claim = await store.claim(id: id, duration: 60)
-        XCTAssertNotNil(
-            claim,
-            "the armed entry is addressable by the id its author holds, which is the whole point "
-            + "of committing the row"
-        )
-        XCTAssertNil(
-            try? Data(contentsOf: container.appendingPathComponent(PendingRetryFiles.workImage(id))),
-            "control: the picture really did not land — this case would be vacuous if it had"
-        )
-    }
-
-    /// NEGATIVE CONTROL for the case above: with the path clear, the identical
-    /// save throws nothing and the picture is on disk. Without this, an arm that
-    /// reported the partial outcome for EVERY save would pass.
-    func testAnUnobstructedSaveReportsNoPartialOutcomeAndKeepsThePicture() async throws {
-        let id = UUID()
-        let picture = Data(repeating: 0x11, count: 64)
-
-        try await store.save(
-            audioData: Data(repeating: 0x5A, count: 512),
-            metadata: Self.metadata(id: id, destination: .work, publicationState: .published),
-            workImageData: picture
-        )
-
-        let onDisk = try Data(
-            contentsOf: container.appendingPathComponent(PendingRetryFiles.workImage(id))
-        )
-        XCTAssertEqual(onDisk, picture, "the ordinary arm still writes the picture it was given")
-        let queued = await store.pendingCount()
-        XCTAssertEqual(queued, 1)
-    }
-
-    private static func metadata(
-        id: UUID,
-        destination: PendingRetryDestination = .chat,
-        publicationState: PendingRetryPublicationState? = nil
-    ) -> PendingRetryMetadata {
+    private static func metadata(id: UUID) -> PendingRetryMetadata {
         PendingRetryMetadata(
             id: id,
             createdAt: Date(),
@@ -557,9 +396,7 @@ final class ArmSideReservationTests: XCTestCase {
             preferredLanguage: nil,
             attemptCount: 1,
             lastErrorCode: AppError.sttProviderUnreachable.errorCode,
-            destination: destination,
-            transcript: nil,
-            publicationState: publicationState
+            destination: .chat
         )
     }
 }

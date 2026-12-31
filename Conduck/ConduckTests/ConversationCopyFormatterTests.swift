@@ -61,7 +61,6 @@ final class ConversationCopyFormatterTests: XCTestCase {
             MessageActionsMenu(
                 didCopy: false, tint: .gray, messageText: text,
                 onCopy: { copied = text },
-                onSaveToWork: {},
                 onCopyConversation: { copied = "whole thread" }
             )
         }

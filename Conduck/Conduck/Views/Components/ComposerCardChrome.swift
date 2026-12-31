@@ -3,15 +3,8 @@
 // Conduck
 // ComposerCardChrome.swift
 //
-// The ONE definition of the composer card: the elevated rounded container, plus
-// the readable column every composer is capped to. Three hosts consume BOTH —
-// Chat's macOS bar (`MessageComposerBar` + its cap in `MainWindowView`), Chat's
-// iPad-regular bar (`iOSMessageComposerBar.regularLayout`) and Work's pinned bar
-// (`WorkboardCaptureCanvas.pinnedComposer`) — so no host may re-type a radius,
-// an inset, a stroke or a width. Work is Chat's composer, not a board-width
-// variant of it: it caps to this column, never to `WorkboardMetrics`.
-// Compact iPhone consumes neither — its composer is a docked full-bleed bar,
-// not a card.
+// The Mac and regular iPad composers share one rounded card and a readable
+// column width. Compact iPhone uses a docked, full-width bar.
 
 import SwiftUI
 
@@ -40,7 +33,7 @@ extension View {
     /// WHERE it goes in the chain decides the card width, so a host must not move
     /// it: applied AFTER the bar's 16/12 inset (macOS) the card is one inset
     /// narrower than the column; applied to the card itself (iOS regular) the card
-    /// IS the column. Work matches Chat per platform by matching that position.
+    /// IS the column.
     func composerReadableWidth() -> some View {
         frame(maxWidth: Constants.Layout.chatContentWidth)
             .frame(maxWidth: .infinity, alignment: .center)

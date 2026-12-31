@@ -11,15 +11,9 @@ import XCTest
 
 final class CoordinatorStoreTests: XCTestCase {
     private let home = ConversationRecord.coordinatorHomeID
-    private let isolated = IsolatedWorkStores()
-
-    override func tearDown() async throws {
-        await isolated.cleanUp()
-        try await super.tearDown()
-    }
 
     func testTopicsStayDisjointFromDirectChatsAndClonesEvenOnTheSameGateway() async throws {
-        let store = isolated.make()
+        let store = ConversationStore(inMemory: true)
         let topic = UUID()
         let a = try await store.createConversation(backend: "hermes", coordinatorID: home, coordinatorSeal: "test")
         let b = try await store.createConversation(backend: "hermes", coordinatorID: topic)
@@ -55,7 +49,7 @@ final class CoordinatorStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("Conversations.sqlite")
-        let store = isolated.make(storeURL: url)
+        let store = ConversationStore(storeURL: url)
         let first = try await store.createConversation(backend: "hermes", coordinatorID: home)
         _ = try await store.appendMessage(role: "user", text: "Read server logs",
                                           conversationID: first.id, sourceDevice: "phone")
@@ -78,7 +72,7 @@ final class CoordinatorStoreTests: XCTestCase {
         let late = try await store.appendMessage(role: "agent", text: "All clear",
                                                  conversationID: first.id, sourceDevice: "phone")
         try await store._unloadForTesting()
-        let reopened = isolated.make(storeURL: url)
+        let reopened = ConversationStore(storeURL: url)
         let timeline = try await reopened.fetchCoordinatorTimeline(id: home, newestLimit: 3)
         XCTAssertEqual(timeline.conversations.map(\.id), [first.id, second.id])
         XCTAssertEqual(timeline.messagesByConversation[first.id]?.map(\.id), [late.id])
@@ -118,13 +112,13 @@ final class CoordinatorStoreTests: XCTestCase {
     }
 
     func testUnsentAndPartlyImportedTasksCannotSupplyFollowUpContext() async throws {
-        let store = isolated.make()
+        let store = ConversationStore(inMemory: true)
         for status in ["failed", "sending"] {
             let chat = try await store.createConversation(backend: "openclaw", coordinatorID: home)
             _ = try await store.appendMessage(role: "user", text: "Unsatisfied request",
                                               conversationID: chat.id, sourceDevice: "phone", status: status)
         }
-        let mixed = try await store.createConversation(backend: "hermes", coordinatorID: home)
+        let mixed = try await store.createConversation(backend: "hermes", coordinatorID: home, coordinatorSeal: "test")
         let incomplete = try await store.createConversation(backend: "hermes", coordinatorID: home)
         for chat in [mixed, incomplete] {
             _ = try await store.appendMessage(role: "user", text: "Existing request",
@@ -144,7 +138,13 @@ final class CoordinatorStoreTests: XCTestCase {
             try context.save()
         }
         let timeline = try await store.fetchCoordinatorTimeline(id: home)
-        XCTAssertEqual(timeline.conversations.count, 4)
+        XCTAssertEqual(timeline.conversations.count, 3)
+        XCTAssertFalse(timeline.conversations.contains { $0.id == mixed.id })
+        XCTAssertNil(timeline.messagesByConversation[mixed.id])
+        let library = try await store.fetchConversations()
+        let blocked = try XCTUnwrap(library.first { $0.id == mixed.id })
+        XCTAssertEqual(blocked.coordinatorID, home, "A conflicted task must not be treated as an ordinary direct chat")
+        XCTAssertNil(blocked.coordinatorSeal, "The original stamp cannot authorize sending mixed history")
         let tasks = try await store.fetchCoordinatorTasks(id: home)
         XCTAssertEqual(tasks.count, 3)
         XCTAssertFalse(tasks.contains { $0.conversation.id == mixed.id })
@@ -153,7 +153,7 @@ final class CoordinatorStoreTests: XCTestCase {
     }
 
     func testEmptyMintCleanupPreservesDirectChatsAndAnyAcceptedTurn() async throws {
-        let store = isolated.make()
+        let store = ConversationStore(inMemory: true)
         let direct = try await store.createConversation(backend: "hermes")
         let empty = try await store.createConversation(backend: "hermes", coordinatorID: home)
         let started = try await store.createConversation(backend: "hermes", coordinatorID: home)
@@ -163,15 +163,15 @@ final class CoordinatorStoreTests: XCTestCase {
             try await store.discardEmptyCoordinatorTask(id: chat.id)
         }
         do {
-            _ = try await store.createConversation(backend: "hermes", projectID: UUID(), coordinatorID: home)
-            XCTFail("A task cannot start as a Work dispatch")
-        } catch ConversationStore.CoordinatorStoreError.mixedMembership {}
+            _ = try await store.createConversation(backend: "hermes", coordinatorSeal: "test")
+            XCTFail("A direct chat cannot have a routing seal")
+        } catch ConversationStore.CoordinatorStoreError.orphanedSeal {}
         let remaining = try await store.fetchConversations()
         XCTAssertEqual(Set(remaining.map(\.id)), [direct.id, started.id])
     }
 
     func testReviewedAppendRejectsAChangedOwnerSealOrTailWithoutSavingTheDraft() async throws {
-        let store = isolated.make()
+        let store = ConversationStore(inMemory: true)
         let chat = try await store.createConversation(backend: "hermes", coordinatorID: home, coordinatorSeal: "known")
         typealias Check = ConversationStore.CoordinatorGuard
         let fresh = Check(id: home, backend: "hermes", tailID: nil, seal: "known")

@@ -55,12 +55,11 @@ final class PendingRetryLeaseTests: XCTestCase {
     /// else's recording whenever anything armed after it.
     func testALaneReservesTheCaptureItNamesRatherThanTheNewestOne() async throws {
         let mine = Self.metadata(
-            at: Date().addingTimeInterval(-30), destination: .work,
-            publicationState: .phaseOneFailed
+            at: Date().addingTimeInterval(-30), destination: .chat
         )
-        let newer = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("mine".utf8), metadata: mine, workImageData: nil)
-        try await store.save(audioData: Data("newer".utf8), metadata: newer, workImageData: nil)
+        let newer = Self.metadata()
+        try await store.save(audioData: Data("mine".utf8), metadata: mine)
+        try await store.save(audioData: Data("newer".utf8), metadata: newer)
 
         let addressed = await store.claim(id: mine.id)
         let claim = try XCTUnwrap(addressed)
@@ -73,12 +72,11 @@ final class PendingRetryLeaseTests: XCTestCase {
     /// other capture available to the retry surfaces.
     func testHoldingOneCaptureLeavesTheRestOfTheQueueClaimable() async throws {
         let mine = Self.metadata(
-            at: Date().addingTimeInterval(-30), destination: .work,
-            publicationState: .phaseOneFailed
+            at: Date().addingTimeInterval(-30), destination: .chat
         )
-        let newer = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("mine".utf8), metadata: mine, workImageData: nil)
-        try await store.save(audioData: Data("newer".utf8), metadata: newer, workImageData: nil)
+        let newer = Self.metadata()
+        try await store.save(audioData: Data("mine".utf8), metadata: mine)
+        try await store.save(audioData: Data("newer".utf8), metadata: newer)
 
         _ = await store.claim(id: mine.id)
         let offered = await store.claimNext()
@@ -90,8 +88,8 @@ final class PendingRetryLeaseTests: XCTestCase {
     }
 
     func testACaptureAnotherSurfaceIsHoldingCannotBeAddressedByIdEither() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
         let offered = await store.claimNext()
         let holder = try XCTUnwrap(offered)
 
@@ -114,8 +112,8 @@ final class PendingRetryLeaseTests: XCTestCase {
     /// there tells a person to tap a button the store then refuses them for
     /// another eight minutes.
     func testAShortLivedLaneTakesAHoldThatLapsesLongBeforeTheStandardOne() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("headless".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("headless".utf8), metadata: armed)
 
         let addressed = await store.claim(id: armed.id, duration: 90)
         _ = try XCTUnwrap(addressed)
@@ -141,8 +139,8 @@ final class PendingRetryLeaseTests: XCTestCase {
     /// three times. The surface doing the work lost the capture in the middle of
     /// the transcription it was waiting for.
     func testTheHolderExtendsItsReservationAndKeepsTheCapture() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("long transcription".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("long transcription".utf8), metadata: armed)
         let offered = await store.claimNext()
         let holder = try XCTUnwrap(offered)
 
@@ -158,8 +156,8 @@ final class PendingRetryLeaseTests: XCTestCase {
     }
 
     func testARenewalExtendsByTheHorizonTheHolderWasGrantedNotTheDefault() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("headless".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("headless".utf8), metadata: armed)
         let addressed = await store.claim(id: armed.id, duration: 90)
         let holder = try XCTUnwrap(addressed)
         try lapseReservation(for: armed.id)
@@ -176,8 +174,8 @@ final class PendingRetryLeaseTests: XCTestCase {
     }
 
     func testAnOvertakenHolderCanNeitherRenewNorConfirm() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
         let offered = await store.claimNext()
         let overtaken = try XCTUnwrap(offered)
         await store.release(overtaken)
@@ -199,10 +197,10 @@ final class PendingRetryLeaseTests: XCTestCase {
     // MARK: - Ownership is what a surface asks before it acts
 
     /// A hold is confirmed, not assumed: the answer is what stands between a
-    /// transcript reaching a card and two surfaces writing the same words twice.
+    /// single chat turn and two surfaces sending the same words twice.
     func testConfirmingOwnershipChangesNothingAtAll() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
         let offered = await store.claimNext()
         let holder = try XCTUnwrap(offered)
         let before = try Data(contentsOf: sidecarURL(armed.id))
@@ -219,8 +217,8 @@ final class PendingRetryLeaseTests: XCTestCase {
     }
 
     func testAFinishedCaptureIsOwnedByNobody() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
         let offered = await store.claimNext()
         let holder = try XCTUnwrap(offered)
         let cleared = await store.clear(holder)
@@ -234,8 +232,8 @@ final class PendingRetryLeaseTests: XCTestCase {
     /// A holder that stopped renewing but that nobody overtook is still the
     /// holder: expiry makes a reservation stealable, it does not retire it.
     func testALapsedButUnstolenReservationStillConfirms() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
         let offered = await store.claimNext()
         let holder = try XCTUnwrap(offered)
         try lapseReservation(for: armed.id)
@@ -253,8 +251,8 @@ final class PendingRetryLeaseTests: XCTestCase {
     /// under the surface transcribing it, and the transcript arrived with
     /// nothing left to attach it to.
     func testTheExpirySweepDoesNotReachACaptureUnderALiveReservation() async throws {
-        let armed = Self.metadata(destination: .chat)
-        try await store.save(audioData: Data("still being transcribed".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("still being transcribed".utf8), metadata: armed)
         let offered = await store.claimNext()
         let holder = try XCTUnwrap(offered)
 
@@ -275,8 +273,8 @@ final class PendingRetryLeaseTests: XCTestCase {
     /// not a disabled clock. The moment nobody is holding the capture, the same
     /// budget retires it.
     func testTheSameCaptureExpiresOnceNobodyIsHoldingIt() async throws {
-        let armed = Self.metadata(destination: .chat)
-        try await store.save(audioData: Data("nobody is coming back".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("nobody is coming back".utf8), metadata: armed)
         let offered = await store.claimNext()
         let holder = try XCTUnwrap(offered)
         try backdate(armed.id, to: Date().addingTimeInterval(-660))
@@ -292,9 +290,7 @@ final class PendingRetryLeaseTests: XCTestCase {
 
     private static func metadata(
         at createdAt: Date = Date(),
-        destination: PendingRetryDestination = .chat,
-        transcript: String? = nil,
-        publicationState: PendingRetryPublicationState? = nil
+        destination: PendingRetryDestination = .chat
     ) -> PendingRetryMetadata {
         PendingRetryMetadata(
             id: UUID(),
@@ -303,9 +299,7 @@ final class PendingRetryLeaseTests: XCTestCase {
             preferredLanguage: nil,
             attemptCount: 1,
             lastErrorCode: nil,
-            destination: destination,
-            transcript: transcript,
-            publicationState: publicationState
+            destination: destination
         )
     }
 
@@ -355,9 +349,7 @@ final class PendingRetryLeaseTests: XCTestCase {
             preferredLanguage: sidecar.metadata.preferredLanguage,
             attemptCount: sidecar.metadata.attemptCount,
             lastErrorCode: sidecar.metadata.lastErrorCode,
-            destination: sidecar.metadata.destination,
-            transcript: sidecar.metadata.transcript,
-            publicationState: sidecar.metadata.publicationState
+            destination: sidecar.metadata.destination
         )
         try write(PendingRetrySidecar(metadata: aged, lease: sidecar.lease), for: id)
         defaults.set(

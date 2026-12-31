@@ -5,8 +5,7 @@
 //
 // The in-process speech/mic exclusivity bus for macOS and iOS. Speech runs on
 // SEPARATE engine instances that cannot see each other (each thread view owns a
-// `ThreadSpeaker(engine: ReplyVoice())`, each desk voice note owns a
-// `WorkboardAudioCardPlayer`; the quick-lane arrival speak and the Settings
+// `ThreadSpeaker(engine: ReplyVoice())`, while the quick-lane arrival speak and Settings
 // sample preview run on `ReplyVoice.shared`) — so without arbitration two
 // voices can overlap, and a playing voice bleeds straight into a starting mic
 // capture. This bus is the ONE place those parties coordinate, replacing the
@@ -37,9 +36,7 @@
 // PARTIES: each view-owned `ThreadSpeaker` (registered in its init — the party
 // is the STATE MACHINE, not its engine, because cancelling a `ReplyVoice`
 // directly never fires its completion and would leave the speaker's bubble
-// stuck in `.playing`), each desk `WorkboardAudioCardPlayer` (registered
-// lazily at its first claim, not in `init`, because SwiftUI re-evaluates an
-// `@State` default initializer on every struct init), and — macOS only —
+// stuck in `.playing`), and on macOS,
 // `ReplyVoice.shared`, the always-alive engine behind the quick-lane arrival
 // speak. The mic side is a weak registry of `RecordingExclusivityAuthority`
 // objects queried LIVE (each service's own state machine stays the source of
@@ -54,7 +51,7 @@
 // `ThreadSpeaker`'s bus lines compile out there and this file is not in that
 // target. CarPlay: its own `ReplyVoice` instance and its `CarPlayRecordingService`
 // register NOTHING, so no claim can ever reach them — the car's exactly-once
-// completion / deactivate-once invariants are load-bearing, and a desk card or
+// completion / deactivate-once invariants are load-bearing, and
 // a composer mic must not be able to preempt them. Surfaces that must not play
 // over a live CarPlay session read `CarPlayRecordingService.anySessionActive`
 // directly instead of registering it here.
@@ -63,8 +60,7 @@ import Foundation
 
 /// A speech producer that can be told to stop because another party (a
 /// different speaker, or the mic) is starting. Conformers: `ThreadSpeaker`
-/// (stops via its own `stop()`, keeping bubble UI state in sync),
-/// `WorkboardAudioCardPlayer` (tears the card down and returns it to `.idle`)
+/// (stops via its own `stop()`, keeping bubble UI state in sync)
 /// and `ReplyVoice` (stops via `cancel()`, macOS-only — only the shared
 /// instance is ever registered).
 @MainActor

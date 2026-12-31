@@ -53,7 +53,6 @@
 // line leaves this whole file green and the wrist silently attention-blind.
 
 import XCTest
-import CoreData
 @testable import ConduckWatch_Watch_App
 
 final class WatchConversationRowStateTests: XCTestCase {
@@ -437,134 +436,11 @@ final class WatchConversationRowStateTests: XCTestCase {
     }
 }
 
-// MARK: - Work project membership on the wrist
-
-// The wrist draws a folder for a project thread from IDENTIFIERS alone — the
-// one live-project resolver the phone's desk uses, compiled into the shared
-// store file — and only for projects it can vouch for. A deleted project's
-// ghost membership, and an id whose row has not synced yet, draw nothing.
 extension WatchConversationRowStateTests {
-    /// An isolated model holding just the project entity, so the resolver's
-    /// rules can be staged row by row: duplicates, tombstones, untitled rows.
-    private static func projectOnlyContext() throws -> NSManagedObjectContext {
-        let entity = NSEntityDescription()
-        entity.name = "WorkDeskProject"
-        entity.managedObjectClassName = "NSManagedObject"
-        entity.properties = [("id", NSAttributeType.UUIDAttributeType), ("title", .stringAttributeType),
-            ("updatedAt", .dateAttributeType), ("archivedAt", .dateAttributeType), ("deletedAt", .dateAttributeType)].map { name, type in
-                let attribute = NSAttributeDescription()
-                attribute.name = name
-                attribute.attributeType = type
-                attribute.isOptional = true
-                return attribute
-            }
-        let model = NSManagedObjectModel()
-        model.entities = [entity]
-        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
-        try coordinator.addPersistentStore(ofType: NSInMemoryStoreType, configurationName: nil, at: nil)
-        let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
-        context.persistentStoreCoordinator = coordinator
-        return context
-    }
-
-    private static func insertProject(
-        _ context: NSManagedObjectContext, id: UUID, title: String?, updatedAt: Date,
-        archivedAt: Date? = nil, deletedAt: Date? = nil
-    ) {
-        let row = NSEntityDescription.insertNewObject(forEntityName: "WorkDeskProject", into: context)
-        row.setValue(id, forKey: "id")
-        row.setValue(title, forKey: "title")
-        row.setValue(updatedAt, forKey: "updatedAt")
-        row.setValue(archivedAt, forKey: "archivedAt")
-        row.setValue(deletedAt, forKey: "deletedAt")
-    }
-
-    func testLiveProjectIDsFollowTheOneResolver() throws {
-        let context = try Self.projectOnlyContext()
-        let now = Date()
-        let live = UUID(), archived = UUID(), ghost = UUID(), arriving = UUID(), duplicated = UUID()
-        Self.insertProject(context, id: live, title: "Live", updatedAt: now)
-        Self.insertProject(context, id: archived, title: "Paused", updatedAt: now, archivedAt: now)
-        // A tombstone beats its newer live duplicate.
-        Self.insertProject(context, id: ghost, title: nil, updatedAt: now, deletedAt: now)
-        Self.insertProject(context, id: ghost, title: "Ghost", updatedAt: now.addingTimeInterval(60))
-        // An untitled row is an import still arriving, not a project.
-        Self.insertProject(context, id: arriving, title: nil, updatedAt: now)
-        // Two live rows for one id are one project.
-        Self.insertProject(context, id: duplicated, title: "Twice", updatedAt: now)
-        Self.insertProject(context, id: duplicated, title: "Twice again", updatedAt: now.addingTimeInterval(1))
-
-        XCTAssertEqual(try ConversationStore.liveProjectIDs(in: context), [live, archived, duplicated],
-                       "archived is live — the folder marks membership, not whether a turn is allowed")
-        XCTAssertEqual(try ConversationStore.liveProjectTitles(in: context),
-                       [live: "Live", archived: "Paused", duplicated: "Twice again"],
-                       "the name comes off the same canonical row the id does — the newest duplicate")
-    }
-
-    func testTheDateLineNamesTheProjectOnlyWhileItShowsADate() {
-        XCTAssertTrue(WatchConversationListView.showsProject(for: .idle))
-        XCTAssertTrue(WatchConversationListView.showsProject(for: .answeredUnseen))
-        XCTAssertFalse(WatchConversationListView.showsProject(for: .working(.live, since: Date())),
-                       "the state words need the whole line; the project steps aside and returns")
-        XCTAssertFalse(WatchConversationListView.showsProject(for: .failed))
-    }
-
-    @MainActor
-    func testTheProjectNameIsProjectedLikeTheTitle() async throws {
-        ReadStateStore._resetForTesting()
-        let store = ConversationStore(inMemory: true)
-        let vm = WatchConversationViewModel(store: store)
-        let bidi = UUID(), blank = UUID()
-        let inBidi = try await store.createConversation(backend: "openclaw", projectID: bidi)
-        let inBlank = try await store.createConversation(backend: "openclaw", projectID: blank)
-        let plain = try await store.createConversation(backend: "openclaw")
-        let context = await store.newWriteContext()
-        try await context.perform {
-            Self.insertProject(context, id: bidi, title: "Q3\u{202E} launch\nplan", updatedAt: Date())
-            // The desk's own validation never stores this, but a synced row is
-            // not validated here — and it must not draw an empty label.
-            Self.insertProject(context, id: blank, title: "\u{202E}\u{202C}", updatedAt: Date())
-            try context.save()
-        }
-        _ = await vm.reload()
-        XCTAssertEqual(vm.liveProjectName(for: inBidi), "Q3 launch plan",
-                       "one safe display line — the override is dropped and the newline collapsed")
-        XCTAssertTrue(vm.isInLiveProject(inBlank), "membership is the row's, whatever its title projects to")
-        XCTAssertNil(vm.liveProjectName(for: inBlank), "a name that projects away draws no empty label")
-        XCTAssertNil(vm.liveProjectName(for: plain))
-        XCTAssertNotEqual(String(localized: WatchConversationListView.projectAccessibilityLabel(nil)),
-                          String(localized: WatchConversationListView.projectAccessibilityLabel("Q3 launch")),
-                          "the folder alone still speaks membership; a name adds the name")
-    }
-
-    @MainActor
-    func testTheViewModelMarksOnlyProjectsItCanVouchFor() async throws {
-        ReadStateStore._resetForTesting()
-        let store = ConversationStore(inMemory: true)
-        let vm = WatchConversationViewModel(store: store)
-        let projectID = UUID()
-        // The wrist writes no project validation: a thread can name a project
-        // this device holds no row for yet.
-        let thread = try await store.createConversation(backend: "openclaw", projectID: projectID)
-        _ = await vm.reload()
-        XCTAssertTrue(vm.liveProjectIDs.isEmpty, "an id with no row is not vouched for")
-        XCTAssertFalse(vm.isInLiveProject(thread))
-
-        // The project row arrives; the conversation row itself is untouched,
-        // and the reload still reports a change so the list repaints.
-        let context = await store.newWriteContext()
-        try await context.perform {
-            let row = NSEntityDescription.insertNewObject(forEntityName: "WorkDeskProject", into: context)
-            row.setValue(projectID, forKey: "id")
-            row.setValue("Q3 launch", forKey: "title")
-            row.setValue(Date(), forKey: "updatedAt")
-            try context.save()
-        }
-        // The model's own notification-driven refresh may publish this first;
-        // the assertion is on the STATE, which both paths converge on.
-        _ = await vm.reload()
-        XCTAssertEqual(vm.liveProjectIDs, [projectID])
-        XCTAssertTrue(vm.isInLiveProject(thread))
-        XCTAssertEqual(vm.liveProjectName(for: thread), "Q3 launch")
+    func testCoordinatorTaskCountGivesWayToPendingAndFailedStatus() {
+        XCTAssertTrue(WatchConversationListView.showsTaskCount(for: .idle))
+        XCTAssertTrue(WatchConversationListView.showsTaskCount(for: .answeredUnseen))
+        XCTAssertFalse(WatchConversationListView.showsTaskCount(for: .working(.live, since: Date())))
+        XCTAssertFalse(WatchConversationListView.showsTaskCount(for: .failed))
     }
 }

@@ -16,7 +16,6 @@ struct CoordinatorComposer: View {
     let isBusy: Bool
     let onSubmit: @MainActor () -> Void
 
-    @Environment(\.workbenchDestinationIsActive) private var isActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
     @State private var captureID: UUID?
@@ -74,13 +73,11 @@ struct CoordinatorComposer: View {
         .padding(.vertical, 12)
         #if os(macOS)
         .composerReadableWidth()
-        .onAppear { focused = isActive }
+        .onAppear { focused = true }
         #else
         .background(compact ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.clear))
         #endif
-        .appReviewBusy(isActive && (hasDraft || captureID != nil || recorder.state != .idle))
-        .disabled(!isActive)
-        .onChange(of: isActive) { _, active in if !active { endCapture() } }
+        .appReviewBusy(hasDraft || captureID != nil || recorder.state != .idle)
         // A hardware abort can end the recording without a Stop result.
         .onChange(of: phase) { _, next in if next == .error { release() } }
         .onDisappear { endCapture() }
@@ -115,7 +112,7 @@ struct CoordinatorComposer: View {
     }
 
     private func submit() {
-        guard isActive, !isBusy, hasDraft, captureID == nil, !recorder.isActivelyRecording,
+        guard !isBusy, hasDraft, captureID == nil, !recorder.isActivelyRecording,
               phase == .idle || phase == .error else { return }
         recorder.dismissError()
         onSubmit()
@@ -130,7 +127,7 @@ struct CoordinatorComposer: View {
             capture: rendered, hasDraft: withDraft, hasAttachments: false,
             isSubmitting: false, canStop: false,
             isSendDisabled: isBusy || captureID != nil,
-            isMicDisabled: recorder.savesChatRetry || recorder.retryDestination != .chat
+            isMicDisabled: recorder.savesChatRetry
                 || (rendered != .recording && (isBusy || captureID != nil)),
             layout: layout
         )
@@ -153,7 +150,7 @@ struct CoordinatorComposer: View {
             diameter: diameter, glyphSize: diameter == 32 ? 14 : 18,
             isDisabled: !control.isEnabled, accessibilityLabel: String(localized: label)
         ) {
-            guard isActive, captureID == id, rendered == phase else { return }
+            guard captureID == id, rendered == phase else { return }
             switch control.intent {
             case .send: submit()
             case .mic: toggleMic()
@@ -205,7 +202,7 @@ struct CoordinatorComposer: View {
     private func toggleMic() {
         switch recorder.state {
         case .idle, .error:
-            guard !isBusy, captureID == nil, recorder.retryDestination == .chat, !recorder.savesChatRetry else { return }
+            guard !isBusy, captureID == nil, !recorder.savesChatRetry else { return }
             recorder.dismissError()
             let id = UUID()
             captureID = id

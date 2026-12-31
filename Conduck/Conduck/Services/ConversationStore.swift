@@ -47,8 +47,8 @@
 //
 // CloudKit posture: the synced content preference defaults to enabled. Its
 // cached policy is read before loading; live changes drain scoped contexts and
-// reopen the SAME files with or without mirroring. Both stores keep persistent
-// history so later re-enabling can catch up. A cross-process lifetime lease
+// reopen the SAME conversation store with or without mirroring. Persistent
+// history lets re-enabling catch up. A cross-process lifetime lease
 // prevents claiming Off while a Shortcut process still owns a mirror.
 // CloudKit is enabled only where the process carries its container entitlement;
 // every other host runs LOCAL-ONLY (plain
@@ -58,10 +58,7 @@
 // any native macOS build whose process lacks the entitlement (see
 // `Constants.hasICloudContainerEntitlement`, which probes macOS only). The in-memory/on-disk test seam
 // is local-only by definition. History tracking + remote-change posting stay
-// ON in all configurations. The two mirrored stores name DIFFERENT containers
-// — Core Data refuses two stores on one — so the payload store carries its own
-// entitlement, and a build holding the conversations container without the
-// payload one mounts `Blobs` local-only instead of dying.
+// ON in all configurations. Each platform mounts the shipped Core configuration.
 //
 // App Group store location is load-bearing: the headless Shortcut / App
 // Intent runs in a separate process and must read+write the SAME sqlite as
@@ -1122,15 +1119,6 @@ final class RemoteChangeDebouncer {
     }
 }
 
-/// A project archive pauses new turns on the Watch as well as on the desk.
-nonisolated enum WorkProjectAccessError: Error, Equatable, LocalizedError {
-    case archived
-
-    var errorDescription: String? {
-        String(localized: "workdesk.error.projectArchived", defaultValue: "Restore this project before continuing its conversations or adding materials.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-    }
-}
-
 /// Actor wrapping `NSPersistentCloudKitContainer(name: "Conversations")`.
 /// All access is awaited from outside. CRUD accepts / returns only `Sendable`
 /// snapshot structs (`ConversationRecord` / `MessageRecord`) — an
@@ -1141,100 +1129,6 @@ actor ConversationStore {
     /// Production singleton — store lives in the App Group container so the
     /// headless intent process and the foreground app share one sqlite.
     static let shared = ConversationStore()
-
-    #if !os(watchOS)
-    /// Device-local Workboard payload storage paired with this store instance.
-    /// Production uses the App Group vault; every test store gets a unique
-    /// temporary vault so an in-memory Core Data test can never read, reclaim,
-    /// or remove the person's real Workboard files. Internal so the sibling
-    /// `+Workboard` extension — and the board's preview pass, which resolves a
-    /// whole wave of leaves at once — reach exactly this store's vault.
-    let workAssetVault: WorkAssetVault
-
-    // Project/placement transactions share a FIFO across windows. Awaiting a
-    // background context re-enters this actor; without a claim, two first
-    // gestures could both insert the same logical placement before either saves.
-    var workDeskMutationInProgress = false
-    var workDeskMutationWaiters: [CheckedContinuation<Void, Never>] = []
-
-    /// Message ids currently being copied into Work. Core Data's CloudKit-
-    /// compatible model cannot use a unique constraint, and actor methods can
-    /// re-enter while awaiting background contexts. This claim closes that
-    /// same-process window so two windows cannot create duplicate Work cards
-    /// for one chat turn.
-    var workMessageCaptureClaims: Set<UUID> = []
-
-    /// Work item ids whose first material is currently being staged. The actor
-    /// can re-enter while the vault or Core Data context is awaited, so this
-    /// closes the same-process window in which two panes could both conclude
-    /// that one provisional Work id has no durable owner yet.
-    var workInitialMaterialClaims: Set<UUID> = []
-
-    /// Material ids whose PAYLOAD is being published or replaced right now.
-    ///
-    /// A payload and the material row naming it commit in separate
-    /// transactions, so between them a second writer can find the first
-    /// writer's blob already complete, adopt it without inserting a row of its
-    /// own, and commit a card that names bytes it did not write — which the
-    /// first writer's rollback then takes away. Every path that can insert or
-    /// adopt a payload for one material holds that material's claim for its
-    /// WHOLE publication (staging, blob save, row save, confirmation), so
-    /// within a process "the row I inserted is the only row I may delete" is
-    /// true by construction. Keyed by material rather than by owner because
-    /// Work is one desk: an owner-wide claim would queue every capture behind
-    /// a several-hundred-megabyte reattach.
-    var workMaterialPublicationClaims: Set<UUID> = []
-
-    /// The same exclusion ACROSS processes, which the claim set above cannot
-    /// reach.
-    ///
-    /// The app and the headless intent process share one App Group sqlite and
-    /// Work's capture ids are deterministic, so both can publish one material at
-    /// the same instant: the second finds the first's blob complete, adopts it
-    /// without inserting a row, and commits a card the first's rollback then
-    /// deletes. Every publication of a material's payload therefore takes this
-    /// advisory file lock before it stages or looks a blob up, and holds it
-    /// through the material save, the confirmation and every rollback — so a
-    /// successor's publication of the same deterministic id cannot observe or
-    /// adopt a blob a predecessor is still able to take back.
-    ///
-    /// Lazily built rather than made in the initializer: the directory is
-    /// derived from the store's own Core file, so it is whatever that store was
-    /// pointed at, and a store nothing else can open needs no cross-process
-    /// lock at all.
-    private var workMaterialPublicationLockStorage: WorkMaterialPublicationLock?
-
-    /// Nil for an in-memory store — no other process can open one, so there is
-    /// nothing to exclude and the in-process claim above is the whole answer.
-    var workMaterialPublicationLock: WorkMaterialPublicationLock? {
-        if let workMaterialPublicationLockStorage { return workMaterialPublicationLockStorage }
-        guard let directory = Self.publicationLockDirectory(
-            besideCore: container.persistentStoreDescriptions.first?.url
-        ) else { return nil }
-        let lock = WorkMaterialPublicationLock(directoryURL: directory)
-        workMaterialPublicationLockStorage = lock
-        return lock
-    }
-
-    /// The lock directory for a store at `coreURL`: a sibling directory named
-    /// after the Core file. In production that is inside the App Group
-    /// container, which is what puts the app and the headless intent process on
-    /// the same lock — and it is derived rather than looked up, so no second
-    /// App Group query appears (`scripts/check-storage-seam.sh` allowlists those
-    /// by file).
-    ///
-    /// Nil for the in-memory placeholder `/dev/null`, which names no directory a
-    /// lock file could live in and no store a second process could open.
-    private static func publicationLockDirectory(besideCore coreURL: URL?) -> URL? {
-        guard let coreURL, coreURL.isFileURL, coreURL.path != "/dev/null" else { return nil }
-        return coreURL
-            .deletingLastPathComponent()
-            .appendingPathComponent(
-                "\(coreURL.deletingPathExtension().lastPathComponent)-Locks",
-                isDirectory: true
-            )
-    }
-    #endif
 
     /// In-process retry claims close the actor-reentrancy window around
     /// `context.perform`. An actor method can accept another call while awaiting
@@ -1318,13 +1212,6 @@ actor ConversationStore {
     /// for. Deliberately NOT a `StoreError`: those are verdicts about rows,
     /// reached long after a successful load and switched over exhaustively by
     /// the turn-landing path. This one aborts the load itself.
-    ///
-    /// WHY IT HAS TO EXIST. A mis-pointed `configuration` does not error. Core
-    /// Data validates only the entities the named configuration lists, so
-    /// opening the conversations file as `Blobs` succeeds silently and presents
-    /// an empty payload table — after which every payload row is written into
-    /// the wrong sqlite, and no reader downstream is in a position to notice.
-    /// The load is the only place that can catch a forked topology.
     struct StoreTopologyMismatch: Error, CustomStringConvertible {
         let expected: [String]
         let mounted: [String]
@@ -1414,18 +1301,9 @@ actor ConversationStore {
     /// lives in this file, and a new name opens an empty store beside it.
     private static let coreStoreFilename = "Conversations.sqlite"
 
-    /// The payload store — a sibling file in the same directory as the Core
-    /// store. Its external binaries land in `.ConversationBlobs_SUPPORT/`
-    /// beside it rather than in the Core store's `_SUPPORT` directory, so
-    /// anything that copies, backs up or wipes the store handles TWO of them.
-    private static let blobStoreFilename = "ConversationBlobs.sqlite"
-
-    /// Model configuration names (`Conversations 16`). `Core` carries exactly
-    /// the entities the shipped default-configuration store already held —
-    /// their version hashes are unchanged, so it opens migration-free — and
-    /// `Blobs` carries `WorkMaterialBlob` alone.
+    /// Keep the exact configuration of the shipped conversation store. Opening
+    /// the default configuration would also include entities from other stores.
     private static let coreConfigurationName = "Core"
-    private static let blobsConfigurationName = "Blobs"
 
     #if CONDUCK_TESTING
     /// True only for the `init(inMemory:storeURL:)` seam. The `ForTesting`
@@ -1433,31 +1311,12 @@ actor ConversationStore {
     /// cover, so a signed suite run can never read or write the founder's real
     /// App Group data.
     private let isIsolatedTestStore: Bool
-
-    #if !os(watchOS)
-    /// The vault directory an ISOLATED store minted for itself, so a test can
-    /// remove it again. Every `init(inMemory:storeURL:)` gets a unique
-    /// temporary vault and nothing owns its lifetime, so a suite that stores
-    /// ceiling-sized payloads leaves tens of megabytes per case behind until
-    /// the simulator is wiped. nil on the production store, whose vault is the
-    /// person's own and must never be removable from a test.
-    private let isolatedVaultBaseURL: URL?
-    #endif
     #endif
 
     /// One load task PER persistence session. Concurrent callers share it; a
     /// failed load remains sticky until an explicit sync retry/reconfiguration
     /// replaces that session. Ordinary reads never retry-thrash a broken store.
     private var loadTask: Task<Void, Error>?
-    #if !os(watchOS)
-    var projectResultTask: Task<Void, Never>?
-    var projectResultsNeedPass = false
-    var projectResultsNeedFullPass = false
-    var projectResultPendingConversationIDs: Set<UUID> = []
-    #if CONDUCK_TESTING
-    var projectResultMessageFetchCount = 0
-    #endif
-    #endif
 
     // MARK: - Diagnostics
 
@@ -1506,109 +1365,12 @@ actor ConversationStore {
         log.notice("\(pass, privacy: .public) slow ms=\(Int(elapsed * 1000)) rows=\(rows)")
     }
 
-    // MARK: - Work project membership and activity
-
-    /// The live Work projects as EVERY surface must see them — one row per
-    /// identifier, a tombstone beating each of its duplicates, an untitled row
-    /// (a CloudKit import still arriving) not yet a project. This is the one
-    /// loop; the desk snapshot, the activity gate, the list marks and the
-    /// wrist's glyph all read it, so a deleted project cannot be "in a project"
-    /// on one surface and gone on another.
-    ///
-    /// Synchronous and context-confined: consume `live` inside the same
-    /// `perform` that produced it and hand only value snapshots across the
-    /// actor boundary. Read-only — never `normalizeDeskDuplicates`, which
-    /// belongs to the write paths.
-    nonisolated struct LiveWorkDeskProjectRows {
-        let live: [NSManagedObject]
-        let tombstonedIDs: Set<UUID>
-    }
-
-    nonisolated static func canonicalLiveProjectRows(in context: NSManagedObjectContext) throws -> LiveWorkDeskProjectRows {
-        let rows = try context.fetch(NSFetchRequest<NSManagedObject>(entityName: "WorkDeskProject"))
-            .sorted(by: deskRowPrecedes)
-        let deleted = Set(rows.filter { $0.value(forKey: "deletedAt") != nil }.compactMap { $0.value(forKey: "id") as? UUID })
-        var seen: Set<UUID> = []
-        var live: [NSManagedObject] = []
-        for row in rows {
-            guard let id = row.value(forKey: "id") as? UUID,
-                  !deleted.contains(id), !seen.contains(id), row.value(forKey: "title") as? String != nil else { continue }
-            seen.insert(id)
-            live.append(row)
-        }
-        return LiveWorkDeskProjectRows(live: live, tombstonedIDs: deleted)
-    }
-
-    /// Identifiers only — what a surface needs to say "this thread is in a
-    /// project" without naming it. Archived projects are live: the glyph
-    /// answers membership, not whether new activity is allowed.
-    nonisolated static func liveProjectIDs(in context: NSManagedObjectContext) throws -> Set<UUID> {
-        Set(try liveProjectTitles(in: context).keys)
-    }
-
-    /// The live projects' STORED titles by id — every canonical live row has
-    /// one, since an untitled row is an import still arriving. Stored, not
-    /// projected: a title is user text that can arrive from any device, so the
-    /// surface that draws or speaks it projects it through
-    /// `ReplySanitizer.displayLine` at the render, as the row's own title is.
-    nonisolated static func liveProjectTitles(in context: NSManagedObjectContext) throws -> [UUID: String] {
-        var titles: [UUID: String] = [:]
-        for row in try canonicalLiveProjectRows(in: context).live {
-            guard let id = row.value(forKey: "id") as? UUID,
-                  let title = row.value(forKey: "title") as? String else { continue }
-            titles[id] = title
-        }
-        return titles
-    }
-
-    /// New turns and explicit retries pause only for a live archived project.
-    /// Accepted replies and duplicate delivery can still finish.
-    nonisolated static func workDeskProjectActivityError(
-        _ projectID: UUID, in context: NSManagedObjectContext
-    ) throws -> WorkProjectAccessError? {
-        let project = try canonicalLiveProjectRows(in: context).live.first {
-            $0.value(forKey: "id") as? UUID == projectID
-        }
-        return project?.value(forKey: "archivedAt") == nil ? nil : .archived
-    }
-
-    nonisolated static func validateWorkProjectActivity(
-        _ projectID: UUID, in context: NSManagedObjectContext
-    ) throws {
-        guard try workDeskProjectActivityError(projectID, in: context) == .archived else { return }
-        #if os(watchOS)
-        throw WorkProjectAccessError.archived
-        #else
-        throw WorkDeskStoreError.projectArchived
-        #endif
-    }
-
-    /// Equal write dates have a deterministic tie-break using synced values.
-    /// Object IDs are device-local and would let peers choose different rows.
-    nonisolated static func deskRowPrecedes(_ lhs: NSManagedObject, _ rhs: NSManagedObject) -> Bool {
-        let leftDate = lhs.value(forKey: "updatedAt") as? Date ?? .distantPast
-        let rightDate = rhs.value(forKey: "updatedAt") as? Date ?? .distantPast
-        if leftDate != rightDate { return leftDate > rightDate }
-        for key in lhs.entity.attributesByName.keys.sorted() {
-            let left = lhs.value(forKey: key).map { String(describing: $0) } ?? ""
-            let right = rhs.value(forKey: key).map { String(describing: $0) } ?? ""
-            if left != right { return left > right }
-        }
-        return false
-    }
-
     // MARK: - Init
 
     /// Production init — App Group on-disk store.
     private init() {
         #if CONDUCK_TESTING
         self.isIsolatedTestStore = false
-        #if !os(watchOS)
-        self.isolatedVaultBaseURL = nil
-        #endif
-        #endif
-        #if !os(watchOS)
-        self.workAssetVault = .shared
         #endif
         #if DEBUG && !os(watchOS)
         // Screenshot mode (`-ConduckQAScreenshotMode`) must NEVER open the real
@@ -1627,15 +1389,7 @@ actor ConversationStore {
             if let core = container.persistentStoreDescriptions.first {
                 core.type = NSInMemoryStoreType
                 core.url = URL(fileURLWithPath: "/dev/null")
-                // Same two-store topology as production, in memory: a seeded
-                // card whose bytes ride the payload store has somewhere to put
-                // them, and a marketing capture exercises the shape the app
-                // actually ships rather than a single-store simplification.
-                container.persistentStoreDescriptions = ConversationStore.storeDescriptions(
-                    core: core,
-                    blobStoreURL: ConversationStore.siblingBlobStoreURL(besideCore: core.url),
-                    cloudKit: false
-                )
+                container.persistentStoreDescriptions = Self.storeDescriptions(core: core, cloudKit: false)
             }
             self.container = container
             return
@@ -1666,18 +1420,12 @@ actor ConversationStore {
             // write this same sqlite. Fall back to the default location only
             // if the container URL is nil (mis-provisioned App Group); we log
             // and continue rather than crash so a dev build still runs.
-            let blobStoreURL: URL?
             if let groupURL = FileManager.default.containerURL(
                 forSecurityApplicationGroupIdentifier: Constants.appGroupID
             ) {
                 core.url = groupURL.appendingPathComponent(ConversationStore.coreStoreFilename)
-                // Both files come off THIS ONE lookup. `scripts/check-storage-seam.sh`
-                // allowlists App Group container queries by file, so a second
-                // query — even to the same directory — is a seam change.
-                blobStoreURL = groupURL.appendingPathComponent(ConversationStore.blobStoreFilename)
             } else {
                 NSLog("[ConversationStore] App Group container URL is nil for \(Constants.appGroupID); falling back to default store location.")
-                blobStoreURL = ConversationStore.siblingBlobStoreURL(besideCore: core.url)
             }
 
             // CloudKit mirroring fatal-asserts (EXC_BREAKPOINT in
@@ -1686,11 +1434,7 @@ actor ConversationStore {
             // the Simulator nor an unsigned build is where CloudKit sync is
             // verified — that's a signed, real-device founder gate — so both run
             // local-only, matching the test seam.
-            container.persistentStoreDescriptions = ConversationStore.storeDescriptions(
-                core: core,
-                blobStoreURL: blobStoreURL,
-                cloudKit: false
-            )
+            container.persistentStoreDescriptions = Self.storeDescriptions(core: core, cloudKit: false)
         }
 
         self.container = container
@@ -1723,20 +1467,6 @@ actor ConversationStore {
         #if CONDUCK_TESTING
         self.isIsolatedTestStore = true
         #endif
-        #if !os(watchOS)
-        // Unique per store so an in-memory Core Data test can never read,
-        // reclaim or remove the person's real Workboard files. The directory is
-        // remembered under CONDUCK_TESTING so a suite can hand its bytes back —
-        // see `_removeIsolatedVaultDirectoryForTesting()`.
-        let isolatedVault = FileManager.default.temporaryDirectory.appendingPathComponent(
-            "conduck-workasset-tests-\(UUID().uuidString)",
-            isDirectory: true
-        )
-        self.workAssetVault = WorkAssetVault(baseURL: isolatedVault)
-        #if CONDUCK_TESTING
-        self.isolatedVaultBaseURL = isolatedVault
-        #endif
-        #endif
         let container = NSPersistentContainer(name: "Conversations")
 
         if let core = container.persistentStoreDescriptions.first {
@@ -1747,14 +1477,7 @@ actor ConversationStore {
                 core.url = storeURL
             }
             // Tests are local-only by definition — never attach CloudKit (cloudKit: false).
-            // The payload store is mounted here too: a seam that mounted one
-            // store would exercise a topology the app never runs, and a blob
-            // insert would fail on a store nothing had loaded.
-            container.persistentStoreDescriptions = ConversationStore.storeDescriptions(
-                core: core,
-                blobStoreURL: ConversationStore.siblingBlobStoreURL(besideCore: core.url),
-                cloudKit: false
-            )
+            container.persistentStoreDescriptions = Self.storeDescriptions(core: core, cloudKit: false)
         }
 
         self.container = container
@@ -1766,23 +1489,16 @@ actor ConversationStore {
     /// the CloudKit mirror to the user's own private iCloud database when the
     /// resolved preference and entitlement permit it. The in-memory/on-disk
     /// test seam stays local-only by definition.
-    ///
-    /// `containerIdentifier` is a parameter rather than a constant because each
-    /// mirrored store needs a container of its OWN: two descriptions carrying
-    /// the same identifier make `NSPersistentCloudKitContainer` raise "Cannot
-    /// assign the same iCloud Container Identifier to multiple stores" as the
-    /// descriptions are assigned, before a single store loads.
-    private static func configureSyncOptions(
-        on description: NSPersistentStoreDescription,
-        cloudKit: Bool,
-        containerIdentifier: String
-    ) {
+    private static func storeDescriptions(
+        core description: NSPersistentStoreDescription, cloudKit: Bool
+    ) -> [NSPersistentStoreDescription] {
+        description.configuration = coreConfigurationName
         if cloudKit {
             // Mirrors the local store into the user's private CloudKit database;
             // existing local conversations export on first launch, and turns from
             // the user's other devices import. Developer-blind (no backend).
             description.cloudKitContainerOptions = NSPersistentCloudKitContainerOptions(
-                containerIdentifier: containerIdentifier
+                containerIdentifier: Constants.iCloudCloudKitContainerID
             )
         } else {
             description.cloudKitContainerOptions = nil
@@ -1793,113 +1509,7 @@ actor ConversationStore {
             true as NSNumber,
             forKey: NSPersistentStoreRemoteChangeNotificationPostOptionKey
         )
-    }
-
-    /// Every description this container mounts, built in ONE place so the
-    /// production store, the screenshot store and the test seam cannot drift
-    /// apart. `Core` keeps the shipped sqlite; `Blobs` is a sibling file
-    /// carrying `WorkMaterialBlob` alone. Both run through
-    /// `configureSyncOptions` with history tracking on — a mirrored store
-    /// without it exports nothing, so an asymmetry there would sync metadata
-    /// and silently strand the bytes.
-    ///
-    /// **The two mirrors carry DIFFERENT CloudKit containers**
-    /// (`Constants.iCloudCloudKitContainerID` for `Core`,
-    /// `Constants.iCloudCloudKitBlobsContainerID` for `Blobs`), because Core
-    /// Data raises "Cannot assign the same iCloud Container Identifier to
-    /// multiple stores" the moment two descriptions naming one container are
-    /// assigned. Each container is still the user's own private iCloud
-    /// database; there is no backend behind either.
-    ///
-    /// `blobsEntitled` is what keeps a container that has not been provisioned
-    /// yet from being fatal: a build entitled for the conversations container
-    /// but not the payload one mounts `Blobs` LOCAL-ONLY and says so, rather
-    /// than constructing a `CKContainer` the process may not have. Payloads
-    /// then stay on the device that captured them and peers read the cards as
-    /// waiting.
-    ///
-    /// **The Watch never mounts `Blobs`, and that omission IS the payload
-    /// exclusion.** The wrist compiles this same file, has no `WorkAssetVault`
-    /// (`#if !os(watchOS)`) to fall back on and no eviction path for bytes it
-    /// cannot use, so a payload store it never loads is a payload store
-    /// CloudKit never fills — and its entitlements name no payload container
-    /// either. Materials still mirror; their bytes read as pending there.
-    private static func storeDescriptions(
-        core: NSPersistentStoreDescription,
-        blobStoreURL: URL?,
-        cloudKit: Bool,
-        blobsEntitled: Bool = Constants.hasICloudBlobsContainerEntitlement
-    ) -> [NSPersistentStoreDescription] {
-        core.configuration = coreConfigurationName
-        configureSyncOptions(
-            on: core,
-            cloudKit: cloudKit,
-            containerIdentifier: Constants.iCloudCloudKitContainerID
-        )
-        #if os(watchOS)
-        return [core]
-        #else
-        guard let blobStoreURL else { return [core] }
-        let blobs = NSPersistentStoreDescription(url: blobStoreURL)
-        // The payload store follows the Core store's type, so an in-memory
-        // seam stays entirely in memory: a SQLite sibling beside an in-memory
-        // Core would outlive the process that owns it.
-        blobs.type = core.type
-        blobs.configuration = blobsConfigurationName
-        let blobsCloudKit = cloudKit && blobsEntitled
-        if cloudKit && !blobsEntitled {
-            NSLog("[ConversationStore] Blobs container entitlement missing — payloads stay on this device; cards on other devices read as waiting")
-        }
-        configureSyncOptions(
-            on: blobs,
-            cloudKit: blobsCloudKit,
-            containerIdentifier: Constants.iCloudCloudKitBlobsContainerID
-        )
-        return [core, blobs]
-        #endif
-    }
-
-    #if CONDUCK_TESTING
-    /// TEST SEAM — the descriptions `storeDescriptions` builds, for a caller
-    /// that needs to read the CloudKit options off them.
-    ///
-    /// WHY IT HAS TO EXIST. `cloudKitContainerOptions` is only observable
-    /// BEFORE the stores load, and no production path attaches it on a host a
-    /// suite may run on: the Simulator forces `cloudKit: false` and the test
-    /// seam is local-only by definition, so the one arrangement that crashed
-    /// the signed app — two mirrored descriptions naming one container — is
-    /// unreachable through any other entry point. `blobsEntitled` is a
-    /// parameter here for the same reason: the production value is a probe of
-    /// the running process's own entitlements, which a test cannot change.
-    static func _storeDescriptionsForTesting(
-        core: NSPersistentStoreDescription,
-        blobStoreURL: URL?,
-        cloudKit: Bool,
-        blobsEntitled: Bool
-    ) -> [NSPersistentStoreDescription] {
-        storeDescriptions(
-            core: core,
-            blobStoreURL: blobStoreURL,
-            cloudKit: cloudKit,
-            blobsEntitled: blobsEntitled
-        )
-    }
-    #endif
-
-    /// The payload store's file for a store whose directory is not the App
-    /// Group container: the Core file's own name with `-Blobs` appended,
-    /// beside it. Derived from the Core URL rather than looked up, so no
-    /// second App Group query appears (`scripts/check-storage-seam.sh`
-    /// allowlists those by file). The in-memory placeholder `/dev/null` yields
-    /// `/dev/null-Blobs` — inert for a store that never touches disk, and
-    /// distinct, which is what lets the coordinator tell the two apart.
-    private static func siblingBlobStoreURL(besideCore coreURL: URL?) -> URL? {
-        guard let coreURL else { return nil }
-        let sibling = coreURL
-            .deletingLastPathComponent()
-            .appendingPathComponent("\(coreURL.deletingPathExtension().lastPathComponent)-Blobs")
-        let pathExtension = coreURL.pathExtension
-        return pathExtension.isEmpty ? sibling : sibling.appendingPathExtension(pathExtension)
+        return [description]
     }
 
     /// `configuration@file` — the pairing a topology assertion compares. File
@@ -1948,10 +1558,10 @@ actor ConversationStore {
                     }
                 }
                 // The transition status and local storage availability differ.
-                // A verified local pair remains usable while another process
+                // A verified local store remains usable while another process
                 // finishes stopping, after an enable attempt fell back, or while
                 // the sync preference itself cannot be read. Uncertain policy
-                // may prohibit mirroring, never access to these same local files.
+                // may prohibit mirroring, never access to the same local store.
                 guard contentSyncSessionReady,
                       !(container is NSPersistentCloudKitContainer) else { throw error }
             }
@@ -2169,8 +1779,8 @@ actor ConversationStore {
             }
             #endif
 
-            // A retry waiting on another process already has a local pair. It
-            // only needs the barrier; do not reopen that pair every second.
+            // A retry waiting on another process already has a local store. It
+            // only needs the barrier. Do not reopen that store every second.
             if contentSyncApplied != desired || loadTask == nil {
                 // Every container swap is logged at entry and exit (the exit
                 // line rides on `store.load`), so a re-mount is countable
@@ -2259,16 +1869,7 @@ actor ConversationStore {
               let core = oldCore.copy() as? NSPersistentStoreDescription else {
             throw ContentSyncTransitionError.unavailable
         }
-        #if os(watchOS)
-        let blobURL: URL? = nil
-        #else
-        guard let blobURL = previous.dropFirst().first?.url else {
-            throw ContentSyncTransitionError.unavailable
-        }
-        #endif
-        replacement.persistentStoreDescriptions = Self.storeDescriptions(
-            core: core, blobStoreURL: blobURL, cloudKit: cloudKit
-        )
+        replacement.persistentStoreDescriptions = Self.storeDescriptions(core: core, cloudKit: cloudKit)
         return replacement
     }
 
@@ -2301,52 +1902,29 @@ actor ConversationStore {
         if let firstError { throw firstError }
     }
 
-    /// Load the persistent stores without ever blocking a thread: the store
-    /// description(s) flip to `shouldAddStoreAsynchronously` and the container
-    /// callback bridges through a checked continuation. On the wrist a
-    /// first-touch load can sit tens of seconds behind CloudKit sync's sqlite
-    /// activity — an awaiting caller merely suspends for that window instead
-    /// of pinning an executor thread (and, transitively, the main actor).
+    /// On the wrist, opening SQLite can wait behind CloudKit sync for tens of
+    /// seconds. An asynchronous load suspends the caller and frees its thread.
     private func performLoad() async throws {
         let loadStart = Date()
         let descriptions = container.persistentStoreDescriptions
-        for description in descriptions {
-            description.shouldAddStoreAsynchronously = true
+        // Core Data calls back once per description. Check the single store
+        // before loading, both to protect that continuation and to avoid
+        // opening an unexpected configuration of an existing database.
+        let expectedStores = descriptions.map(Self.storeIdentity(of:))
+        guard descriptions.count == 1, let core = descriptions.first,
+              core.configuration == Self.coreConfigurationName else {
+            throw StoreTopologyMismatch(expected: [Self.coreConfigurationName], mounted: expectedStores)
         }
-
-        // `loadPersistentStores` calls back once per description, on an
-        // arbitrary queue. Keep the first failure, but wait for EVERY callback
-        // before returning it: tearing down after the first failure races the
-        // other store's successful late mount into an already replaced session.
+        core.shouldAddStoreAsynchronously = true
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let state = OSAllocatedUnfairLock(
-                initialState: (remaining: descriptions.count, error: Optional<Error>.none)
-            )
             container.loadPersistentStores { _, error in
-                let result: Result<Void, Error>? = state.withLock { state in
-                    guard state.remaining > 0 else { return nil }
-                    if state.error == nil { state.error = error }
-                    state.remaining -= 1
-                    guard state.remaining == 0 else { return nil }
-                    if let error = state.error { return .failure(error) }
-                    return .success(())
-                }
-                if let result { continuation.resume(with: result) }
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume() }
             }
         }
 
-        // Every description landed without error — which is NOT the same as
-        // landing where it was pointed. Core Data validates only the entities
-        // a named configuration lists, so a Blobs description aimed at the
-        // conversations file opens it silently and presents an empty payload
-        // table; every payload row would then be written into the wrong sqlite
-        // with nothing downstream in a position to notice. Compare what
-        // mounted against what was asked for, and fail the load on a
-        // mismatch — a store this build cannot describe is not one it may use.
-        let expectedStores = descriptions.map(Self.storeIdentity(of:)).sorted()
         let mountedStores = container.persistentStoreCoordinator.persistentStores
             .map(Self.storeIdentity(of:))
-            .sorted()
         guard expectedStores == mountedStores else {
             throw StoreTopologyMismatch(expected: expectedStores, mounted: mountedStores)
         }
@@ -2367,7 +1945,7 @@ actor ConversationStore {
         // Store users, whose first export carrying it is then rejected and
         // stalls their sync. `initializeCloudKitSchema` writes one
         // representative record per entity with EVERY attribute set, into
-        // each mirrored store's own container, so Development is complete
+        // the mirrored store's container, so Development is complete
         // before "Deploy Schema Changes". Runs once per process, only against
         // a CloudKit-mirroring session, detached so the actor (and the UI
         // waiting on it) never sits behind the network round trips. The work
@@ -2379,14 +1957,14 @@ actor ConversationStore {
         // Production-signed build by design.
         if let cloudContainer = container as? NSPersistentCloudKitContainer,
            Self.consumeCloudKitSchemaInitializationRequest() {
-            NSLog("[ConversationStore] CloudKit schema initialization requested — writing one representative record per entity into every mirrored container's Development schema")
+            NSLog("[ConversationStore] CloudKit schema initialization requested for the conversation store")
             let registry = contentSyncContexts
             registry.admit()
             Task.detached(priority: .utility) {
                 defer { registry.finish() }
                 do {
                     try cloudContainer.initializeCloudKitSchema(options: [])
-                    NSLog("[ConversationStore] CloudKit Development schema initialized for every mirrored store — refresh the console and deploy")
+                    NSLog("[ConversationStore] CloudKit Development schema initialized — refresh the console and deploy")
                 } catch {
                     NSLog("[ConversationStore] CloudKit schema initialization FAILED: \(error)")
                 }
@@ -2446,33 +2024,6 @@ actor ConversationStore {
             }
         }
         sessionObservers.append(remoteObserver)
-        #if !os(watchOS)
-        // SQLite emits remote-change notifications for this coordinator's OWN
-        // saves too. They refresh UI above, but must never trigger full output
-        // history scans. Every local output writer schedules its exact owner;
-        // the import completion below is the cross-device recovery boundary.
-        if container is NSPersistentCloudKitContainer {
-            let storeIDs = Set(container.persistentStoreCoordinator.persistentStores.map(\.identifier))
-            let imports = await MainActor.run {
-                RemoteChangeDebouncer { [weak self] in
-                    Task { await self?.scheduleProjectResultReconciliation() }
-                }
-            }
-            sessionDebouncers.append(imports)
-            let importObserver = NotificationCenter.default.addObserver(
-                forName: NSPersistentCloudKitContainer.eventChangedNotification,
-                object: nil, queue: .main
-            ) { note in
-                guard let event = note.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey]
-                    as? NSPersistentCloudKitContainer.Event,
-                      event.type == .import, event.succeeded, event.endDate != nil,
-                      storeIDs.contains(event.storeIdentifier) else { return }
-                MainActor.assumeIsolated { imports.schedule() }
-            }
-            sessionObservers.append(importObserver)
-        }
-        scheduleProjectResultReconciliation()
-        #endif
     }
 
     /// Redacted, `Sendable` summaries of CloudKit mirroring events for health
@@ -2616,11 +2167,10 @@ actor ConversationStore {
     /// keys were minted against or that turn's first attachment lands in a
     /// folder no conversation owns.
     func createConversation(
-        id: UUID = UUID(), backend: String, projectID: UUID? = nil,
+        id: UUID = UUID(), backend: String,
         title: String? = nil, coordinatorID: UUID? = nil, coordinatorSeal: String? = nil
     ) async throws -> ConversationRecord {
-        guard coordinatorID == nil || projectID == nil,
-              coordinatorSeal == nil || coordinatorID != nil else { throw CoordinatorStoreError.mixedMembership }
+        guard coordinatorSeal == nil || coordinatorID != nil else { throw CoordinatorStoreError.orphanedSeal }
         try await ensureLoaded()
         let contextLease = try await newWriteContextLease()
         defer { contextLease.finish() }
@@ -2636,9 +2186,6 @@ actor ConversationStore {
         let sessionID = UUID().uuidString
 
         try await context.perform { [context] in
-            #if !os(watchOS)
-            if let projectID { try Self.requireActiveDeskProject(projectID, in: context) }
-            #endif
             let conversation = NSEntityDescription.insertNewObject(
                 forEntityName: "Conversation", into: context
             )
@@ -2648,9 +2195,6 @@ actor ConversationStore {
             conversation.setValue(now, forKey: "lastActivityAt")
             conversation.setValue(sessionID, forKey: "sessionID")
             conversation.setValue(backend, forKey: "backend")
-            if conversation.entity.attributesByName["projectID"] != nil {
-                conversation.setValue(projectID, forKey: "projectID")
-            }
             conversation.setValue(coordinatorID, forKey: "coordinatorID")
             conversation.setValue(coordinatorSeal, forKey: "coordinatorSeal")
             // No user turn yet — the snippet is captured on the first user
@@ -2678,7 +2222,6 @@ actor ConversationStore {
             sessionID: sessionID,
             backend: backend,
             titleSnippet: nil,
-            projectID: projectID,
             coordinatorID: coordinatorID,
             coordinatorSeal: coordinatorSeal
         )
@@ -2759,7 +2302,7 @@ actor ConversationStore {
         let baseMilliseconds = TailProjection.milliseconds(from: now)
         let sessionID = UUID().uuidString
 
-        let outcome: (snippet: String?, continuationMessageID: UUID?, lastActivityAt: Date, tailProjection: String?, projectID: UUID?)
+        let outcome: (snippet: String?, continuationMessageID: UUID?, lastActivityAt: Date, tailProjection: String?)
         outcome = try await context.perform { [context] in
             // Source conversation + its text turns (createdAt-ascending).
             let convoRequest = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
@@ -2769,16 +2312,6 @@ actor ConversationStore {
                 throw StoreError.conversationNotFound
             }
             let sourceTitleSnippet = source.value(forKey: "titleSnippet") as? String
-            let sourceWorkUsage = source.entity.attributesByName["workMaterialUsageJSON"] == nil ? nil
-                : WorkDeskMaterialUsage(json: source.value(forKey: "workMaterialUsageJSON") as? String)
-            var projectID: UUID?
-            #if !os(watchOS)
-            if let sourceProjectID = source.value(forKey: "projectID") as? UUID,
-               (try? Self.requireActiveDeskProject(sourceProjectID, in: context)) != nil {
-                projectID = sourceProjectID
-            }
-            #endif
-
             let sourceHideEarlierPhotos = source.value(forKey: "hideEarlierPhotos") as? Bool ?? false
 
             let msgRequest = NSFetchRequest<NSManagedObject>(entityName: "Message")
@@ -2807,7 +2340,6 @@ actor ConversationStore {
             conversation.setValue(nil, forKey: "tailProjection")
             conversation.setValue(sessionID, forKey: "sessionID")
             conversation.setValue(rawString, forKey: "backend")
-            conversation.setValue(projectID, forKey: "projectID")
             // A clone is a direct chat. Its copied history must not join
             // the source's Coordinator timeline or become routing evidence.
             conversation.setValue(sourceTitleSnippet, forKey: "titleSnippet")
@@ -2857,10 +2389,6 @@ actor ConversationStore {
                 )
                 message.setValue(messageID, forKey: "id")
                 message.setValue(role, forKey: "role")
-                // Copied history is not new output from the target gateway.
-                // The marker lives on the message, so imported rows cannot be
-                // captured before a separate provenance relation arrives.
-                message.setValue(true, forKey: "projectResultExcluded")
                 message.setValue(text, forKey: "text")
                 message.setValue(createdAt, forKey: "createdAt")
                 message.setValue(sourceMessage.value(forKey: "sourceDevice"), forKey: "sourceDevice")
@@ -2886,28 +2414,6 @@ actor ConversationStore {
                     laneCarries: laneCarries,
                     at: createdAt
                 )
-                if let sourceWorkUsage, role == "user", !text.isEmpty,
-                   sourceMessage.value(forKey: "id") as? UUID == sourceWorkUsage.messageID {
-                    // Cloned history still contains the reviewed input, except
-                    // files whose server lane could not carry to the new AI.
-                    // Sequence refers to the actual copied attachment, never
-                    // a filename or a material's current project membership.
-                    let copiedAttachments = message.value(forKey: "attachments") as? Set<NSManagedObject> ?? []
-                    let retainedInputs = sourceWorkUsage.inputs.filter { input in
-                        guard let sequence = input.attachmentSequence else { return true }
-                        return copiedAttachments.contains { attachment in
-                            guard (attachment.value(forKey: "sequence") as? NSNumber)?.intValue == sequence else { return false }
-                            if (attachment.value(forKey: "isServerReference") as? NSNumber)?.boolValue == true {
-                                return laneCarries && (attachment.value(forKey: "storedKey") as? String)?.isEmpty == false
-                            }
-                            return (attachment.value(forKey: "data") as? Data)?.isEmpty == false
-                        }
-                    }
-                    if !retainedInputs.isEmpty {
-                        let usage = WorkDeskMaterialUsage(messageID: messageID, inputs: retainedInputs)
-                        conversation.setValue(try usage.encoded(), forKey: "workMaterialUsageJSON")
-                    }
-                }
                 // The lane rides along ONLY when a key actually did. Writing it
                 // otherwise would leave a lane with nothing to own; omitting it
                 // when a key carried would strand that key unusable.
@@ -2987,7 +2493,7 @@ actor ConversationStore {
             }
 
             try context.save()
-            return (sourceTitleSnippet, continuationMessageID, settledActivityAt, tailProjection, projectID)
+            return (sourceTitleSnippet, continuationMessageID, settledActivityAt, tailProjection)
         }
         contextLease.finish()
 
@@ -3007,8 +2513,7 @@ actor ConversationStore {
                 sessionID: sessionID,
                 backend: rawString,
                 titleSnippet: outcome.snippet,
-                tailProjection: outcome.tailProjection,
-                projectID: outcome.projectID
+                tailProjection: outcome.tailProjection
             ),
             continuationMessageID: outcome.continuationMessageID
         )
@@ -3248,7 +2753,7 @@ actor ConversationStore {
     // MARK: - Coordinator
 
     enum CoordinatorStoreError: Error {
-        case mixedMembership, ambiguousIdentity, staleTask
+        case orphanedSeal, ambiguousIdentity, staleTask
     }
 
     /// Checked inside the user-turn insert, after any asynchronous routing
@@ -3269,7 +2774,7 @@ actor ConversationStore {
         fileprivate func validate(_ owner: NSManagedObject, in context: NSManagedObjectContext) throws {
             let record = ConversationRecord(managedObject: owner)
             guard record.coordinatorID == id, record.coordinatorSeal == seal,
-                  record.backend == backend, record.projectID == nil else {
+                  record.backend == backend, owner.value(forKey: "projectID") == nil else {
                 throw CoordinatorStoreError.staleTask
             }
             if let tailID {
@@ -3355,10 +2860,12 @@ actor ConversationStore {
         id: UUID?, in context: NSManagedObjectContext
     ) throws -> [ConversationRecord] {
         let request = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
+        // Exclude conflicting membership on disk. A legacy project must never
+        // supply tasks, history or routing evidence to a Coordinator group.
         if let id {
-            request.predicate = NSPredicate(format: "coordinatorID == %@ AND id != nil", id as CVarArg)
+            request.predicate = NSPredicate(format: "coordinatorID == %@ AND projectID == nil AND id != nil", id as CVarArg)
         } else {
-            request.predicate = NSPredicate(format: "coordinatorID != nil AND id != nil")
+            request.predicate = NSPredicate(format: "coordinatorID != nil AND projectID == nil AND id != nil")
         }
         request.sortDescriptors = [
             NSSortDescriptor(key: "lastActivityAt", ascending: false),
@@ -3398,7 +2905,7 @@ actor ConversationStore {
             }
             let request = NSFetchRequest<NSManagedObject>(entityName: "Message")
             request.predicate = NSPredicate(
-                format: "conversation.coordinatorID == %@ AND conversation.id != nil AND id != nil AND createdAt != nil",
+                format: "conversation.coordinatorID == %@ AND conversation.projectID == nil AND conversation.id != nil AND id != nil AND createdAt != nil",
                 id as CVarArg
             )
             request.sortDescriptors = [
@@ -3472,7 +2979,7 @@ actor ConversationStore {
         owner: NSManagedObject, latestUser: NSManagedObject, in context: NSManagedObjectContext
     ) throws -> CoordinatorTask? {
         let record = ConversationRecord(managedObject: owner)
-        guard record.projectID == nil,
+        guard owner.value(forKey: "projectID") == nil,
               let userID = latestUser.value(forKey: "id") as? UUID,
               let userDate = latestUser.value(forKey: "createdAt") as? Date else { return nil }
         let end = NSFetchRequest<NSManagedObject>(entityName: "Message")
@@ -3516,42 +3023,6 @@ actor ConversationStore {
               last.value(forKey: "id") as? UUID == tail.messageID,
               let text = last.value(forKey: "text") as? String, !text.isEmpty else { return nil }
         return tail.messageID
-    }
-
-    /// The live Work project identifiers (`liveProjectIDs(in:)`). One
-    /// whole-table read; no names, no colours.
-    func fetchLiveWorkProjectIDs() async throws -> Set<UUID> {
-        Set(try await fetchLiveWorkProjectTitles().keys)
-    }
-
-    /// The live Work projects' stored titles by id (`liveProjectTitles(in:)`),
-    /// for the surfaces that name a thread's project without Work's colours —
-    /// the wrist's list. One whole-table read.
-    func fetchLiveWorkProjectTitles() async throws -> [UUID: String] {
-        try await ensureLoaded()
-        let contextLease = try await newReadContextLease()
-        defer { contextLease.finish() }
-        let context = contextLease.context
-        return try await context.perform { [context] in try Self.liveProjectTitles(in: context) }
-    }
-
-    /// Why a NEW user turn in this project would be refused right now, or nil.
-    /// Advisory, for a surface that wants to say so BEFORE recording or typing
-    /// (the CarPlay pre-flight, the Chats composer lock); the same check inside
-    /// `appendMessage`'s write stays the one that decides. A read failure is
-    /// nil — this hop may not refuse on its own account.
-    func workProjectActivityRefusal(projectID: UUID) async -> WorkProjectAccessError? {
-        do {
-            try await ensureLoaded()
-            let contextLease = try await newReadContextLease()
-            defer { contextLease.finish() }
-            let context = contextLease.context
-            return try await context.perform { [context] in
-                try Self.workDeskProjectActivityError(projectID, in: context)
-            }
-        } catch {
-            return nil
-        }
     }
 
     /// Fetch a single conversation by UUID, or nil if no row matches. One
@@ -3617,14 +3088,6 @@ actor ConversationStore {
         defer { contextLease.finish() }
         let context = contextLease.context
         try await context.perform { [context] in
-            let removedAt = Date()
-            let dispatchRequest = NSFetchRequest<NSManagedObject>(entityName: "WorkDispatch")
-            dispatchRequest.predicate = NSPredicate(format: "conversationID == %@", id as CVarArg)
-            for dispatch in try context.fetch(dispatchRequest) {
-                if dispatch.value(forKey: "conversationRemovedAt") as? Date == nil {
-                    dispatch.setValue(removedAt, forKey: "conversationRemovedAt")
-                }
-            }
             let request = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
             request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
             let matches = try context.fetch(request)
@@ -3646,11 +3109,7 @@ actor ConversationStore {
     }
 
     /// Delete every conversation (and, via cascade, every message) and every
-    /// gateway-attempt row with them. Workboard briefs and their private materials
-    /// are deliberately preserved: the user invoked "Delete all conversations",
-    /// not a separate Workboard erase. Their run records receive the same
-    /// conversation-removed tombstone as an individual chat deletion so no card
-    /// can remain stuck in Waiting forever.
+    /// gateway-attempt row with them.
     ///
     /// THE SYNCED CLEAR CUTOFF IS ADVANCED FIRST, before anything is deleted.
     /// Deletion alone is not enough: a device that was offline through the wipe
@@ -3678,16 +3137,6 @@ actor ConversationStore {
         defer { contextLease.finish() }
         let context = contextLease.context
         try await context.perform { [context] in
-            let dispatchRequest = NSFetchRequest<NSManagedObject>(entityName: "WorkDispatch")
-            dispatchRequest.predicate = NSPredicate(format: "conversationID != nil")
-            for dispatch in try context.fetch(dispatchRequest) {
-                // A run tombstoned by an earlier single-chat delete keeps its
-                // first stamp: the removal date is shown on the immutable run and
-                // sorts it, so rewriting it would backdate history to this wipe.
-                if dispatch.value(forKey: "conversationRemovedAt") as? Date == nil {
-                    dispatch.setValue(cutoff, forKey: "conversationRemovedAt")
-                }
-            }
             let request = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
             let matches = try context.fetch(request)
             for object in matches {
@@ -3759,15 +3208,6 @@ actor ConversationStore {
         let lastViewedAt: Date?
         let failureSeenAttemptID: UUID?
         let tailProjection: String?
-        /// The STORED title of the LIVE Work project the thread belongs to
-        /// (`liveProjectTitles(in:)`), nil for an ordinary thread, a project
-        /// this device holds no row for yet, and a deleted project's ghost
-        /// membership. The CarPlay row projects it into its detail line and
-        /// draws a folder accessory beside it; no colour crosses to the car.
-        let projectTitle: String?
-
-        /// The thread belongs to a live project — the folder's question.
-        var inLiveProject: Bool { projectTitle != nil }
 
         init(
             id: UUID,
@@ -3778,8 +3218,7 @@ actor ConversationStore {
             newestFailed: FailedTurnProjection? = nil,
             lastViewedAt: Date? = nil,
             failureSeenAttemptID: UUID? = nil,
-            tailProjection: String? = nil,
-            projectTitle: String? = nil
+            tailProjection: String? = nil
         ) {
             self.id = id
             self.label = label
@@ -3790,7 +3229,6 @@ actor ConversationStore {
             self.lastViewedAt = lastViewedAt
             self.failureSeenAttemptID = failureSeenAttemptID
             self.tailProjection = tailProjection
-            self.projectTitle = projectTitle
         }
     }
 
@@ -3825,14 +3263,8 @@ actor ConversationStore {
             ]
             request.fetchLimit = limit
             let objects = try context.fetch(request)
-            // Membership is resolved against the LIVE projects, once for the
-            // whole slice and inside this same round trip — and only when a row
-            // carries a project at all, so a picker without Work pays nothing.
-            let records = objects.map { ConversationRecord(managedObject: $0) }
-            let liveProjectTitles: [UUID: String] = records.contains { $0.projectID != nil }
-                ? try Self.liveProjectTitles(in: context)
-                : [:]
-            return zip(objects, records).map { object, record -> RecentConversation in
+            return objects.map { object -> RecentConversation in
+                let record = ConversationRecord(managedObject: object)
                 // First user turn (oldest) for the snippet fallback. Read
                 // inline off the to-many relationship — no extra fetch round-
                 // trip, no actor re-entry.
@@ -3889,8 +3321,7 @@ actor ConversationStore {
                     // them from the row this loop is standing on.
                     lastViewedAt: record.lastViewedAt,
                     failureSeenAttemptID: record.failureSeenAttemptID,
-                    tailProjection: record.tailProjection,
-                    projectTitle: record.projectID.flatMap { liveProjectTitles[$0] }
+                    tailProjection: record.tailProjection
                 )
             }
         }
@@ -4029,7 +3460,6 @@ actor ConversationStore {
         /// row out of the automatic pass rather than closing it.
         outputBoxKey: String? = nil,
         attachments: [AttachmentDraft] = [],
-        workMaterialInputs: [WorkDeskMaterialInput]? = nil,
         coordinatorGuard: CoordinatorGuard? = nil
     ) async throws -> MessageRecord {
         try await ensureLoaded()
@@ -4103,8 +3533,7 @@ actor ConversationStore {
                 // may not share a database, but two writers of this store
                 // cannot both win against the same reviewed tail.
                 bgContext.mergePolicy = NSErrorMergePolicy
-                guard role == "user", attachments.isEmpty, workMaterialInputs == nil
-                else { throw CoordinatorStoreError.staleTask }
+                guard role == "user", attachments.isEmpty else { throw CoordinatorStoreError.staleTask }
             }
             if let suppliedID {
                 let probe = NSFetchRequest<NSManagedObject>(entityName: "Message")
@@ -4126,10 +3555,6 @@ actor ConversationStore {
             }
             guard let conversation = rows.first else {
                 throw StoreError.conversationNotFound
-            }
-
-            if role == "user", let projectID = conversation.value(forKey: "projectID") as? UUID {
-                try Self.validateWorkProjectActivity(projectID, in: bgContext)
             }
 
             let now = Self.appendStamp(proposed: proposedNow, appendingTo: conversation)
@@ -4165,15 +3590,6 @@ actor ConversationStore {
 
             for draft in attachments {
                 Self.insertAttachment(draft, on: message, into: bgContext, at: now)
-            }
-
-            // Only the explicit Work send supplies provenance. This is the
-            // SAME commit as the accepted turn; a later ordinary send into an
-            // empty conversation left by a crash cannot acquire its materials.
-            if role == "user", let workMaterialInputs, !workMaterialInputs.isEmpty,
-               conversation.entity.attributesByName["workMaterialUsageJSON"] != nil {
-                let usage = WorkDeskMaterialUsage(messageID: id, inputs: workMaterialInputs)
-                conversation.setValue(try usage.encoded(), forKey: "workMaterialUsageJSON")
             }
 
             // Bump the parent's activity stamp so list sort reflects this turn,
@@ -4213,11 +3629,6 @@ actor ConversationStore {
         if let dedupeHit = written.dedupeHit { return dedupeHit }
         let now = written.stamp
 
-        #if !os(watchOS)
-        if ["agent", "assistant"].contains(role), !attachments.isEmpty {
-            scheduleProjectResultReconciliation(conversationID: conversationID)
-        }
-        #endif
         await postDidChange()
 
         return MessageRecord(
@@ -4550,9 +3961,6 @@ actor ConversationStore {
         bgContextLease.finish()
 
         if landed.wrote {
-            #if !os(watchOS)
-            if !attachments.isEmpty { scheduleProjectResultReconciliation(conversationID: conversationID) }
-            #endif
             await postDidChange()
         }
         if let existing = landed.existing { return existing }
@@ -4625,9 +4033,7 @@ actor ConversationStore {
     /// entirely on the row that is already corrupt: its future-dated message
     /// keeps sorting after the new one, which is an inconsistency that row
     /// already carries and this cannot repair.
-    /// Internal so the Workboard's sibling-file atomic prepare transaction can
-    /// stamp its initial turn with the exact same ordering invariant.
-    static func appendStamp(
+    private static func appendStamp(
         proposed: Date,
         appendingTo conversation: NSManagedObject
     ) -> Date {
@@ -4657,9 +4063,7 @@ actor ConversationStore {
     /// Insert one `Attachment` row for `draft`, linked to `message`, into
     /// `context`. Shared by every write path (`appendMessage` /
     /// `completeAgentTurn`) so the blob-write mapping lives in one place.
-    /// Internal so the Workboard's sibling-file atomic prepare transaction uses
-    /// the one canonical AttachmentDraft-to-row mapping.
-    static func insertAttachment(
+    private static func insertAttachment(
         _ draft: AttachmentDraft,
         on message: NSManagedObject,
         into context: NSManagedObjectContext,
@@ -5171,24 +4575,6 @@ actor ConversationStore {
         return false
     }
 
-    /// Re-read the project refusal for a rejected retry so its caller can show
-    /// the restore action. The write-side check remains authoritative.
-    func validateConversationProjectActivity(conversationID: UUID) async throws {
-        try await ensureLoaded()
-        let lease = try await newReadContextLease()
-        defer { lease.finish() }
-        let context = lease.context
-        try await context.perform {
-            let request = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
-            request.predicate = NSPredicate(format: "id == %@", conversationID as CVarArg)
-            request.fetchLimit = 1
-            guard let conversation = try context.fetch(request).first else { throw StoreError.conversationNotFound }
-            if let projectID = conversation.value(forKey: "projectID") as? UUID {
-                try Self.validateWorkProjectActivity(projectID, in: context)
-            }
-        }
-    }
-
     /// ATOMIC retry claim: compare-and-set `failed` → `sending` on one
     /// user turn. Returns false when the turn is not currently `failed` —
     /// i.e. a concurrent "Try again" / "Resend without photo" already claimed
@@ -5230,11 +4616,6 @@ actor ConversationStore {
             )
             request.fetchLimit = 1
             guard let message = (try? context.fetch(request))?.first else { return false }
-            if let conversation = message.value(forKey: "conversation") as? NSManagedObject,
-               let projectID = conversation.value(forKey: "projectID") as? UUID {
-                do { try Self.validateWorkProjectActivity(projectID, in: context) }
-                catch { return false }
-            }
             if let conversationID {
                 guard let owner = message.value(forKey: "conversation") as? NSManagedObject,
                       owner.value(forKey: "id") as? UUID == conversationID else { return false }
@@ -5865,12 +5246,8 @@ actor ConversationStore {
 
     /// TEST SEAM — the stores the coordinator actually mounted, in load order.
     ///
-    /// WHY IT HAS TO EXIST. `performLoad` refuses a mismatched topology, but a
-    /// test that only asserts "the load did not throw" cannot tell a two-store
-    /// mount from a one-store mount — and that split IS the Watch's payload
-    /// exclusion. The container is private by design (every read and write in
-    /// the app goes through this actor), so the pairing is otherwise
-    /// unobservable.
+    /// This checks the actual mounted configuration and filename across
+    /// preference transitions independently of the original request.
     ///
     /// Gated on the isolated test store for the same reason every seam here is:
     /// nothing may reach the founder's real App Group data from a signed run.
@@ -5882,270 +5259,8 @@ actor ConversationStore {
         }
     }
 
-    // The seams below reach `WorkMaterialBlob`, and the wrist mounts no `Blobs`
-    // store (`storeDescriptions` returns `[core]` there) — that omission IS the
-    // payload exclusion. A blob insert on watchOS has no store to land in and a
-    // blob fetch can only come back empty, so the payload seams must not exist
-    // in the watch build at all: an unusable seam is one a watch test can call
-    // and draw a false conclusion from. `_mountedStoresForTesting` stays outside
-    // this guard — asserting the wrist mounts Core ALONE is the whole point of
-    // it there.
-    #if !os(watchOS)
-    /// Which physical file each row of one cross-store write landed in.
-    struct MaterialBlobStoresForTesting: Sendable {
-        let materialStoreURL: URL?
-        let blobStoreURL: URL?
-    }
-
-    /// TEST SEAM — insert one `WorkMaterial` and one `WorkMaterialBlob` in a
-    /// SINGLE `context.save()`, with NO `context.assign(_:to:)`, and report the
-    /// file each row landed in.
-    ///
-    /// WHY IT HAS TO EXIST. Automatic routing by configuration membership is
-    /// the property the two-store design rests on: if it did not hold, every
-    /// write would need an explicit store assignment and one missed call would
-    /// put payload bytes into the conversations file — silently, per the
-    /// hazard `StoreTopologyMismatch` documents. `objectID.persistentStore` is
-    /// the only proof of where a row physically landed, and it is unreachable
-    /// from outside this actor.
-    func _writeMaterialAndBlobForTesting(
-        materialID: UUID,
-        title: String,
-        payload: Data
-    ) async throws -> MaterialBlobStoresForTesting {
-        guard isIsolatedTestStore else {
-            return MaterialBlobStoresForTesting(materialStoreURL: nil, blobStoreURL: nil)
-        }
-        try await ensureLoaded()
-        let contextLease = try await newWriteContextLease()
-        defer { contextLease.finish() }
-        let context = contextLease.context
-        return try await context.perform { [context] in
-            let now = Date()
-            let material = NSEntityDescription.insertNewObject(
-                forEntityName: "WorkMaterial", into: context
-            )
-            material.setValue(materialID, forKey: "id")
-            material.setValue(title, forKey: "title")
-            material.setValue("file", forKey: "kind")
-            material.setValue("syncedPayload", forKey: "storageMode")
-            material.setValue(NSNumber(value: Int64(payload.count)), forKey: "byteSize")
-            material.setValue(now, forKey: "createdAt")
-            material.setValue(now, forKey: "updatedAt")
-
-            let blob = NSEntityDescription.insertNewObject(
-                forEntityName: "WorkMaterialBlob", into: context
-            )
-            blob.setValue(materialID, forKey: "materialID")
-            blob.setValue(payload, forKey: "payload")
-            blob.setValue(NSNumber(value: Int64(payload.count)), forKey: "byteSize")
-            blob.setValue("test-fixture-hash", forKey: "contentHash")
-            blob.setValue(now, forKey: "createdAt")
-            blob.setValue(now, forKey: "updatedAt")
-
-            // ONE save, NO assignment — Core Data routes each row by the
-            // configuration its entity belongs to.
-            try context.save()
-            return MaterialBlobStoresForTesting(
-                materialStoreURL: material.objectID.persistentStore?.url,
-                blobStoreURL: blob.objectID.persistentStore?.url
-            )
-        }
-    }
-
-    /// What the two stores hold for one material id.
-    struct MaterialBlobSnapshotForTesting: Sendable {
-        let materialTitle: String?
-        let materialStorageMode: String?
-        let blobRowCount: Int
-        let blobByteSize: Int64?
-        let blobContentHash: String?
-        /// Nil unless the caller asked for it — a ceiling-sized payload has no
-        /// business crossing the actor boundary merely to be counted.
-        let blobPayload: Data?
-    }
-
-    /// TEST SEAM — read back what each store holds for one material, so a
-    /// close/reopen or a deleted payload file can be asserted from outside.
-    ///
-    /// WHY IT HAS TO EXIST. Losing the payload sqlite is SURVIVABLE but
-    /// silent: the Core row keeps `storageMode == "syncedPayload"` with no blob
-    /// behind it, which is exactly the state the availability projection must
-    /// render as pending rather than crash on. Proving Core survived while
-    /// Blobs came back empty needs both halves read through one store instance.
-    func _materialAndBlobForTesting(
-        materialID: UUID,
-        includingPayload: Bool = true
-    ) async throws -> MaterialBlobSnapshotForTesting {
-        guard isIsolatedTestStore else {
-            return MaterialBlobSnapshotForTesting(
-                materialTitle: nil,
-                materialStorageMode: nil,
-                blobRowCount: 0,
-                blobByteSize: nil,
-                blobContentHash: nil,
-                blobPayload: nil
-            )
-        }
-        try await ensureLoaded()
-        let contextLease = try await newReadContextLease()
-        defer { contextLease.finish() }
-        let context = contextLease.context
-        return try await context.perform { [context] in
-            let materialRequest = NSFetchRequest<NSManagedObject>(entityName: "WorkMaterial")
-            materialRequest.predicate = NSPredicate(format: "id == %@", materialID as CVarArg)
-            materialRequest.fetchLimit = 1
-            let material = try context.fetch(materialRequest).first
-
-            let blobRequest = NSFetchRequest<NSManagedObject>(entityName: "WorkMaterialBlob")
-            blobRequest.predicate = NSPredicate(format: "materialID == %@", materialID as CVarArg)
-            let blobs = try context.fetch(blobRequest)
-            let blob = blobs.first
-
-            return MaterialBlobSnapshotForTesting(
-                materialTitle: material?.value(forKey: "title") as? String,
-                materialStorageMode: material?.value(forKey: "storageMode") as? String,
-                blobRowCount: blobs.count,
-                blobByteSize: (blob?.value(forKey: "byteSize") as? NSNumber)?.int64Value,
-                blobContentHash: blob?.value(forKey: "contentHash") as? String,
-                blobPayload: includingPayload ? blob?.value(forKey: "payload") as? Data : nil
-            )
-        }
-    }
-
-    /// TEST SEAM — stand between a committed row and the vault confirmation
-    /// that proves its leaf, and optionally answer for that confirmation.
-    ///
-    /// WHY IT HAS TO EXIST. The three `confirmPublication` refusal branches run
-    /// AFTER Core Data has committed, so what they do is caller-visible and
-    /// non-transactional: an already-published card, a preserved (or discarded)
-    /// set of previous bytes, a change notification, and whether a replay can
-    /// still repair the card. A crash cannot stand in for them — it runs no
-    /// code — and the vault will not refuse a leaf it just wrote, so nothing
-    /// short of a hook between the save and the proof can reach them. The
-    /// closure is awaited at exactly that point: returning nil runs the real
-    /// confirmation over whatever the closure did to the leaf, and returning a
-    /// Bool forces the answer without touching the disk.
-    ///
-    /// Gated on the isolated test store as well as the flag, so a signed suite
-    /// run can never hold up a publication into the founder's real data.
-    var publicationConfirmationHookForTesting: (
-        @Sendable (WorkPublicationSite, UUID, String, Int64) async -> Bool?
-    )?
-
-    func _setPublicationConfirmationHookForTesting(
-        _ hook: (@Sendable (WorkPublicationSite, UUID, String, Int64) async -> Bool?)?
-    ) {
-        guard isIsolatedTestStore else { return }
-        publicationConfirmationHookForTesting = hook
-    }
-
-    /// TEST SEAM — hold a desk publication open INSIDE the cross-process
-    /// publication lock, after its payload is durable and before any material
-    /// row names it.
-    ///
-    /// WHY IT HAS TO EXIST. `WorkMaterialPublicationLock` is what stops a
-    /// successor process adopting a blob its predecessor can still take back,
-    /// and the only observable difference it makes is WHEN the successor's
-    /// publication runs. That window is a few microseconds wide in the real
-    /// protocol — the blob save and the material save are consecutive
-    /// statements — so nothing short of stopping the predecessor inside it can
-    /// put a second store instance in the position the defect needs. The
-    /// closure is awaited at exactly that point, so a second store publishing
-    /// the same id is provably blocked on the lock rather than merely slower.
-    ///
-    /// Gated on the isolated test store as well as the flag, so a signed suite
-    /// run can never hold a publication open over the founder's real data.
-    var workMaterialPublicationLockHoldForTesting: (@Sendable (UUID) async -> Void)?
-
-    /// Pauses the real reviewed deletion after its validation fetch and before
-    /// its deletion refetch. A second isolated SQLite coordinator can then
-    /// import a duplicate without obeying application advisory locks, as
-    /// CloudKit does. The closure is synchronous because it runs on the private
-    /// context queue; the test owns its bounded gate and releases it on failure.
-    var workDeskDeletionValidationHookForTesting: (@Sendable () -> Void)?
-
-    func _setWorkDeskDeletionValidationHookForTesting(_ hook: (@Sendable () -> Void)?) {
-        guard isIsolatedTestStore else { return }
-        workDeskDeletionValidationHookForTesting = hook
-    }
-
-    func _setWorkMaterialPublicationLockHoldForTesting(
-        _ hold: (@Sendable (UUID) async -> Void)?
-    ) {
-        guard isIsolatedTestStore else { return }
-        workMaterialPublicationLockHoldForTesting = hold
-    }
-
-    /// How many times the board projection resolved its two batch questions.
-    struct ProjectionBatchCountsForTesting: Sendable, Hashable {
-        let vaultReadability: Int
-        let blobCompleteness: Int
-    }
-
-    /// TEST SEAM — count the batch resolutions one projection pass performs.
-    ///
-    /// WHY IT HAS TO EXIST. "Availability is resolved once per fetch, not once
-    /// per card" is a claim about how many times the projection hops onto the
-    /// vault actor and into the payload store, and the RESULT of a per-card
-    /// loop is identical to the result of a batch — a board of ten cards reads
-    /// the same either way. Nothing observable to a caller distinguishes them,
-    /// so the counts have to be observable instead.
-    var projectionVaultReadabilityCallsForTesting = 0
-    var projectionBlobCompletenessCallsForTesting = 0
-
-    func _resetProjectionBatchCountsForTesting() {
-        guard isIsolatedTestStore else { return }
-        projectionVaultReadabilityCallsForTesting = 0
-        projectionBlobCompletenessCallsForTesting = 0
-    }
-
-    func _projectionBatchCountsForTesting() -> ProjectionBatchCountsForTesting {
-        ProjectionBatchCountsForTesting(
-            vaultReadability: projectionVaultReadabilityCallsForTesting,
-            blobCompleteness: projectionBlobCompletenessCallsForTesting
-        )
-    }
-
-    /// TEST SEAM — remove the directories an isolated store minted for itself:
-    /// the vault's payload leaves and staging markers, and the publication lock
-    /// files beside its Core file.
-    ///
-    /// WHY IT HAS TO EXIST. Nothing owns those directories' lifetimes: the
-    /// store creates the vault in `init(inMemory:storeURL:)`, the lock
-    /// directory appears beside whatever file that store was pointed at, and
-    /// neither actor removes either — so a suite whose cases each publish a
-    /// ceiling-sized payload leaves tens of megabytes per case in the
-    /// simulator's temporary directory until the device is wiped. A test cannot
-    /// clean them up itself either: one path is generated inside the
-    /// initializer and never handed out, and the other is derived from a store
-    /// description a test does not read.
-    ///
-    /// Refuses anything but an isolated store, so the person's own vault and the
-    /// App Group's live locks are unreachable from here even in a signed run.
-    func _removeIsolatedVaultDirectoryForTesting() async {
-        guard isIsolatedTestStore else { return }
-        await projectResultTask?.value
-        if let isolatedVaultBaseURL {
-            try? FileManager.default.removeItem(at: isolatedVaultBaseURL)
-        }
-        if let lockDirectory = Self.publicationLockDirectory(
-            besideCore: container.persistentStoreDescriptions.first?.url
-        ) {
-            try? FileManager.default.removeItem(at: lockDirectory)
-        }
-    }
-    #endif
-
-    /// TEST SEAM — detach every mounted store, closing the sqlite files.
-    ///
-    /// WHY IT HAS TO EXIST. Close/reopen, and "the payload file was deleted
-    /// while the app was not running", are two states the two-store topology
-    /// has to survive; both need the files genuinely closed first, and waiting
-    /// for the actor to deallocate is not deterministic enough to delete a
-    /// sqlite under. Tests treat the instance as spent afterwards and reopen
-    /// through a fresh store; lifecycle tests exercise production switching
-    /// through the preference rather than this shutdown seam.
+    /// Deterministically close an isolated SQLite store before a relaunch test.
+    /// The caller must open a new store after this point.
     func _unloadForTesting() async throws {
         guard isIsolatedTestStore else { return }
         try await ensureLoaded()
@@ -6156,9 +5271,6 @@ actor ConversationStore {
             contentSyncObserver = nil
         }
         if let task = contentSyncTask { _ = try? await task.value }
-        #if !os(watchOS)
-        await projectResultTask?.value
-        #endif
         try await detachContentSyncSession()
     }
 
@@ -6364,11 +5476,11 @@ actor ConversationStore {
         let bgContextLease = try await newWriteContextLease()
         defer { bgContextLease.finish() }
         let bgContext = bgContextLease.context
-        let conversationID: UUID? = try await bgContext.perform { [bgContext] in
+        try await bgContext.perform { [bgContext] in
             let request = NSFetchRequest<NSManagedObject>(entityName: "Message")
             request.predicate = NSPredicate(format: "id == %@", messageID as CVarArg)
             request.fetchLimit = 1
-            guard let message = try bgContext.fetch(request).first else { return nil }
+            guard let message = try bgContext.fetch(request).first else { return }
             let now = Date()
             for draft in attachments {
                 let attachment = NSEntityDescription.insertNewObject(
@@ -6377,13 +5489,8 @@ actor ConversationStore {
                 Self.applyDraft(draft, to: attachment, on: message, id: UUID(), sequence: draft.sequence, at: now)
             }
             try bgContext.save()
-            guard ["agent", "assistant"].contains(message.value(forKey: "role") as? String ?? "") else { return nil }
-            return (message.value(forKey: "conversation") as? NSManagedObject)?.value(forKey: "id") as? UUID
         }
         bgContextLease.finish()
-        #if !os(watchOS)
-        if let conversationID { scheduleProjectResultReconciliation(conversationID: conversationID) }
-        #endif
         await postDidChange()
     }
 
@@ -6622,13 +5729,6 @@ actor ConversationStore {
             return (insertedAny, changedVisibleState, descriptors)
         }
         bgContextLease.finish()
-        #if !os(watchOS)
-        if outcome.inserted {
-            for conversationID in Set(outcome.descriptors.map(\.conversationID)) {
-                scheduleProjectResultReconciliation(conversationID: conversationID)
-            }
-        }
-        #endif
         if outcome.changedVisibleState { await postDidChange() }
         // Fan out AFTER the save has committed and after the local refresh post,
         // so a courier can never describe a row this device would fail to show.
@@ -6765,8 +5865,7 @@ actor ConversationStore {
     /// Full local attachment bytes keyed by persisted attachment identity. Unlike
     /// `loadAttachmentData`, this includes inline text/code files as well as
     /// images, while still excluding server references whose bytes live only on
-    /// the user's gateway. Work capture uses this to preserve every local source
-    /// without guessing that a thumbnail or extracted preview is the real file.
+    /// the user's gateway. A thumbnail or text preview is never the original file.
     func loadLocalAttachmentPayloads(for messageID: UUID) async throws -> [UUID: Data] {
         try await ensureLoaded()
         let contextLease = try await newReadContextLease()
@@ -6788,8 +5887,7 @@ actor ConversationStore {
                       let data = object.value(forKey: "data") as? Data else { continue }
                 let mimeType = object.value(forKey: "mimeType") as? String ?? ""
                 // Empty image bytes cannot render or dispatch. An empty local
-                // text/binary file is still a valid source and must not become
-                // a misleading "reattach" note when captured into Work.
+                // text or binary file is still a valid source.
                 guard !data.isEmpty || !mimeType.hasPrefix("image/") else { continue }
                 payloads[id] = data
             }
@@ -6986,47 +6084,6 @@ actor ConversationStore {
             )
             request.fetchLimit = 1
             return try context.fetch(request).first.map { MessageRecord(managedObject: $0) }
-        }
-    }
-
-    /// The batched sibling of `fetchMessage(id:in:)`, keyed message id ->
-    /// conversation id. ONE background context and ONE fetch for the whole set:
-    /// the Work board resolves every run's displayed turn on each debounced
-    /// refresh, and calling the single-id method per run would open a private
-    /// queue context per message, all contending on one store coordinator.
-    ///
-    /// The per-conversation OR keeps the single-id method's ownership proof —
-    /// a turn is returned only for the conversation the caller paired it with —
-    /// while doing it in SQL, so no `conversation` relationship is ever faulted.
-    /// `attachments` IS prefetched, because `MessageRecord` maps that to-many
-    /// eagerly and would otherwise fault once per returned row.
-    func fetchMessages(
-        conversationIDsByMessageID: [UUID: UUID]
-    ) async throws -> [UUID: MessageRecord] {
-        guard !conversationIDsByMessageID.isEmpty else { return [:] }
-        try await ensureLoaded()
-        let contextLease = try await newReadContextLease()
-        defer { contextLease.finish() }
-        let context = contextLease.context
-        let wanted = conversationIDsByMessageID
-        return try await context.perform { [context] in
-            let clauses = Dictionary(grouping: wanted, by: \.value).map { conversationID, pairs in
-                NSPredicate(
-                    format: "conversation.id == %@ AND id IN %@",
-                    conversationID as CVarArg,
-                    pairs.map(\.key)
-                )
-            }
-            let request = NSFetchRequest<NSManagedObject>(entityName: "Message")
-            request.predicate = NSCompoundPredicate(orPredicateWithSubpredicates: clauses)
-            request.relationshipKeyPathsForPrefetching = ["attachments"]
-            var found: [UUID: MessageRecord] = [:]
-            found.reserveCapacity(wanted.count)
-            for object in try context.fetch(request) {
-                let record = MessageRecord(managedObject: object)
-                found[record.id] = record
-            }
-            return found
         }
     }
 

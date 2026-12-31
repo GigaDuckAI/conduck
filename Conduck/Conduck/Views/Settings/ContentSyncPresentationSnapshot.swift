@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// A cheap copy-only preference snapshot. Work can draw hundreds of cards in
-// one frame; each availability label must not refresh App Group defaults and
-// lock the policy file. Canonical persistence gates still read the preference
-// store. This cache refreshes once per announced change, and the Work host
-// reloads its projections on the same notification.
+// Cache the preference used by conversation deletion prompts. The canonical
+// persistence gates still read the preference store directly.
 
 import Foundation
 

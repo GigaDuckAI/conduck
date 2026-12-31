@@ -3,10 +3,9 @@
 // Conduck
 // SidebarSettingsFooter.swift
 //
-// The bottom-pinned Settings row shared by Chats and Work. The host owns
-// presentation and any keyboard shortcut, so retained destinations cannot
-// register competing Settings commands. Mac keeps its edge-to-edge pointer
-// target. The iPad row includes its inset in the tap target as well.
+// The chat sidebar keeps Settings pinned to the bottom. The host owns its
+// presentation and keyboard shortcut. The full row is clickable on Mac,
+// and its inset also responds to taps on iPad.
 
 import SwiftUI
 

@@ -526,23 +526,6 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
             }
             return
         }
-        if message[WatchWorkTextCaptureWire.kindKey] as? String == WatchWorkTextCaptureWire.requestKind {
-            guard let capture = WatchWorkTextCaptureWire.decode(message) else {
-                replyHandler([:])
-                return
-            }
-            Task {
-                let reply = await Self.acceptWorkTextCapture(capture)
-                replyHandler(reply)
-                if WatchWorkTextCaptureWire.accepted(reply, for: capture.id) == true {
-                    // This drains the SHARED inbox, which may also hold phone
-                    // captures. Use its normal receiving-device attribution;
-                    // labelling the entire pass as Watch would mislabel peers.
-                    _ = try? await WorkCaptureDrainer(sourceDevice: SourceDevice.current).drainAvailableCaptures()
-                }
-            }
-            return
-        }
         // ── Apple-speech relay, interactive channel (relay rework, Stage B) ──
         // The Watch sends the whole request inline via `sendMessage` when the
         // iPhone is reachable — deterministic 1–2 s round trips for typical
@@ -587,12 +570,7 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
                 let language = message[RelayWire.languageKey] as? String
                 let providerID = message[RelayWire.providerIDKey] as? String
                 let replyPrefersMessage = message[RelayWire.supportsMessageReplyKey] as? Bool ?? false
-                // Where the words are meant to land. The inline message and
-                // the queued file are the SAME request in two envelopes, so
-                // this key is read on BOTH — a destination visible on only one
-                // channel would route a private wrist note to a gateway
-                // whenever reachability decided which envelope was used.
-                let destination = message[RelayWire.destinationKey] as? String
+                let isChat = AppleSpeechRelayCoordinator.isChatRequest(message)
                 Task { @MainActor in
                     await AppleSpeechRelayCoordinator.shared.processRelayRequest(
                         requestID: requestID,
@@ -600,7 +578,7 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
                         language: language,
                         providerID: providerID,
                         replyPrefersMessage: replyPrefersMessage,
-                        destination: destination
+                        isChat: isChat
                     )
                 }
                 return
@@ -639,24 +617,6 @@ final class PhoneSessionManager: NSObject, WCSessionDelegate, ObservableObject {
             }
         } else {
             replyHandler([:])
-        }
-    }
-
-    /// The receipt boundary is durable queue ownership, not a WC delivery
-    /// callback. Injectable inbox lets tests prove a receipt has readable bytes
-    /// behind it without touching the app's files or dispatching any AI work.
-    static func acceptWorkTextCapture(
-        _ capture: WatchWorkTextCapture,
-        inbox: WorkCaptureInbox = .shared
-    ) async -> [String: Any] {
-        do {
-            try await inbox.publishAppCapture(
-                note: capture.text, screenshotPNG: nil,
-                captureID: capture.id, createdAt: min(capture.createdAt, Date())
-            )
-            return WatchWorkTextCaptureWire.acknowledgement(id: capture.id, accepted: true)
-        } catch {
-            return WatchWorkTextCaptureWire.acknowledgement(id: capture.id, accepted: false)
         }
     }
 

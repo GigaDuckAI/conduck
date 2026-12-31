@@ -145,9 +145,7 @@ final class ShareTargetFilterTests: XCTestCase {
     }
 
     func testTheNoAILineShowsOnlyForADecodedEmptyRoster() {
-        // Decoded + nothing to send to → tell the person. Add to Work is a button
-        // on the sheet's floor, outside this rule, so the line never leaves the
-        // share with nowhere to go.
+        // Only a known-empty roster needs setup guidance.
         XCTAssertTrue(ShareTargetFilter.showsNoAILine(snapshotDecoded: true,
                                                       gatewayCount: 0, recentCount: 0))
         // Undecoded is not empty — the legacy row covers that case instead.

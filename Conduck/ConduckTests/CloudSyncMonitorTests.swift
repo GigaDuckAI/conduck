@@ -71,7 +71,7 @@ final class CloudSyncMonitorTests: XCTestCase {
             health.ingest(event(at: 3, kind: kind, succeeded: true))
             XCTAssertEqual(health.reason, .quotaExceeded)
         }
-        health.ingest(event(at: 3, store: "blobs", succeeded: true))
+        health.ingest(event(at: 3, store: "other", succeeded: true))
         XCTAssertEqual(health.reason, .quotaExceeded)
         health.ingest(event(at: 1, succeeded: true))
         XCTAssertEqual(health.reason, .quotaExceeded)
@@ -84,10 +84,10 @@ final class CloudSyncMonitorTests: XCTestCase {
     func testEachAffectedStoreMustRecover() {
         var health = CloudSyncHealth()
         health.ingest(event(at: 1, quota: true))
-        health.ingest(event(at: 2, store: "blobs", quota: true))
+        health.ingest(event(at: 2, store: "other", quota: true))
         health.ingest(event(at: 3, succeeded: true))
         XCTAssertEqual(health.reason, .quotaExceeded)
-        health.ingest(event(at: 4, store: "blobs", succeeded: true))
+        health.ingest(event(at: 4, store: "other", succeeded: true))
         XCTAssertNil(health.reason)
     }
 
@@ -211,7 +211,6 @@ final class CloudSyncMonitorTests: XCTestCase {
         let store = ConversationStore(inMemory: true)
         let summaries = await store.recentSyncEventSummaries()
         XCTAssertNil(summaries)
-        await store._removeIsolatedVaultDirectoryForTesting()
     }
 
     private var quotaError: NSError {

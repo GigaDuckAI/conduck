@@ -203,7 +203,7 @@ final class CoordinatorChat: Identifiable {
         guard !locked else { return }
         dismissReview()
         replyingTo = nil
-        guard row.conversation.coordinatorID == id, row.conversation.projectID == nil,
+        guard row.conversation.coordinatorID == id,
               let last = rows.last(where: { $0.conversation.id == row.conversation.id }),
               last.message.role == "agent", let seal = last.conversation.coordinatorSeal else {
             replyUnavailable = true
@@ -230,7 +230,7 @@ final class CoordinatorChat: Identifiable {
         showsChoices = false
     }
 
-    func submit(resolver: WorkDeskConversationResolver) async {
+    func submit(resolver: ConversationResolver) async {
         guard visible, !locked, !lockedForSend,
               !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let pending = CoordinatorReview(draft: draft, group: id)
@@ -246,7 +246,7 @@ final class CoordinatorChat: Identifiable {
     }
 
     func confirm(_ target: CoordinatorReview.Target, for pending: CoordinatorReview,
-                 resolver: WorkDeskConversationResolver) async {
+                 resolver: ConversationResolver) async {
         let current: @MainActor @Sendable () -> Bool = { [weak self, weak pending] in
             guard let self, let pending else { return false }
             return self.visible && self.review === pending && self.draft == pending.original

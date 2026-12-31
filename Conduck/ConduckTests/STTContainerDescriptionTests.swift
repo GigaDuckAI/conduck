@@ -16,8 +16,7 @@
 // Covered here: the two JSON-family body factories (`GeminiSTT` inline part,
 // `QwenSTT` data-URI wrapper) and the BACKGROUND multipart lane, which streams
 // from a file and so resolves its container from a short head rather than from
-// the whole recording. The foreground multipart lane
-// (`STTClient.multipartAudioPart(for:)`) is covered in `WorkboardVoiceLaneTests`.
+// the whole recording, and the foreground multipart builder.
 //
 // Ordinary AAC-in-MP4 must be described exactly as it always was — the M4A
 // cases below are the regression guard on that, alongside the pinned wire
@@ -27,6 +26,31 @@ import XCTest
 @testable import Conduck
 
 final class STTContainerDescriptionTests: XCTestCase {
+
+    func testTheMultipartAudioPartDescribesTheBytesItCarries() async {
+        for (bytes, mime, filename) in [
+            (Self.wavBytes, "audio/wav", "audio.wav"),
+            (Self.m4aBytes, "audio/mp4", "audio.m4a"),
+            (Self.cafBytes, "audio/x-caf", "audio.caf"),
+            (Self.unrecognisedBytes, "audio/mp4", "audio.m4a"),
+        ] {
+            let part = await STTClient.multipartAudioPart(for: bytes)
+            XCTAssertEqual(part.mime, mime)
+            XCTAssertEqual(part.filename, filename)
+
+            let (_, body) = STTMultipartBuilder.build(
+                audioData: bytes,
+                audioMIME: part.mime,
+                audioFilename: part.filename,
+                model: "whisper-1",
+                language: nil,
+                fieldNames: .openAICompat
+            )
+            let text = String(decoding: body, as: UTF8.self)
+            XCTAssertTrue(text.contains("filename=\"\(filename)\""), "filename for \(mime)")
+            XCTAssertTrue(text.contains("Content-Type: \(mime)"), "part MIME for \(mime)")
+        }
+    }
 
     // MARK: - Fixtures (magic bytes only — `SourceAudioContainer.sniff` reads 12)
 

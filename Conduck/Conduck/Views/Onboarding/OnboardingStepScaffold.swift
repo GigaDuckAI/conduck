@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Shared tutorial layout for first run, Settings guides and the Work tour.
+// Shared tutorial layout for first run and Settings guides.
 // Size from the space the host actually offers, including split windows and
 // the keyboard. Keep the primary action outside the scrolling instructions.
 // An inset inside the scroll view used to hide the last lines at large type.
@@ -37,7 +37,7 @@ struct TutorialPage<Illustration: View, Details: View, Footer: View>: View {
 
             HStack(spacing: short ? 20 : 44) {
                 if split {
-                    // The Work tour and language page include text here too.
+                    // The language page includes text here too.
                     TutorialScroll {
                         illustration()
                             .padding(.vertical, 8)

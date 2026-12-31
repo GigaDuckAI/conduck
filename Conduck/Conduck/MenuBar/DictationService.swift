@@ -4,8 +4,7 @@
 // Conduck
 // DictationService.swift
 //
-// macOS menu-bar capture pipeline: record → STT (Mistral Voxtral) →
-// HAND THE TRANSCRIPT TO THE COORDINATOR.
+// macOS menu-bar capture pipeline: record, transcribe and deliver the transcript to the coordinator.
 //
 // Terminal step (`docs/ai-context/spec.md`): the STT-success step
 // does NOT copy to clipboard, enter `.done`, or auto-dismiss.
@@ -49,7 +48,6 @@
 
 import AppKit
 import AVFoundation
-import OSLog
 import Speech
 
 /// Recording/transcription states for the menu bar capture flow.
@@ -67,19 +65,11 @@ enum DictationState: Equatable {
     case error(message: String, isRetryable: Bool)
 }
 
-/// Orchestrates the menu-bar dictation pipeline: record → Mistral Voxtral →
-/// clipboard. State is observed by `MenuBarController` (icon + popover) and
-/// `DictationPopoverView` (compact UI). Single-instance, main-actor isolated.
+/// The menu-bar controller observes this single instance to update the status
+/// icon and popover during recording and transcription.
 @Observable
 @MainActor
 final class DictationService: RecordingExclusivityAuthority {
-    /// FACTS ONLY. The one thing this service logs is whether a store write it
-    /// deliberately does not fail on succeeded — never a transcript, never an
-    /// id, never a file name.
-    nonisolated private static let log = Logger(
-        subsystem: Constants.identityNamespace, category: "WorkVoiceRetry"
-    )
-
     private(set) var state: DictationState = .idle
     private(set) var recordingTime: TimeInterval = 0
 
@@ -136,10 +126,7 @@ final class DictationService: RecordingExclusivityAuthority {
     /// failed in this process.
     private(set) var pendingRetryCount: Int = 0
 
-    /// Keeps `pendingRetryCount` honest about captures this service did not
-    /// park. Every lane refreshes after its own save, so the count was only
-    /// ever stale for one parked somewhere else — and the composer's recorder
-    /// parks Work captures whose Try Again this popover is the surface for.
+    /// Other surfaces can also save or consume a queued recording.
     private var queueObserver: (any NSObjectProtocol)?
 
     private let recorder = AudioRecorder()
@@ -169,10 +156,6 @@ final class DictationService: RecordingExclusivityAuthority {
     /// Esc pressed there invalidated no startup at all, and the microphone came
     /// up moments later behind a popover that same Esc had just closed, live
     /// until the duration cap with no surface anywhere to stop it.
-    ///
-    /// Same shape as the Work lane's `workVoiceStartToken`, for the same reason:
-    /// a token the start CARRIES is the only thing a press can leave behind
-    /// while the lane owns nothing.
     private var recordingStartToken = 0
 
     init() {
@@ -311,13 +294,7 @@ final class DictationService: RecordingExclusivityAuthority {
     /// True when the durable queue holds a capture and this service is not in
     /// the middle of anything — the state in which `retryLast()` is the ONLY
     /// way back to it.
-    ///
-    /// A parked capture used to be reachable solely from a standing error,
-    /// which is fine while the error that parked it is the one on screen. It
-    /// stopped being fine when a Work capture began parking its own debt: the
-    /// ✕ that dismisses that error leaves the recorder idle and the capture in
-    /// the queue, and this popover is the surface its Try Again lives on. Made
-    /// reachable from idle, the recovery is the same one the error path runs.
+    /// Dismissing an error banner can leave a recording in the queue.
     var canRecoverPendingQueue: Bool {
         state == .idle && pendingRetryCount > 0
     }
@@ -330,15 +307,8 @@ final class DictationService: RecordingExclusivityAuthority {
     }
 
     /// Retry the last failed transcription from PendingRetryStore.
-    /// Reads the audio file path, language, and terminal destination from the
-    /// retry record; resolves the API key fresh at retry time so a rotated key
-    /// takes effect.
-    ///
-    /// The capture it recovers decides where the words land, and that decision
-    /// is the record's own: a `.work` entry is finished onto the DESK through
-    /// `finishWorkRetry`, a `.chat` entry into a turn, whichever state this
-    /// service was in when the tap arrived. Reaching the queue from idle
-    /// changes who may ask, never what the answer does.
+    /// The retry queue supplies the audio and language. Resolve the API key
+    /// at retry time so a rotated key takes effect.
     func retryLast() {
         Task {
             guard isRetryPermitted else { return }
@@ -407,35 +377,6 @@ final class DictationService: RecordingExclusivityAuthority {
     /// reservation goes back and the capture stays queued for the next tap.
     private func attemptRetry(_ claim: PendingRetryClaim, generation: Int) async -> Bool {
         let pending = claim.entry
-
-        // A Work capture whose WORDS are already parked owes the desk a
-        // write and nothing else: recognition succeeded and only that write
-        // failed. Everything between here and the upload — the key verdict,
-        // the staged file, the provider round trip — would be spent buying
-        // an answer this record already carries, and a key removed since
-        // would refuse a retry that needs none. This one finishes with no
-        // network at all.
-        //
-        // It is also the whole of what a PICTURE-OWING entry needs: words on
-        // the desk, recording retired, screenshot still parked. That one is
-        // handed over with EMPTY bytes and its words, and this arm publishes
-        // the picture, finds the words card already standing, and clears it.
-        if pending.metadata.resolvedDestination == .work,
-           let parked = pending.metadata.transcript?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-           !parked.isEmpty {
-            return await finishWorkRetry(claim, transcript: parked, generation: generation)
-        }
-
-        // NO BYTES and no words. The queue hands over an entry with no recording
-        // only when it still shelters a picture — the recording was retired the
-        // moment the words landed — so the debt is real and the speech hop is
-        // not: staging an empty file and asking a provider to read it buys a
-        // refusal for money. The desk lane publishes whatever is parked and
-        // hands the entry back if that leaves nothing to write.
-        if pending.metadata.resolvedDestination == .work, pending.audioData.isEmpty {
-            return await finishWorkRetry(claim, transcript: "", generation: generation)
-        }
 
         // ATOMIC snapshot: (presetID, apiKey, provider)
         // resolved in one actor hop so a concurrent preset switch can't
@@ -524,11 +465,7 @@ final class DictationService: RecordingExclusivityAuthority {
                     customConfig: snapshot.customConfig
                 )
             }
-            // THE LINE THE CANCEL IS FOR on this path. Everything below it is
-            // terminal — the entry is retired and the words go to a gateway (or
-            // onto a card) — so a Retry the person cancelled while the provider
-            // was working stops here, with the reservation handed back and the
-            // capture still queued for the next tap.
+            // Cancellation releases the reservation without delivering the transcript.
             guard stillCurrent(generation) else { return false }
 
             let trimmed = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -540,15 +477,6 @@ final class DictationService: RecordingExclusivityAuthority {
                 return false
             }
 
-            // Work records take the desk lane and never reach the agent
-            // round-trip from this surface, so they leave here rather than
-            // falling through to the Chat handoff below. The release of the
-            // durable record is theirs to decide, not this method's: it
-            // happens only on an outcome that says a card now holds the
-            // words.
-            if pending.metadata.resolvedDestination == .work {
-                return await finishWorkRetry(claim, transcript: trimmed, generation: generation)
-            }
             // The finish IS the ownership check, and it has to come FIRST. It
             // retires the entry only while this reservation still holds the
             // capture, so a false answer means another surface overtook a
@@ -618,190 +546,9 @@ final class DictationService: RecordingExclusivityAuthority {
             // nothing.
             guard stillCurrent(generation) else { return false }
             lastError = nil
-            if pending.metadata.resolvedDestination == .work {
-                state = .error(
-                    message: String(
-                        localized: "workboard.capture.retry.voice.message",
-                        defaultValue: "Couldn't add this recording to Work. Try again."
-                    , bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-                    isRetryable: true
-                )
-            } else {
-                state = .error(message: error.localizedDescription, isRetryable: false)
-            }
+            state = .error(message: error.localizedDescription, isRetryable: false)
         }
         return false
-    }
-
-    /// Everything this surface does to the desk with a recovered Work capture,
-    /// and the only place it does it — reached both by a retry that had to buy
-    /// its words and by one whose words were already parked.
-    ///
-    /// The desk decision itself is not taken here. `recover` owns it, because
-    /// the question — which of a capture's three candidate ids already carries
-    /// its words, and whether a card an earlier build published is standing to
-    /// take them — is answered from the desk itself, which this surface has no
-    /// business reading.
-    ///
-    /// THE WORDS ARE PARKED FIRST, before either publication. They were bought
-    /// from a provider a moment ago and they exist in one place: this call's
-    /// argument. A death between here and the desk write would cost them, and
-    /// the retry that follows would pay for the same recognition again — so the
-    /// entry takes them before anything else is attempted. Non-fatal by design:
-    /// the publish proceeds on a refusal, because the words are in hand and the
-    /// desk write is what the person is waiting for.
-    ///
-    /// It TOLERATES AN ENTRY WITH NO RECORDING. A capture whose words already
-    /// landed and whose screenshot is still parked is handed over with empty
-    /// bytes, and everything below is exactly what it needs: the picture is
-    /// published, the recovery finds the words card already standing, and the
-    /// entry is cleared. There is no speech hop above it and no file to stage.
-    ///
-    /// The release of the durable record sits BELOW the recovery and inside the
-    /// same `do`, so a store that refused the write skips it and the recording
-    /// survives to be recovered again — and a non-terminal outcome keeps it too.
-    /// `true` only on the terminal outcome that retired the entry, so the caller
-    /// knows whether the reservation still has to go back.
-    /// `generation` is the run's cancellation identity, exactly as in
-    /// `attemptRetry`. It gates the SURFACE only: the desk writes below stand
-    /// whatever happens, because a card half-written is worse than a card the
-    /// person stopped waiting for, but the banner and the error state that
-    /// describe them must not land on whatever was started after the bail.
-    private func finishWorkRetry(
-        _ claim: PendingRetryClaim,
-        transcript: String,
-        generation: Int
-    ) async -> Bool {
-        let pending = claim.entry
-        // Nothing reaches the desk on behalf of a capture this window no longer
-        // holds. The words may have been bought minutes ago — a transcription
-        // that outlived its horizon and was overtaken — and the surface that
-        // took it over is publishing them itself.
-        guard await PendingRetryStore.shared.confirmOwnership(claim) else {
-            presentRetryOutcome(pendingRetryBusyMessage, generation: generation)
-            return false
-        }
-        // Under the reservation, and RESTATING the verdict rather than deciding
-        // it: this line learns nothing about the desk. A fresh capture reads
-        // `.phaseOneFailed` and stays it; the picture-owing entry whose words
-        // already landed reads `.published` and must not be talked back down to
-        // "these bytes are the only copy", which is the reading that exempts an
-        // entry from every clock.
-        //
-        // Skipped when there are no words: an entry offered with no bytes and
-        // nothing recognised has none to park, and an empty transcript written
-        // over the entry's own would erase words somebody already paid for.
-        if !transcript.isEmpty {
-            let wordsParked = await PendingRetryStore.shared.recordPublicationState(
-                claim,
-                transcript: transcript,
-                publicationState: pending.metadata.publicationState ?? .phaseOneFailed
-            )
-            if !wordsParked {
-                // FACT only — no transcript, no id. Not a refusal: the words are
-                // in memory and the desk write below is what the person is
-                // waiting for. What it costs is one more recognition if this
-                // process dies in the next few lines.
-                Self.log.error("Work retry words not parked")
-            }
-        }
-        do {
-            // A GigaAction capture can also carry a screenshot, and the retry
-            // record holds the only copy until it lands. Publish it FIRST,
-            // under an id derived from the capture's — the capture id itself
-            // names the recording, and a screenshot published there is answered
-            // by the recording and silently dropped. Both halves are
-            // idempotent, so a capture recovered twice still has one picture.
-            if let screenshot = pending.workImageData {
-                // NOTHING is disposed of on the strength of a call that
-                // returned: publication answers nil when the image pipeline
-                // could make nothing of these bytes, having enqueued nothing at
-                // all. Discarding there deletes the only copy of the picture
-                // and hands the person a recovery that quietly dropped it.
-                guard try await WorkVoiceScreenshotCoordinator.publish(
-                    screenshot,
-                    forCapture: pending.metadata.id,
-                    createdAt: pending.metadata.createdAt
-                ) != nil else {
-                    presentRetryOutcome(
-                        AppError.workScreenshotWriteFailed.localizedDescription,
-                        generation: generation
-                    )
-                    return false
-                }
-                // The parked copy goes the moment the queue has TAKEN the
-                // picture, under the reservation this surface already holds.
-                // Left behind it is the only thing on disk still claiming this
-                // entry shelters an irreplaceable image, and the expiry sweep
-                // reads exactly that — so a recovery that throws below would
-                // leave the capture exempt from the clock for ever.
-                await PendingRetryStore.shared.discardWorkImage(claim)
-            }
-            let outcome = try await WorkVoiceCaptureCoordinator.recover(
-                claim,
-                transcript: transcript,
-                // The picture this recording belongs to, read from the durable
-                // record and never reconstructed from the bytes above. Those
-                // bytes are gone by this line — the publication took them and
-                // the discard retired the parked copy — and an entry armed
-                // after the queue already held the picture never carried any.
-                attachedTo: pending.metadata.workAttachedToMaterialID
-            )
-            guard outcome.isTerminal else {
-                presentRetryOutcome(Self.workRetryFailureMessage, generation: generation)
-                return false
-            }
-            // The card is on the desk either way, so a clear this reservation
-            // can no longer make is not a failure to report — it means the
-            // surface that overtook this one will retire the entry itself. The
-            // count refresh inside is what the popover needs regardless.
-            _ = await settleAfterFinishing(claim, generation: generation)
-            if outcome.savedInAllMaterials {
-                presentWorkRetryLocationNotice(generation: generation)
-            }
-            return true
-        } catch {
-            presentRetryOutcome(Self.workRetryFailureMessage, generation: generation)
-            return false
-        }
-    }
-
-    /// The one sentence a Work retry prints when the desk refused it.
-    private static var workRetryFailureMessage: String {
-        String(
-            localized: "workboard.capture.retry.voice.message",
-            defaultValue: "Couldn't add this recording to Work. Try again."
-        , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-    }
-
-    /// Draw a Retry's own outcome — but only while it is still the outcome the
-    /// person is waiting for.
-    ///
-    /// Every write below this line follows an actor hop the person can press Esc
-    /// inside (the ownership check, the screenshot publication, the desk
-    /// recovery), and a banner drawn from a cancelled run lands on whatever they
-    /// started next. `lastError` goes with the sentence: the two are read as one
-    /// diagnosis by the popover's Troubleshoot affordance.
-    private func presentRetryOutcome(
-        _ message: String,
-        isRetryable: Bool = true,
-        generation: Int
-    ) {
-        guard stillCurrent(generation) else { return }
-        lastError = nil
-        state = .error(message: message, isRetryable: isRetryable)
-    }
-
-    /// Add the completed capture's location without replacing the next
-    /// recording's backlog count, retry affordance or Troubleshoot diagnosis.
-    private func presentWorkRetryLocationNotice(generation: Int) {
-        guard stillCurrent(generation) else { return }
-        let notice = WorkVoiceCaptureCoordinator.savedInAllMaterialsMessage
-        if pendingRetryCount > 0, case .error(let backlogMessage, let isRetryable) = state {
-            state = .error(message: backlogMessage + "\n" + notice, isRetryable: isRetryable)
-            return
-        }
-        presentRetryOutcome(notice, isRetryable: false, generation: generation)
     }
 
     /// Retire the entry this reservation holds, cancel the "Recording Saved"

@@ -60,7 +60,7 @@ nonisolated enum CoordinatorTasks {
                                 group: UUID, backend: String, store: ConversationStore) async -> Bool {
         guard !Task.isCancelled,
               let owner = try? await store.fetchConversation(id: conversationID),
-              owner.projectID == nil, owner.coordinatorSeal != nil, owner.coordinatorID == group, owner.backend == backend,
+              owner.coordinatorSeal != nil, owner.coordinatorID == group, owner.backend == backend,
               var turns = try? await store.fetchMessages(for: conversationID, newestLimit: Constants.contextMaxTurns + (userID == nil ? 0 : 1)),
               !Task.isCancelled else { return false }
         if let userID {

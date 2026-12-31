@@ -43,15 +43,9 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
     func testSnapshotUsesActualExpiryAndCountsTheWholeBacklogWithoutReadingAudio() async throws {
         let now = Date()
         let expiredChat = metadata(at: now.addingTimeInterval(-700))
-        let publishedWork = metadata(
-            at: now.addingTimeInterval(-3_600), destination: .work, publicationState: .published
-        )
-        let unpublishedWork = metadata(
-            at: now.addingTimeInterval(-86_400 * 2), destination: .work,
-            transcript: "Words already recognized", publicationState: .phaseOneFailed
-        )
-        for capture in [expiredChat, publishedWork, unpublishedWork] {
-            try await store.save(audioData: Data("recording".utf8), metadata: capture, workImageData: nil)
+        let recent = metadata(at: now.addingTimeInterval(-300))
+        for capture in [expiredChat, recent, metadata(at: now)] {
+            try await store.save(audioData: Data("recording".utf8), metadata: capture)
         }
         await store.resetAudioReadsForTesting()
 
@@ -59,17 +53,15 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
         let snapshot = try XCTUnwrap(result)
         XCTAssertEqual(snapshot.totalCount, 2)
         XCTAssertEqual(snapshot.availableCount, 2)
-        XCTAssertEqual(snapshot.transcriptionCount, 1)
-        XCTAssertEqual(snapshot.finishSavingCount, 1)
         let reads = await store.audioReadsForTesting
         XCTAssertEqual(reads, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(expiredChat).path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(unpublishedWork).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(recent).path))
     }
 
     func testLiveLeaseIsProcessingUntilReleasedAndThenOriginalExpiryApplies() async throws {
         let capture = metadata()
-        try await store.save(audioData: Data("recording".utf8), metadata: capture, workImageData: nil)
+        try await store.save(audioData: Data("recording".utf8), metadata: capture)
         let offered = await store.claim(id: capture.id)
         let claim = try XCTUnwrap(offered)
         try backdate(capture.id, to: Date().addingTimeInterval(-700))
@@ -89,7 +81,7 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
 
     func testReleaseMakesAStillValidCaptureAvailableWithoutChangingItsDeadline() async throws {
         let capture = metadata()
-        try await store.save(audioData: Data("recording".utf8), metadata: capture, workImageData: nil)
+        try await store.save(audioData: Data("recording".utf8), metadata: capture)
         let offered = await store.claim(id: capture.id)
         let claim = try XCTUnwrap(offered)
 
@@ -101,24 +93,9 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
         XCTAssertEqual(after?.availableCount, 1)
     }
 
-    func testParkedPictureProtectsPublishedWorkWithoutInventingADeadline() async throws {
-        let capture = metadata(
-            at: Date().addingTimeInterval(-86_500), destination: .work, publicationState: .published
-        )
-        try await store.save(
-            audioData: Data("recording".utf8), metadata: capture, workImageData: Data("picture".utf8)
-        )
-
-        let snapshot = await store.diagnosticSnapshot()
-        XCTAssertEqual(snapshot?.availableCount, 1)
-        XCTAssertEqual(snapshot?.expiringCount, 0)
-        let reads = await store.audioReadsForTesting
-        XCTAssertEqual(reads, 0)
-    }
-
     func testARecordingFileThatWentMissingIsNotOfferedForRecovery() async throws {
-        let capture = metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("recording".utf8), metadata: capture, workImageData: nil)
+        let capture = metadata()
+        try await store.save(audioData: Data("recording".utf8), metadata: capture)
         try FileManager.default.removeItem(at: audioURL(capture))
 
         let snapshot = await store.diagnosticSnapshot()
@@ -128,8 +105,8 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
     }
 
     func testUnreadableSidecarDefersRatherThanClaimingTheCaptureIsProcessing() async throws {
-        let capture = metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("recording".utf8), metadata: capture, workImageData: nil)
+        let capture = metadata()
+        try await store.save(audioData: Data("recording".utf8), metadata: capture)
         try Data("unreadable recovery metadata".utf8).write(to: sidecarURL(capture.id), options: [.atomic])
 
         let snapshot = await store.diagnosticSnapshot()
@@ -141,8 +118,8 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
     }
 
     func testUnreadableSidecarWithoutCommittedIndexStillReportsPreservedCapture() async throws {
-        let capture = metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("recording".utf8), metadata: capture, workImageData: nil)
+        let capture = metadata()
+        try await store.save(audioData: Data("recording".utf8), metadata: capture)
         // The arm writes sidecar and bytes before the index. Simulate death
         // before that final commit, with metadata that cannot currently decode.
         defaults.removeObject(forKey: PendingRetryDefaultsKeys.queue)
@@ -155,8 +132,6 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.accessUnavailableCount, 1)
         XCTAssertEqual(snapshot.availableCount, 0)
         XCTAssertEqual(snapshot.processingCount, 0)
-        XCTAssertEqual(snapshot.transcriptionCount, 0)
-        XCTAssertEqual(snapshot.finishSavingCount, 0)
         XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(capture).path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: sidecarURL(capture.id).path))
         XCTAssertNil(defaults.data(forKey: PendingRetryDefaultsKeys.queue),
@@ -168,7 +143,7 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
     func testFinishingCapturesUpdatesAndEventuallyClearsReportCounts() async throws {
         for age in [60.0, 30.0] {
             let capture = metadata(at: Date().addingTimeInterval(-age))
-            try await store.save(audioData: Data("recording".utf8), metadata: capture, workImageData: nil)
+            try await store.save(audioData: Data("recording".utf8), metadata: capture)
         }
         let initial = await store.diagnosticSnapshot()
         XCTAssertEqual(initial?.totalCount, 2)
@@ -189,16 +164,10 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
         XCTAssertNil(afterLast)
     }
 
-    private func metadata(
-        at createdAt: Date = Date(),
-        destination: PendingRetryDestination = .chat,
-        transcript: String? = nil,
-        publicationState: PendingRetryPublicationState? = nil
-    ) -> PendingRetryMetadata {
+    private func metadata(at createdAt: Date = Date()) -> PendingRetryMetadata {
         PendingRetryMetadata(
             id: UUID(), createdAt: createdAt, audioFileURL: URL(fileURLWithPath: "/dev/null"),
-            preferredLanguage: nil, attemptCount: 1, lastErrorCode: nil,
-            destination: destination, transcript: transcript, publicationState: publicationState
+            preferredLanguage: nil, attemptCount: 1, lastErrorCode: nil
         )
     }
 
@@ -216,9 +185,7 @@ final class PendingRetryDiagnosticSnapshotTests: XCTestCase {
         let aged = PendingRetryMetadata(
             id: previous.id, createdAt: createdAt, audioFileURL: previous.audioFileURL,
             preferredLanguage: previous.preferredLanguage, attemptCount: previous.attemptCount,
-            lastErrorCode: previous.lastErrorCode, destination: previous.destination,
-            transcript: previous.transcript, publicationState: previous.publicationState,
-            workAttachedToMaterialID: previous.workAttachedToMaterialID
+            lastErrorCode: previous.lastErrorCode, destination: previous.destination
         )
         try JSONEncoder().encode(PendingRetrySidecar(metadata: aged, lease: sidecar.lease))
             .write(to: sidecarURL(id), options: [.atomic])

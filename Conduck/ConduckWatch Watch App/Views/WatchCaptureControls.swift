@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The two wrist recorders share the same controls. The label names the
-// consequence of stopping: a chat asks the selected AI, while Work saves a
-// private note. Keep the two buttons apart, with the timer between them.
+// Keep Stop and Cancel apart, with the timer between them. The destination
+// stays visible so the user knows which connection will receive the message.
 
 import SwiftUI
 import WatchKit
@@ -71,9 +70,7 @@ struct WatchCaptureControls: View {
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topLeading) { cancelButton }
-        // The pushed Work screen and the chat overlay reserve different
-        // margins. Accept the full height on both, leaving room for the
-        // clock above the title and the rounded corners below Stop.
+        // Leave room for the clock and the rounded corners below Stop.
         .padding(.top, 20)
         .padding(.bottom, 12)
         .frame(minHeight: 0, maxHeight: .infinity)
@@ -130,7 +127,7 @@ struct WatchCaptureControls: View {
     }
 }
 
-/// Keep timer updates (10 Hz) confined to the readout in both recorders.
+/// Keep timer updates (10 Hz) confined to the readout during recording.
 struct WatchRecordingIndicator: View {
     @Bindable var recordingService: WatchRecordingService
     let font: Font

@@ -1121,7 +1121,7 @@ final class WatchSettingsReader {
         -> (url: URL, token: String, authScheme: RemoteAgentAuthScheme, cert: String?, model: String?)? {
         guard let config = remoteAgentConfig(for: row.backend) else { return nil }
         if row.coordinatorID == nil && row.coordinatorSeal == nil { return config }
-        guard row.coordinatorID != nil, row.projectID == nil, let seal = row.coordinatorSeal,
+        guard row.coordinatorID != nil, let seal = row.coordinatorSeal,
               let destination = CoordinatorVoiceOption.stamp(
                 ref: row.backend, url: config.url, token: config.token, authScheme: config.authScheme,
                 model: config.model, cert: config.cert

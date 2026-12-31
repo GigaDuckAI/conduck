@@ -140,12 +140,12 @@ final class CloudSyncMonitor {
             case .noAccount:
                 return LocalizedStringResource(
                     "sync.icloud.settings.content.noAccount",
-                    defaultValue: "Sign in to iCloud in Settings to sync conversations, Work and files across your devices."
+                    defaultValue: "Sign in to iCloud in Settings to sync conversations and files across your devices."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
             case .restricted:
                 return LocalizedStringResource(
                     "sync.icloud.settings.content.restricted",
-                    defaultValue: "iCloud is restricted on this device, so conversations, Work and files can't sync."
+                    defaultValue: "iCloud is restricted on this device, so conversations and files can't sync."
                 , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
             case .quotaExceeded:
                 return LocalizedStringResource(

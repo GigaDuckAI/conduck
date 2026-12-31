@@ -9,8 +9,8 @@
 // reply lands for a conversation the user is already looking at, the bubble
 // renders in place and the banner is suppressed (no "double feedback").
 //
-// Each mounted thread owns a separate visibility claim. Chats and Work can
-// display the same conversation, so an outgoing pane releases only its claim:
+// Each mounted thread owns a separate visibility claim. When windows
+// display the same conversation, an outgoing pane releases only its claim.
 // its delayed hide must not erase the incoming pane's visibility. The public
 // snapshot remains a set of conversation IDs for delivery-time decisions.
 //

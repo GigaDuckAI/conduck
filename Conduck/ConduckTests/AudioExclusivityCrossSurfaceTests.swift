@@ -3,14 +3,9 @@
 // ConduckTests
 // AudioExclusivityCrossSurfaceTests.swift
 //
-// The `SpeechExclusivity` bus as the app's THREE audio surfaces actually use
-// it — the composer microphone, the chat read-aloud, and the desk's voice-note
-// cards — rather than as spy parties talking to a throwaway registry
-// (`SpeechExclusivityTests`) or one surface talking to an injected one
-// (`WorkboardAudioCardTests`). What only this level can see is whether a
-// surface is WIRED to the bus on the platform under test: a claim that reaches
-// nobody looks identical to a claim that reached everybody until real parties
-// are on the other end.
+// Verify composer microphone and read-aloud interactions on the shared
+// SpeechExclusivity bus. Using the production registry catches a missing
+// registration on either surface.
 //
 // Every case here therefore drives production objects against the REAL
 // `SpeechExclusivity.shared`, which those objects hardcode. That is safe for
@@ -26,8 +21,7 @@
 // because CarPlay registers no authority on it either. The session is reached
 // instead through `CarPlayRecordingService.anySessionActive`, and since that
 // mirror is written only by a real car connection the recorder carries a seam
-// for it — so the iOS microphone refusal is measured here rather than left as a
-// founder-QA item nobody can execute.
+// for it.
 
 import Speech
 import XCTest
@@ -37,34 +31,6 @@ import XCTest
 final class AudioExclusivityCrossSurfaceTests: XCTestCase {
 
     // MARK: - Rigs
-
-    /// A granted-by-default arbiter, so a card's bus behaviour is observable
-    /// without an `AVAudioSession`. Playback itself still needs real hardware:
-    /// these cases stop at the claim, which is where the wiring lives.
-    @MainActor
-    private final class StubArbiter: WorkboardAudioOutputArbiter {
-        var captureIsLive = false
-        func claim(for client: AnyObject) -> WorkboardAudioOutputClaim { .granted }
-        func release(for client: AnyObject) {}
-    }
-
-    /// Holds a payload read open so a card can be observed mid-`.loading` —
-    /// the one phase reachable without decodable audio.
-    private actor Gate {
-        private var continuation: CheckedContinuation<Void, Never>?
-        private var isOpen = false
-
-        func wait() async {
-            if isOpen { return }
-            await withCheckedContinuation { continuation = $0 }
-        }
-
-        func open() {
-            isOpen = true
-            continuation?.resume()
-            continuation = nil
-        }
-    }
 
     // The fake-seam `ReplyVoice` rig, same shape as `ThreadSpeakerTests`: a
     // fetcher that answers immediately and a player that LATCHES the start
@@ -111,20 +77,11 @@ final class AudioExclusivityCrossSurfaceTests: XCTestCase {
         return (ThreadSpeaker(engine: voice), player)
     }
 
-    /// A card parked on the real bus with no session behind it.
-    private func makeCard() -> WorkboardAudioCardPlayer {
-        WorkboardAudioCardPlayer(
-            exclusivity: WorkboardAudioExclusivity(),
-            output: StubArbiter(),
-            speechBus: .shared
-        )
-    }
-
     /// A composer recorder whose microphone comes up on demand — there is no
     /// input device on a simulator, and what these cases need is the ORDER the
     /// start path claims things in, not real audio.
     private func makeRecorder() -> InAppAudioRecorder {
-        let recorder = InAppAudioRecorder(retryDestination: .chat)
+        let recorder = InAppAudioRecorder()
         recorder.microphoneStartForTesting = { true }
         // The Speech-Recognition preflight sits ABOVE that microphone seam and
         // reads the machine's live TCC row — it never prompts under XCTest — so
@@ -147,7 +104,7 @@ final class AudioExclusivityCrossSurfaceTests: XCTestCase {
 
     // MARK: - The microphone
 
-    func testTheComposerMicrophoneIsALiveCaptureTheDeskCanSee() async {
+    func testTheComposerMicrophoneRegistersAsALiveCapture() async {
         let recorder = makeRecorder()
 
         await recorder.startRecording()
@@ -159,37 +116,10 @@ final class AudioExclusivityCrossSurfaceTests: XCTestCase {
             SpeechExclusivity.shared.isRecordingActive,
             "the composer mic must register as a recording authority on this platform"
         )
-        XCTAssertTrue(
-            WorkboardAudioOutput.shared.captureIsLive,
-            """
-            The desk asks exactly this question before it plays a note. Without \
-            the registration it answers "no capture" while the session is on \
-            .record, and the card reports playback over silence.
-            """
-        )
-    }
-
-    func testAStartingMicrophoneStopsACardThatIsBringingAudioUp() async {
-        let card = makeCard()
-        let gate = Gate()
-        card.toggle {
-            await gate.wait()
-            return Data("not audio".utf8)
-        }
-        XCTAssertEqual(card.phase, .loading)
-
-        // The recorder's own broadcast, from its real start path.
-        let recorder = makeRecorder()
-        await recorder.startRecording()
-        guard case .recording = recorder.state else {
-            return XCTFail("the capture must actually be recording")
-        }
-
-        XCTAssertEqual(
-            card.phase, .idle,
-            "a capture starting mid-read must take the card down rather than race it to output"
-        )
-        await gate.open()
+        recorder._failRecordingForTesting()
+        XCTAssertEqual(recorder.state, .error(.audioMissingData))
+        XCTAssertFalse(SpeechExclusivity.shared.isRecordingActive,
+                       "An aborted microphone must not block subsequent playback.")
     }
 
     func testAStartingMicrophoneStopsAReplyThatIsBeingReadAloud() async {
@@ -207,50 +137,6 @@ final class AudioExclusivityCrossSurfaceTests: XCTestCase {
             speaker.speakState(for: id), .idle,
             "a reply must not go on reading into a live capture"
         )
-    }
-
-    // MARK: - Chat read-aloud and the desk
-
-    func testAReplyStartingStopsACardThatIsBringingAudioUp() async {
-        let card = makeCard()
-        let gate = Gate()
-        card.toggle {
-            await gate.wait()
-            return Data("not audio".utf8)
-        }
-        XCTAssertEqual(card.phase, .loading)
-
-        let (speaker, _) = makeSpeaker()
-        speaker.speak("A spoken reply.", messageID: UUID())
-
-        XCTAssertEqual(
-            card.phase, .idle,
-            "a read-aloud and a voice note are two players on one session — the newer one wins"
-        )
-        await gate.open()
-    }
-
-    func testACardTakingOutputStopsAReplyThatIsBeingReadAloud() async {
-        let (speaker, player) = makeSpeaker()
-        let id = UUID()
-        speaker.speak("A spoken reply.", messageID: id)
-        await spin(until: { player.playCount == 1 })
-        player.fireStart()
-        XCTAssertEqual(speaker.speakState(for: id), .playing)
-        let stopsBefore = player.stopCount
-
-        // The card claims the bus BEFORE it decodes, so the read-aloud stops
-        // whether or not these bytes turn out to be playable — they are not,
-        // which is why the card itself lands on `.failed`.
-        let card = makeCard()
-        card.toggle { Data("not audio".utf8) }
-        await spin(until: { card.phase == .failed })
-
-        XCTAssertEqual(
-            speaker.speakState(for: id), .idle,
-            "tapping a voice note must stop the reply rather than play over it"
-        )
-        XCTAssertGreaterThan(player.stopCount, stopsBefore)
     }
 
     func testTwoChatSpeakersDoNotOverlapOnThisPlatform() async {
@@ -318,7 +204,7 @@ final class AudioExclusivityCrossSurfaceTests: XCTestCase {
     /// taxonomy's existing word for "another surface has the microphone".
     @MainActor
     func testAPhoneCaptureIsRefusedWhileACarPlaySessionHoldsTheMicrophone() async {
-        let recorder = InAppAudioRecorder(retryDestination: .work)
+        let recorder = InAppAudioRecorder()
         var microphoneCameUp = false
         recorder.microphoneStartForTesting = {
             microphoneCameUp = true
@@ -351,7 +237,7 @@ final class AudioExclusivityCrossSurfaceTests: XCTestCase {
     /// everything on a simulator with no input device.
     @MainActor
     func testThePhoneCaptureStartsNormallyWhenNoCarSessionHoldsTheMicrophone() async {
-        let recorder = InAppAudioRecorder(retryDestination: .work)
+        let recorder = InAppAudioRecorder()
         var microphoneCameUp = false
         recorder.microphoneStartForTesting = {
             microphoneCameUp = true

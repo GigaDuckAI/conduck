@@ -3,18 +3,14 @@
 // Conduck
 // FilePreviewCoordinator.swift
 //
-// ONE Quick Look presenter per surface — the chat thread and the Work desk each
-// hold their own instance, and deliberately never one per row: macOS
+// One Quick Look presenter per thread. Avoid per-row presenters because macOS
 // `QLPreviewPanel` is application-shared and responder-chain controlled, so
 // row-local presenters inside a recycling `LazyVStack` would compete for it.
 // Callers mint a claim at the moment of user intent and hand the finished file
 // up on completion; the latest claim wins and a stale completion reclaims its
 // own bytes.
 //
-// The coordinator knows nothing about WHERE a previewed file comes from: the
-// caller hands over the URL together with the closure that reclaims it. Chat's
-// downloads live in `AgentDownloadScratch`, Work's in a disposable preview
-// copy, and neither lane's storage leaks into the presenter.
+// Callers provide both the URL and the closure that reclaims its scratch file.
 
 import Foundation
 import Observation
@@ -79,7 +75,7 @@ final class FilePreviewCoordinator {
     }
 
     /// Mint a presentation claim at the moment of user intent (chip tap /
-    /// soft-confirm / card open), BEFORE the async load — completion order must
+    /// soft-confirm), BEFORE the async load — completion order must
     /// not decide which file gets the panel.
     func beginRequest() -> UInt64 {
         latestToken &+= 1

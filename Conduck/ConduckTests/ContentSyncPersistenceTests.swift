@@ -4,6 +4,7 @@
 // registrations. CloudKit is deliberately absent: these tests prove data preservation
 // and coordination, not that Apple's daemon stopped or resumed cloud traffic.
 
+import CoreData
 import XCTest
 @testable import Conduck
 
@@ -34,7 +35,6 @@ final class ContentSyncPersistenceTests: XCTestCase {
         let store = ConversationStore(storeURL: url, contentSyncPreferenceStore: preference)
         addTeardownBlock {
             try? await store._unloadForTesting()
-            await store._removeIsolatedVaultDirectoryForTesting()
             try? FileManager.default.removeItem(at: directory)
         }
         return Fixture(store: store, preference: preference, url: url)
@@ -51,18 +51,16 @@ final class ContentSyncPersistenceTests: XCTestCase {
         }
     }
 
-    func testReopenKeepsBothFilesRowsPayloadsAndHistory() async throws {
+    func testReopenKeepsConversationsAttachmentsAndHistoryInTheSameStore() async throws {
         let fixture = try fixture()
         let store = fixture.store
         let conversation = try await store.createConversation(backend: "openclaw")
-        _ = try await store.appendMessage(
-            role: "user", text: "Saved before the change", conversationID: conversation.id,
-            sourceDevice: "iphone"
-        )
-        let materialID = UUID()
         let payload = Data(repeating: 0x71, count: 300_000)
-        let locations = try await store._writeMaterialAndBlobForTesting(
-            materialID: materialID, title: "Local material", payload: payload
+        let file = AttachmentDraft(mimeType: "text/plain", filename: "Example.txt", data: payload,
+                                   thumbnailData: nil, width: 0, height: 0, byteSize: payload.count, sequence: 0)
+        let sent = try await store.appendMessage(
+            role: "user", text: "Saved before the change", conversationID: conversation.id,
+            sourceDevice: "iphone", attachments: [file]
         )
         let firstGeneration = await store._contentSyncGenerationForTesting()
 
@@ -74,16 +72,17 @@ final class ContentSyncPersistenceTests: XCTestCase {
         let generation = await store._contentSyncGenerationForTesting()
         let conversations = try await store.fetchConversations()
         let messages = try await store.fetchMessages(for: conversation.id)
-        let material = try await store._materialAndBlobForTesting(materialID: materialID)
+        let files = try await store.loadLocalAttachmentPayloads(for: sent.id)
         let mounted = try await store._mountedStoresForTesting()
         let history = await store._contentSyncHistoryOptionsForTesting()
         let state = await store.currentContentSyncState()
         XCTAssertGreaterThanOrEqual(generation, firstGeneration + 2)
         XCTAssertEqual(conversations.map(\.id), [conversation.id])
         XCTAssertEqual(messages.map(\.text), ["Saved before the change"])
-        XCTAssertEqual(material.blobPayload, payload)
-        XCTAssertEqual(Set(mounted.compactMap(\.url)), Set([locations.materialStoreURL, locations.blobStoreURL].compactMap { $0 }))
-        XCTAssertEqual(history, [true, true])
+        XCTAssertEqual(Array(files.values), [payload])
+        XCTAssertEqual(mounted.map(\.configuration), ["Core"])
+        XCTAssertEqual(mounted.compactMap { $0.url?.resolvingSymlinksInPath() }, [fixture.url.resolvingSymlinksInPath()])
+        XCTAssertEqual(history, [true])
         XCTAssertFalse(state.desiredEnabled)
     }
 
@@ -160,43 +159,42 @@ final class ContentSyncPersistenceTests: XCTestCase {
         XCTAssertEqual(retained?.id, saved.id)
     }
 
-    func testWorkPublicationRollbackResolvesItsRowAfterReopenBetweenDurableSteps() async throws {
+    func testOlderProjectChatReopensAsADirectChatWithAnUnchangedDestination() async throws {
         let fixture = try fixture()
-        _ = try await fixture.store.upsertDeskMaterial(
-            WorkMaterialDraft(kind: .note, title: "Desk", textContent: "Existing note")
+        let previous = ConversationStore(storeURL: fixture.url)
+        let chat = try await previous.createConversation(backend: "hermes")
+        let first = try await previous.appendMessage(
+            role: "user", text: "Original question", conversationID: chat.id,
+            sourceDevice: "phone", status: "failed"
         )
-        let value = try await fixture.store.fetchWorkItem(id: Constants.workboardDeskItemID)
-        let desk = try XCTUnwrap(value)
-        let stale = WorkboardRevision.value(for: desk.updatedAt) - 1
-        let materialID = UUID()
-        let crossed = ContentSyncTestGate()
-        let initialGeneration = await fixture.store._contentSyncGenerationForTesting()
-        await fixture.store._setWorkMaterialPublicationLockHoldForTesting { id in
-            guard id == materialID else { return }
-            try? fixture.preference.setEnabled(true)
-            await fixture.store.reconcileContentSyncPreference(forceRetry: true)
-            await crossed.open()
+        // Exercise the shipped columns in a real SQLite store. A stale archive
+        // flag must neither lock this thread nor convert it to a routed task.
+        let context = await previous.newWriteContext()
+        try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "Conversation")
+            request.predicate = NSPredicate(format: "id == %@", chat.id as CVarArg)
+            let row = try XCTUnwrap(context.fetch(request).first)
+            let project = NSEntityDescription.insertNewObject(forEntityName: "WorkDeskProject", into: context)
+            let id = UUID()
+            project.setValue(id, forKey: "id")
+            project.setValue(Date(), forKey: "archivedAt")
+            row.setValue(id, forKey: "projectID")
+            try context.save()
         }
-        let payload = Data("Payload whose rejected publication must be rolled back".utf8)
-        do {
-            _ = try await fixture.store.upsertDeskMaterial(
-                WorkMaterialDraft(
-                    id: materialID, kind: .file, title: "receipt.txt", filename: "receipt.txt",
-                    mimeType: "text/plain", payload: payload, byteSize: Int64(payload.count)
-                ),
-                expectedOwnerRevision: stale
-            )
-            XCTFail("The stale project revision must refuse the material")
-        } catch { }
-        await fixture.store._setWorkMaterialPublicationLockHoldForTesting(nil)
-        let blobs = await fixture.store._workMaterialBlobRowsForTesting(materialID: materialID)
-        let material = try await fixture.store.fetchWorkMaterial(id: materialID)
-        let crossedBoundary = await crossed.isOpen
-        let generation = await fixture.store._contentSyncGenerationForTesting()
-        XCTAssertTrue(crossedBoundary)
-        XCTAssertGreaterThan(generation, initialGeneration)
-        XCTAssertTrue(blobs.isEmpty, "Rollback must resolve its permanent row URI in the replacement coordinator")
-        XCTAssertNil(material)
+        try await previous._unloadForTesting()
+
+        let chats = try await fixture.store.fetchConversations()
+        XCTAssertEqual(chats.map(\.id), [chat.id])
+        XCTAssertEqual(chats.first?.backend, "hermes")
+        XCTAssertNil(chats.first?.coordinatorID)
+        let accepted = await fixture.store.beginRetry(messageID: first.id)
+        XCTAssertTrue(accepted)
+        try await fixture.store.updateStatus(messageID: first.id, status: "sent")
+        _ = try await fixture.store.appendMessage(
+            role: "user", text: "Follow-up", conversationID: chat.id, sourceDevice: "mac"
+        )
+        let messages = try await fixture.store.fetchMessages(for: chat.id)
+        XCTAssertEqual(messages.map(\.text), ["Original question", "Follow-up"])
     }
 
     func testFailedEnableFallsBackLocallyAndExplicitRetryPreservesRows() async throws {
@@ -220,7 +218,7 @@ final class ContentSyncPersistenceTests: XCTestCase {
         XCTAssertEqual(rows.map(\.text), ["Saved during unavailable sync"])
     }
 
-    func testFailedDisableKeepsOffPreferenceAndCanReopenExistingFiles() async throws {
+    func testFailedDisableKeepsOffPreferenceAndCanReopenExistingStore() async throws {
         let fixture = try fixture(enabled: true)
         let saved = try await fixture.store.createConversation(backend: "openclaw")
         await fixture.store._failNextContentSyncLoadForTesting()
@@ -270,36 +268,30 @@ final class ContentSyncPersistenceTests: XCTestCase {
         XCTAssertEqual(retained?.id, saved.id)
     }
 
-    func testColdUnreadablePolicyOpensExistingLocalFilesAndPreservesSavesThroughRecovery() async throws {
+    func testColdUnreadablePolicyOpensExistingLocalStoreAndPreservesSavesThroughRecovery() async throws {
         let policyLock = ContentSyncSwitchablePolicyLock()
         let fixture = try fixture(enabled: true, policyLock: policyLock)
 
-        // Seed the exact files before this preference-owning instance has ever
-        // loaded them, matching an upgrade of an existing installed library.
+        // Seed the same file before this preference-owning instance has ever
+        // loaded it, matching an upgrade of an installed library.
         let previous = ConversationStore(storeURL: fixture.url)
         let conversation = try await previous.createConversation(backend: "openclaw")
         _ = try await previous.appendMessage(
             role: "user", text: "Existing conversation", conversationID: conversation.id,
             sourceDevice: "mac"
         )
-        let materialID = UUID()
-        let payload = Data(repeating: 0x35, count: 300_000)
-        let locations = try await previous._writeMaterialAndBlobForTesting(
-            materialID: materialID, title: "Existing file", payload: payload
-        )
         try await previous._unloadForTesting()
-        await previous._removeIsolatedVaultDirectoryForTesting()
 
         policyLock.setAvailable(false)
         async let loadedConversations = fixture.store.fetchConversations()
-        async let loadedMaterial = fixture.store._materialAndBlobForTesting(materialID: materialID)
-        let (conversations, material) = try await (loadedConversations, loadedMaterial)
+        async let loadedMessages = fixture.store.fetchMessages(for: conversation.id)
+        let (conversations, messages) = try await (loadedConversations, loadedMessages)
         let mounted = try await fixture.store._mountedStoresForTesting()
         let waiting = await fixture.store.currentContentSyncState()
         let coldGeneration = await fixture.store._contentSyncGenerationForTesting()
         XCTAssertEqual(conversations.map(\.id), [conversation.id])
-        XCTAssertEqual(material.blobPayload, payload)
-        XCTAssertEqual(Set(mounted.compactMap(\.url)), Set([locations.materialStoreURL, locations.blobStoreURL].compactMap { $0 }))
+        XCTAssertEqual(messages.map(\.text), ["Existing conversation"])
+        XCTAssertEqual(mounted.compactMap { $0.url?.resolvingSymlinksInPath() }, [fixture.url.resolvingSymlinksInPath()])
         XCTAssertEqual(waiting.failure, .policyUnavailable)
         XCTAssertNotEqual(waiting.phase, .off, "An unreadable preference is not an applied OFF")
         XCTAssertEqual(coldGeneration, 1, "Concurrent callers share the one local fallback load")
@@ -308,9 +300,6 @@ final class ContentSyncPersistenceTests: XCTestCase {
             role: "user", text: "Saved while sync settings are unavailable",
             conversationID: conversation.id, sourceDevice: "mac"
         )
-        let note = try await fixture.store.upsertDeskMaterial(
-            WorkMaterialDraft(kind: .note, title: "New local note", textContent: "Still available")
-        )
         let writtenMessages = try await fixture.store.fetchMessages(for: conversation.id)
         XCTAssertEqual(writtenMessages.count, 2)
 
@@ -318,16 +307,12 @@ final class ContentSyncPersistenceTests: XCTestCase {
         await fixture.store.reconcileContentSyncPreference(forceRetry: true)
         let recovered = await fixture.store.currentContentSyncState()
         let retainedMessages = try await fixture.store.fetchMessages(for: conversation.id)
-        let retainedNote = try await fixture.store.fetchWorkMaterial(id: note.id)
-        let retainedMaterial = try await fixture.store._materialAndBlobForTesting(materialID: materialID)
         XCTAssertTrue(recovered.desiredEnabled)
         XCTAssertNotEqual(recovered.failure, .policyUnavailable)
         XCTAssertEqual(retainedMessages.map(\.id), writtenMessages.map(\.id))
-        XCTAssertEqual(retainedNote?.textContent, "Still available")
-        XCTAssertEqual(retainedMaterial.blobPayload, payload)
     }
 
-    func testRealPolicyFileAndFailedDefaultsFlushPreserveExistingStoresAndDurableOff() async throws {
+    func testRealPolicyFileAndFailedDefaultsFlushPreserveExistingStoreAndDurableOff() async throws {
         let policyDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("conduck-policy-integration-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: policyDirectory) }
@@ -341,20 +326,12 @@ final class ContentSyncPersistenceTests: XCTestCase {
         _ = try await previous.appendMessage(
             role: "user", text: "Before the update", conversationID: conversation.id, sourceDevice: "mac"
         )
-        let materialID = UUID()
-        let payload = Data(repeating: 0x24, count: 300_000)
-        let originalLocations = try await previous._writeMaterialAndBlobForTesting(
-            materialID: materialID, title: "Existing payload", payload: payload
-        )
         try await previous._unloadForTesting()
-        await previous._removeIsolatedVaultDirectoryForTesting()
 
         XCTAssertTrue(try fixture.preference.readEnabled())
         XCTAssertNil(fixture.preference.currentPreference(), "Reading default ON must not author a choice")
         let loaded = try await fixture.store.fetchConversation(id: conversation.id)
-        let loadedMaterial = try await fixture.store._materialAndBlobForTesting(materialID: materialID)
         XCTAssertEqual(loaded?.id, conversation.id)
-        XCTAssertEqual(loadedMaterial.blobPayload, payload)
 
         let off = try fixture.preference.setEnabled(false)
         await fixture.store.reconcileContentSyncPreference(forceRetry: true)
@@ -379,16 +356,13 @@ final class ContentSyncPersistenceTests: XCTestCase {
         let reopened = ConversationStore(storeURL: fixture.url, contentSyncPreferenceStore: reopenedPreferences)
         addTeardownBlock {
             try? await reopened._unloadForTesting()
-            await reopened._removeIsolatedVaultDirectoryForTesting()
         }
         let messages = try await reopened.fetchMessages(for: conversation.id)
-        let material = try await reopened._materialAndBlobForTesting(materialID: materialID)
         let mounted = try await reopened._mountedStoresForTesting()
         let state = await reopened.currentContentSyncState()
         XCTAssertEqual(messages.map(\.text), ["Before the update", "After turning sync off"])
-        XCTAssertEqual(material.blobPayload, payload)
         XCTAssertEqual(state.phase, .off)
-        XCTAssertEqual(Set(mounted.compactMap(\.url)), Set([originalLocations.materialStoreURL, originalLocations.blobStoreURL].compactMap { $0 }))
+        XCTAssertEqual(mounted.compactMap { $0.url?.resolvingSymlinksInPath() }, [fixture.url.resolvingSymlinksInPath()])
     }
 
     func testUnregisterFailureAfterDetachStillRemountsWhenSyncIsReenabled() async throws {
@@ -414,7 +388,7 @@ final class ContentSyncPersistenceTests: XCTestCase {
         await fixture.store.reconcileContentSyncPreference(forceRetry: true)
         let mounted = try await fixture.store._mountedStoresForTesting()
         let retained = try await fixture.store.fetchConversation(id: saved.id)
-        XCTAssertEqual(mounted.count, 2)
+        XCTAssertEqual(mounted.map(\.configuration), ["Core"])
         XCTAssertEqual(retained?.id, saved.id)
     }
 

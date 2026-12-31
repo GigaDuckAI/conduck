@@ -53,7 +53,7 @@ enum WatchScreenshotSeed {
     }
 
     /// Inject OpenClaw + Hermes as keyless (`.none`) configured gateways so the
-    /// Ask destination chooser presents two gateway rows above Add to Work, and
+    /// Ask destination chooser presents two gateway rows, and
     /// each seeded thread's badge resolves. Uses the real
     /// `updateRemoteAgents(multi:)` path with a synthesized envelope; a `Date()`-
     /// now timestamp beats any stale stored high-water so it is always accepted.

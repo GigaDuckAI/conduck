@@ -24,7 +24,7 @@ final class AppErrorTroubleshootableTests: XCTestCase {
     /// (invalid / missing / too-large / processing-failed / mic-busy), self-evident
     /// content/usage errors (no speech, image too large, chat too long, blocked
     /// text), a turn the person stopped themselves, or a local storage fault
-    /// (settings load, Work desk write) about which the screen would report a
+    /// (settings load) about which the screen would report a
     /// healthy network for a request that never left the device.
     func testDenyListCasesAreNotTroubleshootable() {
         let denyList: [(name: String, error: AppError)] = [
@@ -32,8 +32,6 @@ final class AppErrorTroubleshootableTests: XCTestCase {
             ("audioMissingData",            .audioMissingData),
             ("settingsLoadFailed",          .settingsLoadFailed),
             ("turnStoppedBeforeSend",       .turnStoppedBeforeSend),
-            ("workDeskWriteFailed",         .workDeskWriteFailed),
-            ("workScreenshotWriteFailed",   .workScreenshotWriteFailed),
             ("noSpeechDetected",            .noSpeechDetected),
             ("audioTooLarge",               .audioTooLarge),
             ("audioProcessingFailed",       .audioProcessingFailed),

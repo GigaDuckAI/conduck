@@ -225,24 +225,7 @@ struct MacGeneralCategory: View {
                 KeyboardShortcuts.Recorder(for: .captureRegionAndVoice)
             }
             .settingsCardPassiveRow()
-
-            HStack {
-                Label(
-                    // Names the destination, not the input: ⌃⌘W records in voice
-                    // mode and opens the compose surface in text mode, and the
-                    // one thing true of both is where the capture lands.
-                    title: { Text(LocalizedStringResource("settings.mac.general.shortcut.captureToWork.label", defaultValue: "Capture to Work", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)) },
-                    icon: { Image(systemName: "tray.and.arrow.down") }
-                )
-                .foregroundStyle(AppColors.textPrimary)
-                Spacer()
-                KeyboardShortcuts.Recorder(for: .captureToWork)
-            }
-            .settingsCardPassiveRow()
         } header: {
-            // Plural: three recorder rows sit under it. New wording takes a NEW
-            // key — a reused one ships every existing translation of the old
-            // singular against the new English.
             Text(LocalizedStringResource("settings.mac.general.shortcuts.header", defaultValue: "Keyboard Shortcuts", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         } footer: {
             Text(LocalizedStringResource(

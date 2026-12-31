@@ -10,7 +10,7 @@
 //
 //   ┌───────────────────────────────────────┐
 //   │ Cancel            Where to?           │  ← NavigationStack nav bar (Cancel
-//   │                                       │     only; both actions live below)
+//   │                                       │     only, Send stays below)
 //   │ ▢ icon  filename / type-desc          │  ← sharedItemHeader (PINNED)
 //   │ 🔍 Search                             │  ← searchField (PINNED, conditional)
 //   ├───────────────────────────────────────┤
@@ -20,26 +20,16 @@
 //   │  ● Trip planning · 2h        ◯        │  ⎭   recent chats. Headers pin.
 //   ├───────────────────────────────────────┤
 //   │ ▢ Add a message…                      │  ← bottomComposer (.safeAreaInset)
-//   │ [ Add to Work ]  [ Send to OpenClaw ] │  ← the two actions, side by side
-//   │   Nothing is sent to AI               │  ← Work's own caption
+//   │          [ Send to OpenClaw ]         │
 //   └───────────────────────────────────────┘
 //
-// Unlike macOS (whose share host renders NO `.toolbar`, forcing a manual pinned
-// VStack floor for the actions), iOS keeps its native nav bar (`Cancel` + the
-// "Where to?" title) and moves the actions into a bottom composer via
-// `.safeAreaInset(edge: .bottom)`. That gives native software-keyboard avoidance
-// while keeping the destination list and the actions visually distinct.
+// The inset keeps Send above the software keyboard while allowing the
+// destination list to scroll independently.
 //
 // Dark-mode only (the host sets `overrideUserInterfaceStyle = .dark`). Colors are
 // LOCAL literals matching the app palette — the appex does NOT share the main-app
 // `AppColors` source membership, so we can't reference it. Same reason the strings
 // use inline `defaultValue:` (the appex carries its OWN strings; no shared catalog).
-//
-// ── Capture / send boundary ────────────────────────────────────────────────────
-// The list answers ONE question — which conversation a send goes to — so it holds
-// only gateways and recent chats. Work is an action on the floor beside Send,
-// never a row: the two inboxes are two buttons that name themselves, rather than
-// two rows that look alike.
 //
 // The sheet opens with a row highlighted: the app's published default gateway
 // when it is configured, else the first configured gateway, else nothing. A
@@ -48,13 +38,6 @@
 // "Send to Trip planning"). The legacy no-snapshot route is never highlighted for
 // the person: its nil ref lets the drainer continue the app's live quick-capture
 // conversation, a place this sheet never named.
-//
-// Add to Work reaches `onAddToWorkboard` and only the inert Work capture inbox;
-// Send reaches `onSend` and the send manifest. The two cannot be confused: the
-// pick is a `ShareTarget`, which carries no desk case, and the Work helper takes
-// no target at all. ⌘↩ sends and ⌘⇧↩ adds to Work, each firing only its own
-// button. Neither action fires on appear, the rows lock while a commit runs, and
-// the failure alert's Try Again calls the Work-only helper rather than the pick.
 //
 // `ShareTarget`, the pick this view seeds, and the two rules that read it — which
 // row opens highlighted, and what the Send button names — all live in
@@ -83,55 +66,16 @@ struct ResolvedHeader {
     let icon: UIImage?
 }
 
-enum WorkboardCommitFailure: Hashable, Identifiable, Sendable {
-    case unavailable
-    case tooLarge
-    case empty
-    /// Something in the share is not a regular file — a folder or a package
-    /// document such as `.rtfd` or `.pages`.
-    case unsupportedItem
-    /// Something in the share is a recording. Work keeps one only when a person
-    /// attaches it at the desk, so the whole capture is refused and the sentence
-    /// names that door. Sending the same recording to a conversation still
-    /// works.
-    case audioRefused
-    /// The assembled capture violates the durable envelope contract, so the
-    /// same share can never publish however often it is replayed.
-    case invalidContent
-
-    var id: Self { self }
-
-    /// Only a transient filesystem failure can improve when replayed unchanged.
-    /// Size, empty-input, unsupported-item, refused-recording, and contract
-    /// failures all require the person to change the share.
-    var allowsRetry: Bool {
-        if case .unavailable = self { return true }
-        return false
-    }
-}
-
+/// The host keeps this lock across view updates so a repeated tap or
+/// keyboard shortcut cannot queue another copy during publication.
 @MainActor
 final class ShareSubmissionState: ObservableObject {
-    enum Phase: Equatable {
-        case addingToWorkboard
-        case sending
-    }
+    @Published private(set) var isCommitting = false
 
-    @Published private(set) var phase: Phase?
-    @Published var workboardFailure: WorkboardCommitFailure?
-
-    var isCommitting: Bool { phase != nil }
-
-    func begin(_ phase: Phase) -> Bool {
-        guard self.phase == nil else { return false }
-        workboardFailure = nil
-        self.phase = phase
+    func begin() -> Bool {
+        guard !isCommitting else { return false }
+        isCommitting = true
         return true
-    }
-
-    func failWorkboardCommit(_ failure: WorkboardCommitFailure) {
-        phase = nil
-        workboardFailure = failure
     }
 }
 
@@ -159,10 +103,6 @@ struct ShareView: View {
     /// captured page text should be included (the toggle). Owned by the host VC,
     /// which resolves `target` into the manifest's routing fields.
     let onSend: (String, ShareTarget, Bool) -> Void
-    /// Save the shared material as an inert Work capture on the one desk. This
-    /// closure names no destination and has no gateway/send parameter, so it
-    /// cannot dispatch.
-    let onAddToWorkboard: (String, Bool) -> Void
     /// Dismiss without queuing anything. Owned by the host VC.
     let onCancel: () -> Void
 
@@ -189,9 +129,6 @@ struct ShareView: View {
     /// (the envelope appends it toggle-independently).
     @State private var includePageText = true
     @FocusState private var captionFocused: Bool
-    /// At an accessibility text size the two floor actions stack instead of
-    /// sharing a row — two half-width buttons cannot hold a scaled-up label.
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Explicit because the pick is seeded from the snapshot: the memberwise init
     /// cannot reach `@State`, and a `.onAppear` seed would be a decision taken
@@ -203,7 +140,6 @@ struct ShareView: View {
         resolveLeadHeader: @escaping @MainActor () async -> ResolvedHeader?,
         resolveCapture: @escaping @MainActor () async -> WebPageCapture.Payload?,
         onSend: @escaping (String, ShareTarget, Bool) -> Void,
-        onAddToWorkboard: @escaping (String, Bool) -> Void,
         onCancel: @escaping () -> Void,
         submissionState: ShareSubmissionState
     ) {
@@ -213,7 +149,6 @@ struct ShareView: View {
         self.resolveLeadHeader = resolveLeadHeader
         self.resolveCapture = resolveCapture
         self.onSend = onSend
-        self.onAddToWorkboard = onAddToWorkboard
         self.onCancel = onCancel
         self.submissionState = submissionState
         _destination = State(initialValue: ShareTargetFilter.preselectedTarget(snapshot: snapshot))
@@ -254,10 +189,7 @@ struct ShareView: View {
         ShareTargetFilter.showsLegacyNewConversationRow(snapshotDecoded: snapshot != nil)
     }
 
-    /// A decoded snapshot with no configured gateway and no recent chat is TOLD
-    /// in one line rather than offered a send the drainer would refuse
-    /// (`ShareTargetFilter`, unit-tested). The line points at Add to Work, which
-    /// sits on the floor and is unaffected by an empty roster.
+    /// Show setup guidance when the app has published an empty roster.
     private var showsNoAILine: Bool {
         ShareTargetFilter.showsNoAILine(snapshotDecoded: snapshot != nil,
                                         gatewayCount: configuredGateways.count,
@@ -318,7 +250,9 @@ struct ShareView: View {
                     .disabled(submissionState.isCommitting)
                 }
             }
-            .safeAreaInset(edge: .bottom) { bottomComposer }
+            .safeAreaInset(edge: .bottom) {
+                if !showsNoAILine { bottomComposer }
+            }
         }
         .tint(Palette.amber)
         .preferredColorScheme(.dark)
@@ -333,26 +267,6 @@ struct ShareView: View {
             // row when a payload arrives. Separate `.task` so a slow header
             // thumbnail never delays the toggle (both run concurrently).
             capturePayload = await resolveCapture()
-        }
-        .alert(item: $submissionState.workboardFailure) { failure in
-            if failure.allowsRetry {
-                Alert(
-                    title: Text(Strings.workboardErrorTitle),
-                    message: Text(workboardFailureMessage(failure)),
-                    primaryButton: .default(Text(Strings.retry)) {
-                        addToWorkboard()
-                    },
-                    secondaryButton: .cancel(Text(Strings.cancel)) {
-                        onCancel()
-                    }
-                )
-            } else {
-                Alert(
-                    title: Text(Strings.workboardErrorTitle),
-                    message: Text(workboardFailureMessage(failure)),
-                    dismissButton: .default(Text(Strings.cancel)) { onCancel() }
-                )
-            }
         }
     }
 
@@ -542,13 +456,8 @@ struct ShareView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    /// Shown in place of the two send sections when a DECODED snapshot lists no
-    /// configured gateway and no recent chat: the send route is a route the app
-    /// itself says cannot succeed, so it is told rather than offered — and the
-    /// line says so while pointing at the Add to Work button on the floor, which
-    /// an empty roster never takes away.
     private var noAILine: some View {
-        Text(Strings.noAIWork)
+        Text(Strings.noAI)
             .font(.callout)
             .multilineTextAlignment(.center)
             .foregroundStyle(Palette.textTertiary)
@@ -652,8 +561,6 @@ struct ShareView: View {
     }
 
     /// Centered empty-search state (query non-empty, both filtered lists empty).
-    /// Add to Work still sits on the floor below it, so a search that matches
-    /// nothing never leaves the share with nowhere to go.
     private var emptySearchState: some View {
         VStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
@@ -720,8 +627,7 @@ struct ShareView: View {
             .background(isSelected ? Palette.amber.opacity(0.10) : Color.clear)
         }
         .buttonStyle(.plain)
-        // Locked while a commit runs: a tap during the asynchronous copy must not
-        // move the pick under it (the retry is bound to Work by construction too).
+        // Keep the selected destination fixed while the extension copies the share.
         .disabled(!selectable || submissionState.isCommitting)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(
@@ -773,12 +679,6 @@ struct ShareView: View {
         destination == nil || submissionState.isCommitting
     }
 
-    /// The same, for Add to Work — which needs no pick, because the desk is one
-    /// desk and the button names it. It locks only while a commit already runs.
-    private var isWorkDisabled: Bool {
-        submissionState.isCommitting
-    }
-
     /// The Send button's label — it NAMES where the share goes, so pressing it is
     /// the moment the person decides. A gateway pick names the gateway, a recent
     /// pick names the chat, and the legacy nil-ref route, which the drainer
@@ -791,12 +691,6 @@ struct ShareView: View {
         }
     }
 
-    /// PINNED floor: the message field, then the TWO actions side by side — Add to
-    /// Work leading (secondary), Send trailing (primary), equal widths — with
-    /// Work's "Nothing is sent to AI" caption directly under its own button. Each
-    /// button names its own inbox, so the floor is where the share is decided, not
-    /// the list. ⌘↩ sends, ⌘⇧↩ adds to Work; a shortcut can only commit what its
-    /// button would.
     private var bottomComposer: some View {
         VStack(spacing: 0) {
             Divider().overlay(Palette.border)
@@ -816,7 +710,7 @@ struct ShareView: View {
                             .stroke(Palette.border, lineWidth: 1)
                     )
 
-                floorActions
+                sendButton
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -824,84 +718,12 @@ struct ShareView: View {
         .background(Palette.background)
     }
 
-    /// When no chat can receive this share, give Work the whole row.
-    /// Keep its distinct styling and shortcut even when it stands alone.
-    @ViewBuilder
-    private var floorActions: some View {
-        if showsNoAILine {
-            workColumn
-        } else if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 10) {
-                sendButton
-                workColumn
-            }
-        } else {
-            HStack(alignment: .top, spacing: 10) {
-                workColumn
-                sendButton
-            }
-        }
-    }
-
-    /// Add to Work plus the caption that belongs to it. The caption is
-    /// accessibility-hidden because the button already carries it as its hint —
-    /// VoiceOver would otherwise read the reassurance twice.
-    private var workColumn: some View {
-        VStack(spacing: 4) {
-            workButton
-            Text(Strings.nothingSent)
-                .font(.caption2)
-                .foregroundStyle(Palette.textTertiary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
-        }
-    }
-
-    /// Secondary look — elevated fill, bordered, amber glyph and text — so the
-    /// inert desk never competes with the send it sits beside.
-    private var workButton: some View {
-        Button(action: addToWorkboard) {
-            Group {
-                if submissionState.phase == .addingToWorkboard {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).tint(Palette.amber)
-                        Text(Strings.addingToWorkboard)
-                    }
-                } else {
-                    Label(Strings.addToWorkboard, systemImage: "tray.and.arrow.down.fill")
-                }
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.amber)
-            .lineLimit(2)
-            .minimumScaleFactor(0.85)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .frame(minHeight: 44)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Palette.elevated)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Palette.border, lineWidth: 1)
-            )
-            .opacity(isWorkDisabled ? 0.45 : 1)
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(.return, modifiers: [.command, .shift])
-        .accessibilityHint(Text(Strings.nothingSent))
-        .disabled(isWorkDisabled)
-    }
-
     /// Primary look — the amber pill — and the only control that names a
     /// conversation.
     private var sendButton: some View {
         Button(action: commit) {
             Group {
-                if submissionState.phase == .sending {
+                if submissionState.isCommitting {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small).tint(Palette.background)
                         Text(Strings.sending)
@@ -931,43 +753,10 @@ struct ShareView: View {
 
     // MARK: - Commit
 
-    /// The Send button and ⌘-Return. Reads the pick ONCE and hands it to the send
-    /// helper, which is bound to the send manifest by construction.
+    /// The button and ⌘-Return share the same submission lock.
     private func commit() {
-        guard let destination else { return }
-        send(destination)
-    }
-
-    /// The Add to Work button, ⌘⇧-Return, and the alert's Try Again — so a retry
-    /// can never follow a row tapped after the failed attempt began. It reads no
-    /// pick and takes no target, so it cannot dispatch.
-    private func addToWorkboard() {
-        guard submissionState.begin(.addingToWorkboard) else { return }
-        onAddToWorkboard(caption, includePageText)
-    }
-
-    /// A conversation pick only — the target arrives as an argument, so the desk
-    /// cannot reach the send manifest however this view is edited.
-    private func send(_ target: ShareTarget) {
-        guard submissionState.begin(.sending) else { return }
-        onSend(caption, target, includePageText)
-    }
-
-    private func workboardFailureMessage(_ failure: WorkboardCommitFailure) -> String {
-        switch failure {
-        case .unavailable:
-            return Strings.workboardErrorUnavailable
-        case .tooLarge:
-            return Strings.workboardErrorTooLarge
-        case .empty:
-            return Strings.workboardErrorEmpty
-        case .unsupportedItem:
-            return Strings.workboardErrorUnsupportedItem
-        case .audioRefused:
-            return Strings.workboardErrorAudioRefused
-        case .invalidContent:
-            return Strings.workboardErrorInvalidContent
-        }
+        guard !isPrimaryDisabled, let destination, submissionState.begin() else { return }
+        onSend(caption, destination, includePageText)
     }
 
     // MARK: - Color + monogram helpers
@@ -1014,12 +803,9 @@ struct ShareView: View {
         static var title: String { String(localized: "share.destination.title",
             defaultValue: "Where to?", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
             comment: "Share Extension navigation title over the destination list (gateways and recent chats)") }
-        static var noAIWork: String { String(localized: "share.destination.noAI.work",
-            defaultValue: "No personal AI available. You can still add this to Work.", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Shown in place of the gateway rows when the snapshot lists no configured gateway and no recent chat; Add to Work stays available on the floor") }
-        static var nothingSent: String { String(localized: "share.work.inert",
-            defaultValue: "Nothing is sent to AI", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Caption under the Add to Work button on the share sheet's floor, and that button's accessibility hint — privacy reassurance for an inert Work capture") }
+        static var noAI: String { String(localized: "share.destination.noAI",
+            defaultValue: "Open Conduck to connect your AI before sharing.", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
+            comment: "Shown when there are no available connections or recent chats in the share sheet") }
         static var cancel: String { String(localized: "share.cancel",
             defaultValue: "Cancel", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
             comment: "Cancel button in the Share Extension") }
@@ -1031,39 +817,9 @@ struct ShareView: View {
                 defaultValue: "Send to \(name)", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
                 comment: "Primary share button naming the picked destination (a gateway's name for a new conversation, or a chat's title)")
         }
-        static var addToWorkboard: String { String(localized: "share.addToWork",
-            defaultValue: "Add to Work", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Primary button that saves shared material as inert Work") }
-        static var addingToWorkboard: String { String(localized: "share.addToWork.progress",
-            defaultValue: "Adding to Work…", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Progress label while the Share Extension saves inert Work") }
         static var sending: String { String(localized: "share.send.progress",
             defaultValue: "Sending…", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
             comment: "Progress label while the Share Extension queues a conversation send") }
-        static var workboardErrorTitle: String { String(localized: "share.work.error.title",
-            defaultValue: "Couldn’t Add to Work", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Title shown when the Share Extension cannot persist a Work capture") }
-        static var workboardErrorUnavailable: String { String(localized: "share.work.error.unavailable",
-            defaultValue: "Nothing was saved. Check that your device has free storage, then try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Actionable generic Workboard persistence failure message in the Share Extension") }
-        static var workboardErrorTooLarge: String { String(localized: "share.work.error.tooLarge",
-            defaultValue: "This share is too large for Work. Share fewer files or smaller files, then try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Actionable size-limit failure message for a Workboard capture") }
-        static var workboardErrorEmpty: String { String(localized: "share.work.error.empty",
-            defaultValue: "There’s nothing to add yet. Add a message or include at least one shared item, then try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Actionable empty Workboard capture failure message") }
-        static var workboardErrorUnsupportedItem: String { String(localized: "share.work.error.unsupportedItem",
-            defaultValue: "Folders and package documents can’t be added to Work. Share the files inside them instead.", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Non-retryable failure message when a shared item is not a regular file") }
-        static var workboardErrorAudioRefused: String { String(localized: "share.work.error.audioRefused",
-            defaultValue: "Recordings can’t be shared into Work. To keep one, open Work and add it with the attachment button.", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Non-retryable failure message when a share bound for Work carries a recording") }
-        static var workboardErrorInvalidContent: String { String(localized: "share.work.error.invalidContent",
-            defaultValue: "Something in this share can’t be saved to Work. Share it a different way, or share fewer items.", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Non-retryable failure message when a share breaks the Work capture contract") }
-        static var retry: String { String(localized: "share.retry",
-            defaultValue: "Try Again", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
-            comment: "Retry button after a Share Extension persistence failure") }
         static var captionPlaceholder: String { String(localized: "share.caption.placeholder",
             defaultValue: "Add a message…", bundle: AppLocalization.bundle, locale: AppLocalization.locale,
             comment: "Placeholder for the caption field in the Share Extension") }

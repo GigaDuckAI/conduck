@@ -9,8 +9,8 @@
 // wire shape (ISO-8601 dates · frozen field names · `.sortedKeys` ordering), the
 // additive `defaultGatewayRef` pointer (round-trips, and absent or null reads as
 // `nil` so a file written by an older build still decodes), and a
-// byte-identical-mirror guard that reads BOTH source files off disk and asserts the
-// appex copy is identical to the canonical below their header blocks.
+// byte-identical-mirror guard comparing both extension readers with the app
+// writer below their header blocks.
 //
 // Pure Foundation Codable + on-disk source reads — no Keychain, no signing, no store.
 // Runs on any sim.
@@ -24,10 +24,8 @@ final class ShareTargetsSnapshotTests: XCTestCase {
 
     func testEncodeDecodeRoundTripPreservesEveryField() throws {
         let convoID = UUID()
-        let workID = UUID()
         let generated = Date(timeIntervalSince1970: 1_700_000_000)
         let lastActivity = Date(timeIntervalSince1970: 1_700_000_500)
-        let workModified = Date(timeIntervalSince1970: 1_700_000_750)
         let original = ShareTargetsSnapshot(
             schemaVersion: 2,
             generatedAt: generated,
@@ -53,13 +51,6 @@ final class ShareTargetsSnapshotTests: XCTestCase {
                     label: "Trip planning",
                     backendRef: "hermes",
                     lastActivityAt: lastActivity
-                )
-            ],
-            recentWorkItems: [
-                ShareTargetsSnapshot.RecentWorkItem(
-                    id: workID,
-                    title: "Launch brief",
-                    modifiedAt: workModified
                 )
             ],
             defaultGatewayRef: "openclaw"
@@ -88,12 +79,6 @@ final class ShareTargetsSnapshotTests: XCTestCase {
         XCTAssertEqual(r0.backendRef, "hermes")
         XCTAssertEqual(r0.lastActivityAt.timeIntervalSince1970, lastActivity.timeIntervalSince1970, accuracy: 0.001)
 
-        XCTAssertEqual(decoded.recentWorkItems.count, 1)
-        let w0 = decoded.recentWorkItems[0]
-        XCTAssertEqual(w0.id, workID)
-        XCTAssertEqual(w0.title, "Launch brief")
-        XCTAssertEqual(w0.modifiedAt.timeIntervalSince1970, workModified.timeIntervalSince1970, accuracy: 0.001)
-
         XCTAssertEqual(decoded.defaultGatewayRef, "openclaw",
                        "the published default pointer must survive the pinned round-trip")
     }
@@ -108,7 +93,6 @@ final class ShareTargetsSnapshotTests: XCTestCase {
         XCTAssertEqual(decoded.schemaVersion, 1, "missing schemaVersion defaults to 1")
         XCTAssertEqual(decoded.gateways, [], "missing gateways defaults to empty")
         XCTAssertEqual(decoded.recentConversations, [], "missing recents defaults to empty")
-        XCTAssertEqual(decoded.recentWorkItems, [], "an older snapshot defaults Work targets to empty")
         XCTAssertNil(decoded.defaultGatewayRef,
                      "no published default; the picker applies its configured-gateway fallback")
     }
@@ -150,18 +134,6 @@ final class ShareTargetsSnapshotTests: XCTestCase {
         XCTAssertEqual(decoded.id, id)
         XCTAssertEqual(decoded.label, "")
         XCTAssertEqual(decoded.backendRef, "")
-    }
-
-    func testTolerantRecentWorkDecodeDefaultsRenderFields() throws {
-        let id = UUID()
-        let json = "{\"id\":\"\(id.uuidString)\"}"
-        let decoded = try JSONDecoder().decode(
-            ShareTargetsSnapshot.RecentWorkItem.self,
-            from: Data(json.utf8)
-        )
-        XCTAssertEqual(decoded.id, id)
-        XCTAssertEqual(decoded.title, "")
-        XCTAssertEqual(decoded.modifiedAt, Date(timeIntervalSince1970: 0))
     }
 
     func testMalformedSnapshotDecodesToNil() {
@@ -207,13 +179,6 @@ final class ShareTargetsSnapshotTests: XCTestCase {
                     lastActivityAt: Date(timeIntervalSince1970: 1_700_000_500)
                 )
             ],
-            recentWorkItems: [
-                ShareTargetsSnapshot.RecentWorkItem(
-                    id: UUID(uuidString: "77777777-7777-7777-7777-777777777777")!,
-                    title: "Launch brief",
-                    modifiedAt: Date(timeIntervalSince1970: 1_700_000_750)
-                )
-            ],
             defaultGatewayRef: "openclaw"
         )
         let wire = String(decoding: try snapshot.encoded(), as: UTF8.self)
@@ -230,28 +195,25 @@ final class ShareTargetsSnapshotTests: XCTestCase {
                       "lastActivityAt must serialize ISO-8601 via the pinned coder — wire: \(wire)")
 
         // 2. Every field name is frozen — a rename on either mirror breaks decode.
-        for key in ["\"schemaVersion\"", "\"generatedAt\"", "\"gateways\"", "\"recentConversations\"", "\"recentWorkItems\"",
+        for key in ["\"schemaVersion\"", "\"generatedAt\"", "\"gateways\"", "\"recentConversations\"",
                     "\"defaultGatewayRef\"",
                     "\"ref\"", "\"displayName\"", "\"colorHex\"", "\"monogram\"", "\"configured\"",
-                    "\"id\"", "\"label\"", "\"backendRef\"", "\"lastActivityAt\"", "\"title\"", "\"modifiedAt\""] {
+                    "\"id\"", "\"label\"", "\"backendRef\"", "\"lastActivityAt\""] {
             XCTAssertTrue(wire.contains(key), "wire contract missing key \(key) — wire: \(wire)")
         }
 
         // 3. `.sortedKeys` → deterministic bytes. Top-level `defaultGatewayRef`
         //    precedes `gateways` precedes `recentConversations` precedes
-        //    `recentWorkItems` precedes `schemaVersion` (alphabetical).
+        //    `schemaVersion` (alphabetical).
         let defaultRefAt = try XCTUnwrap(wire.range(of: "\"defaultGatewayRef\""))
         let gatewaysAt = try XCTUnwrap(wire.range(of: "\"gateways\""))
         let recentsAt = try XCTUnwrap(wire.range(of: "\"recentConversations\""))
-        let workAt = try XCTUnwrap(wire.range(of: "\"recentWorkItems\""))
         let schemaAt = try XCTUnwrap(wire.range(of: "\"schemaVersion\""))
         XCTAssertTrue(defaultRefAt.lowerBound < gatewaysAt.lowerBound,
                       "top-level keys must be sorted (.sortedKeys) for deterministic wire bytes")
         XCTAssertTrue(gatewaysAt.lowerBound < recentsAt.lowerBound,
                       "top-level keys must be sorted (.sortedKeys) for deterministic wire bytes")
-        XCTAssertTrue(recentsAt.lowerBound < workAt.lowerBound,
-                      "top-level keys must be sorted (.sortedKeys) for deterministic wire bytes")
-        XCTAssertTrue(workAt.lowerBound < schemaAt.lowerBound,
+        XCTAssertTrue(recentsAt.lowerBound < schemaAt.lowerBound,
                       "top-level keys must be sorted (.sortedKeys) for deterministic wire bytes")
         // Nested gateway keys are sorted too: `colorHex` precedes `ref`.
         let colorHexAt = try XCTUnwrap(wire.range(of: "\"colorHex\""))
@@ -267,7 +229,6 @@ final class ShareTargetsSnapshotTests: XCTestCase {
         XCTAssertEqual(back.gateways.first?.colorHex, "#3A86FF")
         XCTAssertEqual(back.recentConversations.first?.backendRef, "hermes")
         XCTAssertEqual(back.recentConversations.first?.label, "Trip planning")
-        XCTAssertEqual(back.recentWorkItems.first?.title, "Launch brief")
         XCTAssertEqual(back.defaultGatewayRef, "openclaw")
     }
 
@@ -327,16 +288,5 @@ extension ShareTargetsSnapshot.RecentConversation: Equatable {
             && lhs.label == rhs.label
             && lhs.backendRef == rhs.backendRef
             && lhs.lastActivityAt == rhs.lastActivityAt
-    }
-}
-
-extension ShareTargetsSnapshot.RecentWorkItem: Equatable {
-    public static func == (
-        lhs: ShareTargetsSnapshot.RecentWorkItem,
-        rhs: ShareTargetsSnapshot.RecentWorkItem
-    ) -> Bool {
-        lhs.id == rhs.id
-            && lhs.title == rhs.title
-            && lhs.modifiedAt == rhs.modifiedAt
     }
 }

@@ -3,15 +3,14 @@
 // Conduck
 // KeyboardDismissal.swift
 //
-// Local keyboard dismissal for Chat and Work, with composers kept OUTSIDE
-// the gesture-bearing view in their host's bottom safe-area inset.
+// Keyboard dismissal for chat. The composer lives outside the gesture-bearing
+// view in its host's bottom safe-area inset.
 //
 // Scroll surfaces dismiss as soon as scrolling starts. Interactive dismissal
 // requires the finger to reach the keyboard; an ordinary scroll is not enough.
 // Always-on bounce lets short content participate, and an explicit rectangular
 // hit region includes blank viewport space in the plain, child-first tap.
-// No competing drag gesture is added to the scroll surface: Work's card drags
-// and the scroll view's own pan keep their existing ownership.
+// The scroll view keeps ownership of its pan gesture.
 //
 // A fresh Chat has no thread or ScrollView yet. Its centered, full-size empty
 // state uses a separate tap/drag modifier, after its expanding frame. That

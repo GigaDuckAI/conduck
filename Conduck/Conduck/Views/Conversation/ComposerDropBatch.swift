@@ -3,10 +3,8 @@
 // Conduck
 // ComposerDropBatch.swift
 //
-// The value models + session bookkeeping behind every pane-wide drop target —
-// the macOS conversation pane and the Work capture canvas both run their drops
-// through `DropSession`. The pane owns the drop; the receiving surface owns
-// staging. This file is the seam between them, and it is deliberately
+// The Mac conversation pane receives drops and the chat composer stages
+// them. The session that coordinates the two is deliberately
 // platform-agnostic (no AppKit, no SwiftUI, no `NSItemProvider`) so the
 // ordering / finish-once / cancellation rules are unit-testable on the iOS-sim
 // destination — the composer's own `View` internals are not.
@@ -90,9 +88,7 @@ struct PendingDropBatch: Identifiable, Equatable {
 protocol DropSessionItem {
     /// The artefact a rejecting or cancelling session hands back.
     associatedtype Reclaimable
-    /// The value the caller stamps on the session when it accepts the drop and
-    /// reads back when it takes the batch — the mount a Chat drop belongs to,
-    /// the up-front refusals a Work drop must still report.
+    /// The mount the session belongs to, recorded before any provider loads.
     associatedtype Context
 
     /// The app-owned artefact this item carries, or nil when it owns nothing

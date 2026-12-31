@@ -15,11 +15,7 @@
 // `UserDefaults` domain first — and a test that did would be writing to the one
 // slot every other capture test in this bundle shares.
 //
-// The honest limit, stated rather than implied: what is NOT covered here is the
-// actor's file I/O and its advisory cross-process lock. `PendingRetryStore` is
-// a thin shell over these functions; the shell is exercised by the recorder's
-// injected lane in `WorkVoiceRecoveryTests` and, on a signed device, by the
-// founder-QA items this round adds.
+// File I/O and cross-process locking are exercised in `PendingRetryDurabilityTests`.
 
 import XCTest
 @testable import Conduck
@@ -33,8 +29,8 @@ final class PendingRetryQueueTests: XCTestCase {
     /// about WHICH one to keep can be right — both recordings exist nowhere
     /// else.
     func testASecondCaptureIsAddedRatherThanReplacingTheFirst() {
-        let first = Self.metadata(destination: .chat)
-        let second = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
+        let first = Self.metadata()
+        let second = Self.metadata()
 
         let queue = PendingRetryQueue.upserting(second, into: [first])
 
@@ -47,8 +43,8 @@ final class PendingRetryQueueTests: XCTestCase {
     /// The same capture arming again — a second failure on one recording — is a
     /// restatement, not a second entry.
     func testRearmingOneCaptureRestatesItsEntryInPlace() {
-        let capture = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        let other = Self.metadata(destination: .chat)
+        let capture = Self.metadata()
+        let other = Self.metadata()
         let restated = capture.recordingAttempt(lastErrorCode: 42)
 
         let queue = PendingRetryQueue.upserting(restated, into: [other, capture])
@@ -98,116 +94,28 @@ final class PendingRetryQueueTests: XCTestCase {
 
     // MARK: - Expiry is a budget for a transcription, not for a recording
 
-    /// The finding, exactly: ten minutes retired a `.phaseOneFailed` Work
-    /// capture and deleted the audio — and for that state those bytes are the
-    /// ONLY recording of what was said.
-    func testAPublicationTheDeskRefusedNeverExpires() {
-        let armed = Date(timeIntervalSince1970: 1_700_000_000)
-        let capture = Self.metadata(
-            at: armed, destination: .work, publicationState: .phaseOneFailed
-        )
-
-        XCTAssertFalse(capture.isExpired(at: armed.addingTimeInterval(601)))
-        XCTAssertFalse(
-            capture.isExpired(at: armed.addingTimeInterval(86_400 * 30)),
-            """
-            A clock is not a reason to delete the only copy of a recording. This \
-            entry leaves when publication succeeds or the person discards it, \
-            and at no other moment.
-            """
-        )
-        XCTAssertTrue(capture.isExemptFromExpiry)
-    }
-
-    /// The UNKNOWN verdict an older record carries takes the same protection:
-    /// nil cannot be read as "the desk has it".
-    func testAWorkCaptureWithNoVerdictIsTreatedAsIrreplaceable() {
-        let armed = Date(timeIntervalSince1970: 1_700_000_000)
-        let capture = Self.metadata(at: armed, destination: .work, publicationState: nil)
-
-        XCTAssertTrue(capture.isExemptFromExpiry)
-        XCTAssertFalse(capture.isExpired(at: armed.addingTimeInterval(601)))
-    }
-
-    /// …and a Chat capture keeps the ten-minute budget the TTL was written for.
-    /// Its words are the artifact and the provider can produce them again, so
-    /// the bytes are worth exactly one short retry window.
     func testAChatCaptureStillExpiresOnTheTenMinuteBudget() {
         let armed = Date(timeIntervalSince1970: 1_700_000_000)
         let chat = Self.metadata(at: armed, destination: .chat)
 
-        XCTAssertFalse(chat.isExemptFromExpiry)
         XCTAssertFalse(chat.isExpired(at: armed.addingTimeInterval(599)))
         XCTAssertTrue(chat.isExpired(at: armed.addingTimeInterval(601)))
         XCTAssertEqual(PendingRetryMetadata.transcriptionRetryTTL, 600)
-        XCTAssertEqual(chat.retryTTL, PendingRetryMetadata.transcriptionRetryTTL)
-    }
-
-    /// A published Work capture is on a clock too — `.published` means the
-    /// words card is already written and only the clear is outstanding, so the
-    /// entry holds nothing that exists nowhere else — but the clock runs for a
-    /// DAY rather than ten minutes.
-    ///
-    /// Ten minutes is a budget for somebody holding the device that failed. The
-    /// car is where that is never true: a drive is hours and the phone may stay
-    /// locked until the driver is home, so a ten-minute sweep would retire the
-    /// entry, and its diagnostic with it, while the drive is still going. An
-    /// UNPUBLISHED Work capture answers to no clock at all — its recording is
-    /// the only copy of what was said.
-    func testAPublishedWorkCaptureGetsADayRatherThanTenMinutes() {
-        let armed = Date(timeIntervalSince1970: 1_700_000_000)
-        let published = Self.metadata(
-            at: armed, destination: .work, publicationState: .published
-        )
-
-        // Still governed by a clock — this is a longer budget, not an exemption.
-        XCTAssertFalse(
-            published.isExemptFromExpiry,
-            """
-            A published Work capture's recording is already a card, so these bytes are \
-            a SECOND copy. Exempting them would leave the Work side of the queue with \
-            no exit but the person's own discard.
-            """
-        )
-        XCTAssertEqual(published.retryTTL, PendingRetryMetadata.publishedWorkRetryTTL)
-        XCTAssertEqual(PendingRetryMetadata.publishedWorkRetryTTL, 86_400)
-
-        // The control the old ten-minute rule fails: past the transcription TTL
-        // and still live, which is the whole point of the longer budget.
-        XCTAssertFalse(
-            published.isExpired(at: armed.addingTimeInterval(601)),
-            """
-            Swept at ten minutes, a capture made in the car is gone before the driver \
-            can reach the phone the acknowledgement told them to use.
-            """
-        )
-        XCTAssertFalse(published.isExpired(at: armed.addingTimeInterval(86_399)))
-
-        // …and the control the UNBOUNDED rule fails: the day ends.
-        XCTAssertTrue(
-            published.isExpired(at: armed.addingTimeInterval(86_401)),
-            """
-            The budget is longer, not absent. A queue that never retires a second copy \
-            of a recording already on the desk grows without bound.
-            """
-        )
     }
 
     /// A sweep splits the queue rather than emptying it: the capture the clock
     /// may retire goes, and the one beside it stays.
-    func testTheExpirySweepReachesOnlyTheCapturesTheClockGoverns() {
+    func testTheExpirySweepKeepsARecentCapture() {
         let armed = Date(timeIntervalSince1970: 1_700_000_000)
         let stale = Self.metadata(at: armed, destination: .chat)
-        let irreplaceable = Self.metadata(
-            at: armed, destination: .work, publicationState: .phaseOneFailed
-        )
+        let fresh = Self.metadata(at: armed.addingTimeInterval(3500))
 
         let split = PendingRetryQueue.partitioningExpired(
-            [stale, irreplaceable], at: armed.addingTimeInterval(3_600)
+            [stale, fresh], at: armed.addingTimeInterval(3600)
         )
 
         XCTAssertEqual(split.expired.map(\.id), [stale.id])
-        XCTAssertEqual(split.kept.map(\.id), [irreplaceable.id])
+        XCTAssertEqual(split.kept.map(\.id), [fresh.id])
     }
 
     // MARK: - A metadata write reaches one capture and rewrites nothing else
@@ -217,31 +125,28 @@ final class PendingRetryQueueTests: XCTestCase {
     /// deleted. Restating one entry cannot express that — the other entries are
     /// carried through untouched, and there is no payload in the operation at
     /// all.
-    func testRecordingOneCapturesVerdictLeavesEveryOtherEntryIdentical() throws {
-        let subject = Self.metadata(destination: .work, publicationState: nil)
-        let armedInBetween = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
+    func testRecordingOneAttemptLeavesEveryOtherEntryIdentical() throws {
+        let subject = Self.metadata()
+        let armedInBetween = Self.metadata()
 
         let updated = try XCTUnwrap(
             PendingRetryQueue.updating(id: subject.id, in: [subject, armedInBetween]) {
-                $0.recording(transcript: "the ferry leaves at seven", publicationState: .published)
+                $0.recordingAttempt(lastErrorCode: 75)
             }
         )
 
         XCTAssertEqual(updated.count, 2)
         let written = try XCTUnwrap(updated.first { $0.id == subject.id })
-        XCTAssertEqual(written.transcript, "the ferry leaves at seven")
-        XCTAssertEqual(written.publicationState, .published)
+        XCTAssertEqual(written.attemptCount, subject.attemptCount + 1)
+        XCTAssertEqual(written.lastErrorCode, 75)
         let bystander = try XCTUnwrap(updated.first { $0.id == armedInBetween.id })
-        XCTAssertEqual(bystander.publicationState, .phaseOneFailed)
-        XCTAssertNil(bystander.transcript)
-        XCTAssertEqual(bystander.createdAt, armedInBetween.createdAt)
-        XCTAssertEqual(bystander.attemptCount, armedInBetween.attemptCount)
+        XCTAssertEqual(bystander, armedInBetween)
     }
 
-    func testRecordingAVerdictForACaptureThatIsGoneCreatesNothing() {
+    func testRecordingAnAttemptForACaptureThatIsGoneCreatesNothing() {
         XCTAssertNil(
             PendingRetryQueue.updating(id: UUID(), in: [Self.metadata()]) {
-                $0.recording(transcript: nil, publicationState: .published)
+                $0.recordingAttempt(lastErrorCode: 75)
             },
             """
             A verdict about a capture that has already been finished or \
@@ -250,26 +155,12 @@ final class PendingRetryQueueTests: XCTestCase {
         )
     }
 
-    /// A caller that knows one of the two facts must not erase the other.
-    func testANilFieldKeepsWhatTheRecordAlreadyCarries() {
-        let capture = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-            .recording(transcript: "already recognised", publicationState: nil)
-
-        let verdictOnly = capture.recording(transcript: nil, publicationState: .published)
-        XCTAssertEqual(verdictOnly.transcript, "already recognised")
-        XCTAssertEqual(verdictOnly.publicationState, .published)
-
-        let wordsOnly = capture.recording(transcript: "corrected", publicationState: nil)
-        XCTAssertEqual(wordsOnly.publicationState, .phaseOneFailed)
-        XCTAssertEqual(wordsOnly.transcript, "corrected")
-    }
-
     // MARK: - The single slot an older release wrote
 
     /// A device that upgrades mid-capture has exactly one parked recording and
     /// the old pointer is its only description. It is READ and folded in.
     func testTheLegacySingleSlotBecomesTheFirstQueueEntry() throws {
-        let parked = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
+        let parked = Self.metadata()
 
         let decoded = PendingRetryQueue.decoding(
             queue: nil,
@@ -279,16 +170,15 @@ final class PendingRetryQueueTests: XCTestCase {
         XCTAssertTrue(decoded.migratedLegacy)
         XCTAssertEqual(decoded.entries.map(\.id), [parked.id])
         let migrated = try XCTUnwrap(decoded.entries.first)
-        XCTAssertEqual(migrated.publicationState, .phaseOneFailed)
         XCTAssertEqual(migrated.createdAt, parked.createdAt)
-        XCTAssertEqual(migrated.resolvedDestination, .work)
+        XCTAssertEqual(migrated.resolvedDestination, .chat)
     }
 
     /// The pointer and a queue can both exist — a launch that migrated but
     /// could not commit the removal. Folding it in twice must not duplicate the
     /// capture.
     func testAMigrationThatRunsTwiceAddsNothing() throws {
-        let parked = Self.metadata(destination: .chat)
+        let parked = Self.metadata()
         let alreadyQueued = try JSONEncoder().encode([parked])
 
         let decoded = PendingRetryQueue.decoding(
@@ -338,8 +228,7 @@ final class PendingRetryQueueTests: XCTestCase {
 
     private static func metadata(
         at createdAt: Date = Date(timeIntervalSince1970: 1_700_000_000),
-        destination: PendingRetryDestination = .chat,
-        publicationState: PendingRetryPublicationState? = nil
+        destination: PendingRetryDestination = .chat
     ) -> PendingRetryMetadata {
         PendingRetryMetadata(
             id: UUID(),
@@ -348,9 +237,7 @@ final class PendingRetryQueueTests: XCTestCase {
             preferredLanguage: nil,
             attemptCount: 1,
             lastErrorCode: nil,
-            destination: destination,
-            transcript: nil,
-            publicationState: publicationState
+            destination: destination
         )
     }
 }

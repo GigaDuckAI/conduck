@@ -61,7 +61,6 @@ final class TempScratchSweeperTests: XCTestCase {
             "conduck-ftupload-ABC",                       // ConversationDetailViewModel
             "conduck-workboard-ABC.pdf",                  // Workboard dispatch snapshot
             "Conduck-Workboard-Preview-ABC",              // Workboard Quick Look preview
-            "conduck-workasset-tests-ABC",                 // isolated Debug-Testing vault
         ]
         for name in writtenNames {
             XCTAssertTrue(

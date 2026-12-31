@@ -4,13 +4,7 @@
 import Foundation
 import AVFoundation
 
-/// The ONE definition of the iOS audio session this app plays spoken word into:
-/// the chat read-aloud path (the per-bubble Speak control + the
-/// notification-open auto-speak) and the desk's voice-note cards. Both are the
-/// same kind of output — a person tapped something and expects to hear a voice
-/// — so the category, the mode, the options and the deactivation flag are
-/// declared here once rather than per surface, where two copies would be free
-/// to drift into two different postures on one shared session.
+/// iOS playback session shared by the Speak button and notification-open read-aloud.
 ///
 /// Why it exists at all: `ReplyVoice` / `SpeechPlayer` deliberately NEVER call
 /// `setCategory` / `setActive` — they ride the *caller's* session (load-bearing
@@ -22,16 +16,10 @@ import AVFoundation
 /// an in-app mic capture (playback not permitted at all) → no audio. macOS has
 /// no `AVAudioSession`, which is why the same controls worked there.
 ///
-/// WHO CALLS IT, AND WHAT STAYS THEIRS: this type owns the session's SHAPE and
-/// nothing else. Each caller keeps its own policy — `ThreadSpeaker` skips both
-/// calls while CarPlay holds the session and swallows failures (a thrown error
-/// must not enter the speak path), while `WorkboardAudioOutput` records WHICH
-/// card holds the claim and treats a refused activation as a refusal rather
-/// than playing blind. Merging those policies would be wrong: they are
-/// different promises about the same hardware.
+/// ThreadSpeaker defers to CarPlay while the car owns the audio session.
 ///
 /// `.playback`: spoken audio is AUDIBLE regardless of the hardware silent
-/// switch (a user-tapped Speak — or a tapped voice note — is intentional
+/// switch (a user-tapped Speak is intentional
 /// playback, like tapping a voice message; matches CarPlay's always-audible
 /// posture). It also routes to the speaker by default (no `.defaultToSpeaker`,
 /// which is a `.playAndRecord`-only option). `.spokenAudio` is Apple's

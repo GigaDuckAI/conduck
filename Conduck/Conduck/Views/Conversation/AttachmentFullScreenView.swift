@@ -18,18 +18,8 @@
 // acts on and what is drawn can never disagree. Separate galleries per platform
 // would drift on exactly that contract.
 //
-// MODEL-FREE. A page is an `AttachmentGalleryPage` (id + optional thumbnail
-// bytes + accessibility label + optional title) and the full bytes arrive
-// through a caller-owned `loadFullBytes` closure, so the same gallery serves a
-// chat message's attachments and the Work desk's image cards without either
-// model reaching in here. Chat keeps its own initialiser, which maps
-// `AttachmentRecord`s and closes over the store.
-//
-// ONE HEADER on both surfaces: the page's title, a counter while there is more
-// than one page, the caller's own controls, and Close. The counter is why the
-// iOS pager draws no index dots — the header already says which page this is,
-// and the dots would repeat it over the bottom of the picture, where a caller
-// (Work's folded recording) draws its transport.
+// The pager, header and Share control use the same cursor. The header's
+// counter replaces iOS page dots so it names each position only once.
 //
 // Load policy (key UX decision #4): render the page's thumbnail INSTANTLY
 // (never a black screen), then swap to the full bytes with a spinner overlay
@@ -39,9 +29,7 @@
 // current one plus its neighbours — hold a decoded full-size image. A page that
 // leaves that window drops its full image and keeps only the thumbnail, and
 // system memory pressure — iOS's memory warning, the Mac's pressure source —
-// shrinks the window to the current page alone. Without this a
-// desk-wide gallery of originals would hold one full bitmap per card: at the
-// 4096 px bound Work passes, three resident pages already cost ~192 MiB.
+// shrinks the window to the current page alone.
 
 import SwiftUI
 #if os(iOS)
@@ -153,13 +141,7 @@ extension AttachmentGalleryPage {
 
 /// The page the gallery is on.
 ///
-/// A small reference type rather than a bare `@State Int` because THREE things
-/// read it — the pager, the residency window, and the actions slot — and the
-/// slot's contract is the one that cannot be checked by looking at the screen:
-/// what a Share tap acts on must follow the swipe, not the index the gallery
-/// opened at. Both look identical on the first page. Owning the cursor in one
-/// object is what lets that chain be driven and asserted without a rendered
-/// pager, so the contract is held by a test rather than by review.
+/// Share and the page loader follow the same cursor across swipes.
 @MainActor
 @Observable
 final class AttachmentGallerySelection {
@@ -171,10 +153,18 @@ final class AttachmentGallerySelection {
         index = pageCount > 0 ? min(max(0, startIndex), pageCount - 1) : 0
     }
 
-    /// The page id everything keyed by page — the loader, the actions slot —
-    /// resolves against.
-    func pageID(in pages: [AttachmentGalleryPage]) -> UUID? {
-        AttachmentGalleryPage.id(atSelection: index, in: pages)
+    /// Attach the name and bytes to the page visible when Share opens.
+    /// The exporter can run later, after a swipe changes this cursor.
+    func shareItem(
+        in pages: [AttachmentGalleryPage],
+        load: @escaping @Sendable (UUID) async throws -> Data
+    ) -> AttachmentGalleryShareItem? {
+        guard let id = AttachmentGalleryPage.id(atSelection: index, in: pages) else { return nil }
+        return AttachmentGalleryShareItem(
+            name: AttachmentGalleryHeader.shareName(for: id, in: pages),
+            filename: AttachmentGalleryShareItem.suggestedFilename(for: id, in: pages),
+            load: { try await load(id) }
+        )
     }
 }
 
@@ -196,42 +186,14 @@ enum AttachmentGalleryResidency {
     }
 }
 
-/// - Parameter PageActions: the caller's own controls for the page currently on
-///   screen. `EmptyView` — Chat's case — adds nothing to the chrome at all: the
-///   slot is a generic parameter rather than an optional closure so a gallery
-///   with no actions builds no view for them.
-struct AttachmentFullScreenView<PageActions: View>: View {
-    /// The pages, in display order.
-    let pages: [AttachmentGalleryPage]
-    /// Initial page (the tapped thumbnail's index into `pages`).
-    let startIndex: Int
-    /// Full-resolution bytes for one page id. Called lazily, once per page, when
-    /// the page becomes resident — never up front for the whole gallery.
-    let loadFullBytes: @Sendable (UUID) async throws -> Data
-    /// Long-edge bound for the FULL decode, or nil for full resolution.
-    ///
-    /// Non-nil switches the page to the STRICT ImageIO path
-    /// (`Image.decodedStrictlyBounded`), which reports failure instead of
-    /// falling back to an UNBOUNDED platform decode — the fallback in
-    /// `Image.decoded(from:maxPixel:)` would defeat the bound on exactly the
-    /// payloads a bound exists for (a camera original the desk stores verbatim).
-    let fullDecodeMaxPixel: Int?
-    /// Controls for the page on screen, built from ITS id.
-    ///
-    /// By page id and not by index: the caller resolves the picture from the
-    /// same key the loader does, so an action fired here can never act on a
-    /// neighbour. It is re-evaluated on every swipe, which is what makes the
-    /// action belong to the picture rather than to the presentation.
-    ///
-    /// The gallery decides nothing about what goes in here and reads nothing
-    /// back — pages stay plain `Sendable` data with no UI closures on them.
-    let pageActions: (UUID) -> PageActions
+struct AttachmentFullScreenView: View {
+    private let pages: [AttachmentGalleryPage]
+    /// One loader lets a swipe and a share join the same in-flight fetch.
+    private let loader: MessageAttachmentBytesLoader
 
     @Environment(\.dismiss) private var dismiss
 
-    /// The cursor the pager binds to. `@State` of a reference the view owns, so
-    /// it survives redraws; injectable so a test can move it exactly as a swipe
-    /// does.
+    /// The initial selection survives redraws until the user changes pages.
     @State private var selection: AttachmentGallerySelection
     /// How far from the current page a decoded full image survives. Drops to 0
     /// under system memory pressure and STAYS there for the life of this
@@ -240,29 +202,11 @@ struct AttachmentFullScreenView<PageActions: View>: View {
     /// complained about, and a fresh presentation starts at 1 again.
     @State private var residencyRadius = 1
 
-    init(
-        pages: [AttachmentGalleryPage],
-        startIndex: Int,
-        loadFullBytes: @escaping @Sendable (UUID) async throws -> Data,
-        fullDecodeMaxPixel: Int? = nil,
-        selection: AttachmentGallerySelection? = nil,
-        @ViewBuilder pageActions: @escaping (UUID) -> PageActions
-    ) {
+    init(imageAttachments: [AttachmentRecord], messageID: UUID, startIndex: Int) {
+        let pages = AttachmentGalleryPage.pages(forImageAttachments: imageAttachments)
         self.pages = pages
-        self.startIndex = startIndex
-        self.loadFullBytes = loadFullBytes
-        self.fullDecodeMaxPixel = fullDecodeMaxPixel
-        self.pageActions = pageActions
-        _selection = State(
-            initialValue: selection
-                ?? AttachmentGallerySelection(startIndex: startIndex, pageCount: pages.count)
-        )
-    }
-
-    /// The page the person is looking at. Derived from the CURSOR — never from
-    /// `startIndex`, which describes only where the presentation opened.
-    var currentPageID: UUID? {
-        selection.pageID(in: pages)
+        self.loader = MessageAttachmentBytesLoader(messageID: messageID)
+        _selection = State(initialValue: AttachmentGallerySelection(startIndex: startIndex, pageCount: pages.count))
     }
 
     /// The cursor's position inside the pages that exist right now, or nil for
@@ -278,14 +222,10 @@ struct AttachmentFullScreenView<PageActions: View>: View {
         currentIndex.map { pages[$0] }
     }
 
-    /// The caller's controls for the page on screen, exactly as the chrome
-    /// draws them. Building this value invokes the caller's closure with the
-    /// current page's id, which is the whole chain a Share tap runs through —
-    /// so moving the cursor and building this again is what a swipe does.
     @ViewBuilder
-    var currentPageActions: some View {
-        if let currentPageID {
-            pageActions(currentPageID)
+    private var currentPageActions: some View {
+        if let item = selection.shareItem(in: pages, load: { [loader] in try await loader.bytes(for: $0) }) {
+            AttachmentGalleryShareLink(item: item)
         }
     }
 
@@ -314,13 +254,7 @@ struct AttachmentFullScreenView<PageActions: View>: View {
 
             topControls
         }
-        // ONE ideal frame for every surface that presents this gallery, set
-        // here rather than at each call site: a picture wants the size it
-        // deserves rather than the floor a minimum-only sheet opens at, and two
-        // callers picking their own numbers is how the same component came to
-        // open at two different sizes. The main window's default is 1100x760,
-        // so this reads as a preview of what is behind it rather than as a
-        // second window.
+        // Size the Mac sheet as a preview within the parent window.
         .galleryDesktopFrame()
         #if os(iOS)
         // The neighbours are the discretionary half of the window — under
@@ -335,8 +269,7 @@ struct AttachmentFullScreenView<PageActions: View>: View {
         // The same rule on the Mac, where the system's signal is a dispatch
         // memory-pressure source rather than a notification: AppKit posts no
         // memory warning at all, so without this the neighbours a Mac gallery
-        // decoded — up to two more 4096 px bitmaps — stay resident exactly when
-        // the system is asking for memory back.
+        // decoded stay resident when the system requests memory back.
         //
         // The `.task` owns the source: it is torn down when this presentation
         // goes away, and the loop ends at the FIRST signal because the radius
@@ -359,15 +292,13 @@ struct AttachmentFullScreenView<PageActions: View>: View {
                 ZoomableImagePage(
                     thumbnailData: page.thumbnailData,
                     isResident: residentIndices.contains(index),
-                    fullDecodeMaxPixel: fullDecodeMaxPixel,
-                    loadFullBytes: { [loadFullBytes] in try await loadFullBytes(page.id) }
+                    loadFullBytes: { [loader] in try await loader.bytes(for: page.id) }
                 )
                 .accessibilityLabel(Text(page.accessibilityLabel))
                 .tag(index)
             }
         }
-        // No index dots: the header's counter says which page this is, and the
-        // dots sit exactly where a caller draws its own bottom chrome.
+        // The header's counter already identifies the page.
         .tabViewStyle(.page(indexDisplayMode: .never))
         .ignoresSafeArea()
         #else
@@ -389,8 +320,7 @@ struct AttachmentFullScreenView<PageActions: View>: View {
                 ZoomableImagePage(
                     thumbnailData: page.thumbnailData,
                     isResident: residentIndices.contains(currentIndex),
-                    fullDecodeMaxPixel: fullDecodeMaxPixel,
-                    loadFullBytes: { [loadFullBytes] in try await loadFullBytes(page.id) }
+                    loadFullBytes: { [loader] in try await loader.bytes(for: page.id) }
                 )
                 .accessibilityLabel(Text(page.accessibilityLabel))
                 .id(page.id)
@@ -450,9 +380,7 @@ struct AttachmentFullScreenView<PageActions: View>: View {
 
     /// The chrome over the picture: what this page is called and where it sits
     /// in the collection on the leading side, the caller's own controls and
-    /// Close on the trailing one. Everything is in the SAME row so a gallery
-    /// that supplies actions cannot push Close off its corner, and the row is
-    /// the one header both Chat and Work draw.
+    /// Close on the trailing one.
     private var topControls: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -521,10 +449,7 @@ struct AttachmentFullScreenView<PageActions: View>: View {
 }
 
 private extension View {
-    /// The gallery's desktop sheet frame. Declared here rather than borrowed
-    /// from a Work helper: the gallery belongs to neither surface, and a shared
-    /// component reaching into one caller's folder for its own geometry is the
-    /// dependency that keeps the two sizes drifting apart.
+    /// The gallery's desktop sheet frame.
     func galleryDesktopFrame() -> some View {
         #if os(macOS)
         frame(
@@ -538,75 +463,6 @@ private extension View {
         #else
         self
         #endif
-    }
-}
-
-/// The galleries that add no chrome of their own. Written as a constrained
-/// extension because Swift cannot default a generic parameter: this is what
-/// makes `pageActions` genuinely optional at the call site, and it is why
-/// Chat's two call sites are untouched by the slot's existence.
-extension AttachmentFullScreenView where PageActions == EmptyView {
-    init(
-        pages: [AttachmentGalleryPage],
-        startIndex: Int,
-        loadFullBytes: @escaping @Sendable (UUID) async throws -> Data,
-        fullDecodeMaxPixel: Int? = nil
-    ) {
-        self.init(
-            pages: pages,
-            startIndex: startIndex,
-            loadFullBytes: loadFullBytes,
-            fullDecodeMaxPixel: fullDecodeMaxPixel,
-            selection: nil,
-            pageActions: { _ in EmptyView() }
-        )
-    }
-
-}
-
-/// Chat's gallery: the same component, with the system's own Share control in
-/// the header's actions slot.
-extension AttachmentFullScreenView where PageActions == AttachmentGalleryShareLink {
-    /// Chat's call site: the message's IMAGE attachments (already filtered to
-    /// `isImage && !isServerFile`) plus the tapped index.
-    ///
-    /// The loader is keyed by ATTACHMENT ID, not by position: the store drops
-    /// rows whose image bytes are empty, so an index-aligned lookup would show
-    /// the wrong picture on every page after such a row. A page whose bytes are
-    /// missing gets the failure state instead.
-    ///
-    /// ONE loader for both the gallery and the Share item, so a share reads the
-    /// same bytes the page is showing and the in-flight fetch they may both be
-    /// waiting on is shared rather than duplicated.
-    init(imageAttachments: [AttachmentRecord], messageID: UUID, startIndex: Int) {
-        let loader = MessageAttachmentBytesLoader(messageID: messageID)
-        let pages = AttachmentGalleryPage.pages(forImageAttachments: imageAttachments)
-        self.init(
-            pages: pages,
-            startIndex: startIndex,
-            loadFullBytes: { attachmentID in try await loader.bytes(for: attachmentID) },
-            // Nil: this is the ZOOM surface for bytes the user already sent, so
-            // Chat keeps decoding them at full resolution.
-            fullDecodeMaxPixel: nil,
-            selection: nil
-        ) { pageID in
-            AttachmentGalleryShareLink(
-                item: AttachmentGalleryShareItem(
-                    name: AttachmentGalleryHeader.shareName(
-                        for: pageID,
-                        in: pages
-                    ),
-                    // The picker's row title and the file the destination
-                    // writes are derived from the SAME name, so a person who
-                    // recognised the row recognises the file.
-                    filename: AttachmentGalleryShareItem.suggestedFilename(
-                        for: pageID,
-                        in: pages
-                    ),
-                    load: { try await loader.bytes(for: pageID) }
-                )
-            )
-        }
     }
 }
 
@@ -739,7 +595,6 @@ private struct ZoomableImagePage: View {
     /// True while this page may hold a decoded full image. Flipping it false
     /// releases that image (the thumbnail stays) and cancels an in-flight load.
     let isResident: Bool
-    let fullDecodeMaxPixel: Int?
     let loadFullBytes: @Sendable () async throws -> Data
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -897,14 +752,8 @@ private struct ZoomableImagePage: View {
         do {
             let data = try await loadFullBytes()
             guard !Task.isCancelled else { return }
-            let image: Image?
-            if let fullDecodeMaxPixel {
-                image = await Image.decodedStrictlyBounded(from: data, maxPixel: fullDecodeMaxPixel)
-            } else {
-                // Full resolution deliberately: this is the ZOOM surface, so a
-                // bounded decode would cap what the user can magnify to.
-                image = await Image.decoded(from: data)
-            }
+            // Decode sent images at full resolution so zoom preserves detail.
+            let image = await Image.decoded(from: data)
             guard !Task.isCancelled else { return }
             if let image {
                 fullImage = image

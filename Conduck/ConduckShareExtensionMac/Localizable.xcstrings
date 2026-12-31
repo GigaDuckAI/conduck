@@ -23,66 +23,6 @@
         }
       }
     },
-    "share.addToWork" : {
-      "comment" : "Primary button that saves shared material as inert Work",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Add to Work"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加到工作台"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añadir a Trabajo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースに追加"
-          }
-        }
-      }
-    },
-    "share.addToWork.progress" : {
-      "comment" : "Progress label while the Share Extension saves inert Work",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Adding to Work…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在添加到工作台…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añadiendo a Trabajo…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースに追加中…"
-          }
-        }
-      }
-    },
     "share.cancel" : {
       "comment" : "Cancel / close control in the Share Extension",
       "extractionState" : "extracted_with_value",
@@ -293,32 +233,32 @@
         }
       }
     },
-    "share.destination.noAI.work" : {
-      "comment" : "Shown in place of the gateway rows when the snapshot lists no configured gateway and no recent chat; Add to Work stays available on the floor",
+    "share.destination.noAI" : {
+      "comment" : "Shown when there are no available connections or recent chats in the share sheet",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "No personal AI available. You can still add this to Work."
+            "value" : "Open Conduck to connect your AI before sharing."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有可用的个人 AI，仍可将此内容添加到工作台。"
+            "value" : "请先打开 Conduck 连接你的 AI，再进行分享。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay ninguna IA personal disponible. Aún puedes añadir esto a Trabajo."
+            "value" : "Abre Conduck y conecta tu IA antes de compartir."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "利用できるパーソナルAIがありません。ワークスペースには追加できます。"
+            "value" : "共有する前にConduckを開いてAIに接続してください。"
           }
         }
       }
@@ -559,36 +499,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conduckに共有しました"
-          }
-        }
-      }
-    },
-    "share.retry" : {
-      "comment" : "Retry button after a Share Extension persistence failure",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Try Again"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重试"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reintentar"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再試行"
           }
         }
       }
@@ -1009,246 +919,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "画像"
-          }
-        }
-      }
-    },
-    "share.work.error.audioRefused" : {
-      "comment" : "Non-retryable failure message when a share bound for Work carries a recording",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Recordings can’t be shared into Work. To keep one, open Work and add it with the attachment button."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "录音无法通过共享添加到工作台。如需保留，请打开工作台，使用附件按钮添加。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pueden compartir grabaciones con Trabajo. Para conservar una, abre Trabajo y añádela con el botón de adjuntar."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "録音は共有からワークスペースに追加できません。保存するには、ワークスペースを開き、添付ボタンで追加してください。"
-          }
-        }
-      }
-    },
-    "share.work.error.empty" : {
-      "comment" : "Actionable empty Workboard capture failure message",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "There’s nothing to add yet. Add a message or include at least one shared item, then try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无可添加的内容。请添加消息或至少包含一个共享项目后重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún no hay nada que añadir. Añade un mensaje o incluye al menos un elemento compartido y vuelve a intentarlo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "追加する内容がありません。メッセージを入力するか、共有項目を1つ以上含めて再試行してください。"
-          }
-        }
-      }
-    },
-    "share.work.error.invalidContent" : {
-      "comment" : "Non-retryable failure message when a share breaks the Work capture contract",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Something in this share can’t be saved to Work. Share it a different way, or share fewer items."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此次共享中的某些内容无法保存到工作台。请换一种共享方式，或减少项目数量。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Algo de este contenido compartido no se puede guardar en Trabajo. Compártelo de otra forma o comparte menos elementos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この共有内容の一部をワークスペースに保存できません。別の方法で共有するか、項目を減らしてください。"
-          }
-        }
-      }
-    },
-    "share.work.error.title" : {
-      "comment" : "Title shown when the Share Extension cannot persist a Work capture",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Couldn’t Add to Work"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法添加到工作台"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo añadir a Trabajo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースに追加できませんでした"
-          }
-        }
-      }
-    },
-    "share.work.error.tooLarge" : {
-      "comment" : "Actionable size-limit failure message for a Workboard capture",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "This share is too large for Work. Share fewer files or smaller files, then try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此次共享的内容超出工作台大小限制，请减少文件数量或缩小文件后重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este contenido compartido es demasiado grande para Trabajo. Comparte menos archivos o archivos más pequeños y vuelve a intentarlo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースに追加するには共有内容が大きすぎます。ファイルの数を減らすか、小さいファイルで再試行してください。"
-          }
-        }
-      }
-    },
-    "share.work.error.unavailable" : {
-      "comment" : "Actionable generic Workboard persistence failure message in the Share Extension",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Nothing was saved. Check that your Mac has free storage, then try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未保存任何内容，请检查 Mac 是否有可用存储空间后重试。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se guardó nada. Comprueba que tu Mac tenga espacio libre y vuelve a intentarlo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "何も保存されませんでした。Macの空き容量を確認して再試行してください。"
-          }
-        }
-      }
-    },
-    "share.work.error.unsupportedItem" : {
-      "comment" : "Non-retryable failure message when a shared item is not a regular file",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Folders and package documents can’t be added to Work. Share the files inside them instead."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法将文件夹或文件包文稿添加到工作台，请共享其中的文件。"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pueden añadir carpetas ni documentos de tipo paquete a Trabajo. Comparte los archivos que contienen."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フォルダやパッケージ形式の書類はワークスペースに追加できません。中のファイルを共有してください。"
-          }
-        }
-      }
-    },
-    "share.work.inert" : {
-      "comment" : "Caption under the Add to Work button on the share sheet's floor, and that button's accessibility hint — privacy reassurance for an inert Work capture",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Nothing is sent to AI"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不会发送任何内容给 AI"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nada se envía a la IA"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AIには何も送信されません"
           }
         }
       }

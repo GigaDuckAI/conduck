@@ -3,26 +3,10 @@
 // Conduck
 // SharePresentationAnchor.swift
 //
-// A platform view, parked in a SwiftUI surface, that the system's own share
-// UI can be pointed AT.
-//
-// WHY IT HAS TO EXIST. Both platforms' share UI is anchored to an `NSView` /
-// `UIView`, not to a SwiftUI node: `NSSharingServicePicker.show(relativeTo:of:)`
-// takes the view it pops out of, and `UIActivityViewController` on iPad reads
-// its popover anchor from `sourceView`/`sourceRect` and TRAPS when it has
-// neither. SwiftUI hands out no such view, so one is installed deliberately.
-//
-// WHY A REGISTRY. Work can put a second surface on screen over the desk — the
-// image gallery is a sheet — and a share fired from inside it must anchor
-// inside it, not to a view the sheet is covering.
-//
-// THE ORDERING RULE, AND WHY IT IS ATTACHMENT AND NOT UPDATE. The winner is the
-// most recently ATTACHED TO A WINDOW anchor, and ordinary SwiftUI updates do
-// not change that order. Promoting on update instead would mean any redraw of
-// the desk underneath — a board refresh, a capture landing, a hover — silently
-// moved the anchor out from under an open gallery, and the next share would pop
-// out of the surface the person is not looking at. Attachment is the event that
-// actually says "this surface came on screen"; an update says nothing at all.
+// Review requests need the window containing the visible chat. A background
+// platform view supplies that identity without relying on a global window.
+// A SwiftUI rebuild can briefly mount two views. The latest one attached to
+// a window wins, and an ordinary redraw must never steal the anchor.
 
 #if !os(watchOS)
 
@@ -50,20 +34,9 @@ final class SharePresentationAnchor {
 
     init() {}
 
-    /// The view a share should pop out of: the most recently attached anchor
-    /// still in a window. Nil means no surface is mounted, and the caller must
-    /// refuse rather than present from nowhere.
+    /// Return nil until a host has actually entered a window.
     var presentationView: SharePlatformView? {
         registrations.reversed().compactMap(\.view).first { $0.window != nil }
-    }
-
-    /// A small rect in the middle of the anchor. The share UI is deliberately
-    /// NOT given an arrow direction on iPad (`permittedArrowDirections = []`),
-    /// because this anchor is the surface rather than the tapped control — an
-    /// arrow would point at nothing.
-    var presentationRect: CGRect {
-        guard let view = presentationView else { return .zero }
-        return CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
     }
 
     /// A surface mounted its anchor. IDEMPOTENT, and deliberately not a
@@ -89,12 +62,8 @@ final class SharePresentationAnchor {
         registrations.append(Registration(view: view))
     }
 
-    func unregister(_ view: SharePlatformView) {
-        registrations.removeAll { $0.view === view || $0.view == nil }
-    }
-
     /// Drop entries whose view is gone, so the list cannot grow across a
-    /// lifetime of sheet presentations.
+    /// lifetime of scene updates.
     private func prune() {
         registrations.removeAll { $0.view == nil }
     }
@@ -144,9 +113,7 @@ extension SharePresentationAnchorView: UIViewRepresentable {
         makeAnchorView()
     }
 
-    /// Membership only — never order. See the ordering rule in this file's
-    /// header: promoting here is what let a redraw of the desk steal the anchor
-    /// from an open gallery.
+    /// Updates keep an anchor registered without changing its priority.
     func updateUIView(_ uiView: SharePresentationAnchorPlatformView, context: Context) {
         uiView.anchor = anchor
         anchor.register(uiView)
@@ -166,7 +133,7 @@ extension SharePresentationAnchorView: NSViewRepresentable {
 #endif
 
 extension View {
-    /// Park a share anchor in this surface. It goes in the BACKGROUND so it
+    /// Park a window anchor in this surface. It goes in the BACKGROUND so it
     /// takes the surface's own frame without changing the layout of anything
     /// drawn in front of it.
     func sharePresentationAnchor(_ anchor: SharePresentationAnchor) -> some View {

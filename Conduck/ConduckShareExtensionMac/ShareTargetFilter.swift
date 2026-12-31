@@ -68,11 +68,8 @@ enum ShareTargetFilter {
         !snapshotDecoded
     }
 
-    /// A decoded snapshot with no configured gateway and no recent chat is told
-    /// in one line rather than offered a send that the drainer would refuse.
-    /// "Available", not "set up": an empty roster is also what a stale snapshot
-    /// reads. Add to Work is an action on the sheet's floor, outside this rule,
-    /// so the line never leaves the person with nowhere to go.
+    /// A snapshot can be stale. Send the person back to the main app for
+    /// setup only if it supplied a roster with no usable destination.
     static func showsNoAILine(snapshotDecoded: Bool, gatewayCount: Int, recentCount: Int) -> Bool {
         snapshotDecoded && gatewayCount == 0 && recentCount == 0
     }

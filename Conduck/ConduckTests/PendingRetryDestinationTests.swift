@@ -32,74 +32,6 @@ final class PendingRetryDestinationTests: XCTestCase {
         XCTAssertEqual(decoded.resolvedDestination, .chat)
     }
 
-    /// The shape a shipped build writes today. Every field after it is
-    /// optional, so a recording parked by that build and picked up by a newer
-    /// one still decodes — and decodes to the CONSERVATIVE answers: no words
-    /// recovered, and no verdict about whether its recording ever reached the
-    /// desk.
-    private struct SevenFieldMetadata: Codable {
-        let id: UUID
-        let createdAt: Date
-        let audioFileURL: URL
-        let preferredLanguage: String?
-        let attemptCount: Int
-        let lastErrorCode: Int?
-        let destination: PendingRetryDestination?
-    }
-
-    func testAShippedWorkRecordDecodesWithNoWordsAndNoPublicationVerdict() throws {
-        let shipped = SevenFieldMetadata(
-            id: UUID(),
-            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
-            audioFileURL: URL(fileURLWithPath: "/tmp/work.m4a"),
-            preferredLanguage: nil,
-            attemptCount: 1,
-            lastErrorCode: 20,
-            destination: .work
-        )
-
-        let decoded = try JSONDecoder().decode(
-            PendingRetryMetadata.self,
-            from: JSONEncoder().encode(shipped)
-        )
-
-        XCTAssertEqual(decoded.resolvedDestination, .work)
-        XCTAssertNil(
-            decoded.transcript,
-            "no words were recorded, so a recovery must transcribe rather than attach nothing"
-        )
-        XCTAssertNil(
-            decoded.publicationState,
-            """
-            Nil is UNKNOWN, and a recovery must not read it as either verdict: \
-            republishing on an unknown would resurrect a card the person \
-            deleted while recognition was in flight.
-            """
-        )
-    }
-
-    func testTheRecoveryFieldsSurviveTheirOwnRoundTrip() throws {
-        let metadata = PendingRetryMetadata(
-            id: UUID(),
-            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
-            audioFileURL: URL(fileURLWithPath: "/tmp/work.m4a"),
-            preferredLanguage: nil,
-            attemptCount: 1,
-            lastErrorCode: AppError.workDeskWriteFailed.errorCode,
-            destination: .work,
-            transcript: "the ferry leaves at seven",
-            publicationState: .phaseOneFailed
-        )
-
-        let decoded = try JSONDecoder().decode(
-            PendingRetryMetadata.self,
-            from: JSONEncoder().encode(metadata)
-        )
-
-        XCTAssertEqual(decoded.transcript, "the ferry leaves at seven")
-        XCTAssertEqual(decoded.publicationState, .phaseOneFailed)
-    }
-
     /// The extension is read off the BYTES. Both lanes park compressed audio
     /// and compression can return WAV, so a fixed `.m4a` name tells a stricter
     /// provider something untrue about its own input.
@@ -115,27 +47,6 @@ final class PendingRetryDestinationTests: XCTestCase {
         )
     }
 
-    func testWorkDestinationRoundTripsWithStableCaptureIdentity() throws {
-        let id = UUID()
-        let metadata = PendingRetryMetadata(
-            id: id,
-            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
-            audioFileURL: URL(fileURLWithPath: "/tmp/work.m4a"),
-            preferredLanguage: nil,
-            attemptCount: 1,
-            lastErrorCode: 75,
-            destination: .work
-        )
-
-        let decoded = try JSONDecoder().decode(
-            PendingRetryMetadata.self,
-            from: JSONEncoder().encode(metadata)
-        )
-
-        XCTAssertEqual(decoded.id, id)
-        XCTAssertEqual(decoded.resolvedDestination, .work)
-    }
-
     // MARK: - The per-entry record beside the bytes
 
     /// The record's own wire shape. Its whole job is to describe a capture
@@ -146,13 +57,11 @@ final class PendingRetryDestinationTests: XCTestCase {
         let metadata = PendingRetryMetadata(
             id: UUID(),
             createdAt: Date(timeIntervalSince1970: 1_700_000_000),
-            audioFileURL: URL(fileURLWithPath: "/tmp/work.m4a"),
+            audioFileURL: URL(fileURLWithPath: "/tmp/chat.m4a"),
             preferredLanguage: "et",
             attemptCount: 4,
-            lastErrorCode: AppError.workDeskWriteFailed.errorCode,
-            destination: .work,
-            transcript: "the ferry leaves at seven",
-            publicationState: .phaseOneFailed
+            lastErrorCode: 75,
+            destination: .chat
         )
         let lease = PendingRetryLease(
             token: UUID(),
@@ -165,8 +74,7 @@ final class PendingRetryDestinationTests: XCTestCase {
         )
 
         XCTAssertEqual(decoded.metadata.id, metadata.id)
-        XCTAssertEqual(decoded.metadata.transcript, "the ferry leaves at seven")
-        XCTAssertEqual(decoded.metadata.publicationState, .phaseOneFailed)
+        XCTAssertEqual(decoded.metadata.lastErrorCode, 75)
         XCTAssertEqual(decoded.metadata.preferredLanguage, "et")
         XCTAssertEqual(decoded.metadata.attemptCount, 4)
         XCTAssertEqual(decoded.lease?.token, lease.token)
@@ -216,7 +124,6 @@ final class PendingRetryDestinationTests: XCTestCase {
 
         XCTAssertEqual(PendingRetryFiles.sidecarID(PendingRetryFiles.sidecar(id)), id)
         XCTAssertEqual(PendingRetryFiles.tombstoneID(PendingRetryFiles.tombstone(id)), id)
-        XCTAssertEqual(PendingRetryFiles.workImageID(PendingRetryFiles.workImage(id)), id)
         for destination in PendingRetryDestination.allCases {
             let parsed = PendingRetryFiles.audioID(PendingRetryFiles.audio(id, destination))
             XCTAssertEqual(parsed?.id, id)
@@ -240,7 +147,6 @@ final class PendingRetryDestinationTests: XCTestCase {
         XCTAssertNil(PendingRetryFiles.audioID(name))
         XCTAssertNil(PendingRetryFiles.sidecarID(name))
         XCTAssertNil(PendingRetryFiles.tombstoneID(name))
-        XCTAssertNil(PendingRetryFiles.workImageID(name))
         XCTAssertFalse(
             PendingRetryFiles.isRetryFile(name),
             "a sweep that could reach it would delete a recording no entry can name"
@@ -248,15 +154,6 @@ final class PendingRetryDestinationTests: XCTestCase {
         XCTAssertFalse(
             PendingRetryFiles.isRetryFile(PendingRetryFiles.lockName),
             "and neither may a sweep reach the lock every process serializes on"
-        )
-    }
-
-    @MainActor
-    func testInAppRecorderDefaultsToChatAndWorkCaptureOptsIntoWork() {
-        XCTAssertEqual(InAppAudioRecorder().retryDestination, .chat)
-        XCTAssertEqual(
-            InAppAudioRecorder(retryDestination: .work).retryDestination,
-            .work
         )
     }
 }

@@ -11,9 +11,7 @@
 // could transcribe the same one; the macOS window returned to `.idle` after
 // finishing the newest, and `.error` is the only state its popover draws a
 // Retry control in, so everything behind that capture became unreachable until
-// an unrelated capture failed; and an exempt Work capture — one the desk never
-// accepted, which nothing expires — had no way out but discarding every parked
-// recording from Settings.
+// an unrelated capture failed.
 //
 // TWO KINDS OF CHECK, because neither reaches the other's half:
 //
@@ -30,7 +28,7 @@
 //     Same technique and same helpers as `HeadlessRefusalLaneDriftGuardTests`.
 //
 // The legacy-caller census is the load-bearing source check. Every lease-BLIND
-// operation it names — `clear(ifCurrentID:)`, `recordPublicationState(id:)` and
+// operation it names — `clear(ifCurrentID:)` and
 // `updateAttemptIfCurrent(id:)` — reached zero callers and no longer exists on
 // the store; `load()` survives only as the control the durability cases measure
 // `claimNext` against, and no production file may reach it either. The rows stay
@@ -79,10 +77,10 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
     /// after a terminal finish, which is the state its popover draws no audio
     /// Retry in. Nothing here could be spelled against it.
     func testFinishingOneOfTwoLeavesTheSurfaceRetryCapableWithTheCountDecremented() async throws {
-        let older = Self.metadata(at: Date().addingTimeInterval(-120), destination: .work)
-        let newer = Self.metadata(at: Date(), destination: .work)
-        try await store.save(audioData: Data("older".utf8), metadata: older, workImageData: nil)
-        try await store.save(audioData: Data("newer".utf8), metadata: newer, workImageData: nil)
+        let older = Self.metadata(at: Date().addingTimeInterval(-120), destination: .chat)
+        let newer = Self.metadata(at: Date(), destination: .chat)
+        try await store.save(audioData: Data("older".utf8), metadata: older)
+        try await store.save(audioData: Data("newer".utf8), metadata: newer)
 
         let claimed = await store.claimNext()
         let offered = try XCTUnwrap(claimed, "two captures are waiting")
@@ -117,8 +115,8 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
     /// `ContentView.attemptPendingRetry` and `DictationService.attemptRetry`
     /// that leaves the capture waiting reaches `release`.
     func testAReleasedCaptureIsOfferedAgainAtOnceAndIsStillCounted() async throws {
-        let waiting = Self.metadata(destination: .chat)
-        try await store.save(audioData: Data("waiting".utf8), metadata: waiting, workImageData: nil)
+        let waiting = Self.metadata()
+        try await store.save(audioData: Data("waiting".utf8), metadata: waiting)
 
         let firstClaim = await store.claimNext()
         let first = try XCTUnwrap(firstClaim)
@@ -142,8 +140,8 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
     /// finds nothing. A surface that dropped the release on one of its refusal
     /// paths would strand its own recording exactly this way.
     func testAnUnreleasedReservationLeavesACaptureCountedButUnclaimable() async throws {
-        let waiting = Self.metadata(destination: .chat)
-        try await store.save(audioData: Data("waiting".utf8), metadata: waiting, workImageData: nil)
+        let waiting = Self.metadata()
+        try await store.save(audioData: Data("waiting".utf8), metadata: waiting)
 
         let held = await store.claimNext()
         _ = try XCTUnwrap(held)
@@ -160,21 +158,16 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
     // MARK: - Discard (O-16)
 
     /// The discard affordance, behaviourally: it takes the capture the card is
-    /// offering and removes EXACTLY that one — its record, its recording and its
-    /// screenshot — leaving every other waiting capture byte-identical.
+    /// offering and removes its record and recording alone.
     ///
     /// `clear()` (discard everything) is the operation this must not be: it
     /// would also delete a capture another surface is in the middle of
     /// finishing, and the person asked to be rid of one recording.
     func testDiscardingTheOfferedCaptureRemovesExactlyThatOne() async throws {
-        let keep = Self.metadata(at: Date().addingTimeInterval(-120), destination: .work)
-        let discard = Self.metadata(at: Date(), destination: .work)
-        try await store.save(audioData: Data("keep".utf8), metadata: keep, workImageData: nil)
-        try await store.save(
-            audioData: Data("discard".utf8),
-            metadata: discard,
-            workImageData: Data("picture".utf8)
-        )
+        let keep = Self.metadata(at: Date().addingTimeInterval(-120), destination: .chat)
+        let discard = Self.metadata(at: Date(), destination: .chat)
+        try await store.save(audioData: Data("keep".utf8), metadata: keep)
+        try await store.save(audioData: Data("discard".utf8), metadata: discard)
 
         let claimed = await store.claimNext()
         let offered = try XCTUnwrap(claimed)
@@ -192,23 +185,15 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
         XCTAssertFalse(
             FileManager.default.fileExists(
                 atPath: container.appendingPathComponent(
-                    PendingRetryFiles.audio(discard.id, .work)
+                    PendingRetryFiles.audio(discard.id, .chat)
                 ).path
             ),
             "the discarded recording is gone from the device"
         )
-        XCTAssertFalse(
-            FileManager.default.fileExists(
-                atPath: container.appendingPathComponent(
-                    PendingRetryFiles.workImage(discard.id)
-                ).path
-            ),
-            "and so is its screenshot"
-        )
         XCTAssertTrue(
             FileManager.default.fileExists(
                 atPath: container.appendingPathComponent(
-                    PendingRetryFiles.audio(keep.id, .work)
+                    PendingRetryFiles.audio(keep.id, .chat)
                 ).path
             ),
             "the recording nobody discarded is untouched"
@@ -237,23 +222,13 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
             "PendingRetryStore.shared.load()": [],
             "retryLane.load()": [],
 
-            // Finish a capture without holding it. Zero callers: the three
-            // arming lanes — `PendingRetryGuard`, `InAppAudioRecorder` and the
-            // Shortcuts intent — reserve the capture they minted with
-            // `claim(id:duration:)` and finish it through `clear(_ claim:)`.
-            // The operation itself is gone; the row keeps the shape from coming
-            // back under its old name.
+            // A capture can be finished only by its current holder.
             "clear(ifCurrentID:": [],
 
             // Count an attempt against a capture without holding it. The
             // operation itself is gone; this row keeps the shape from coming
             // back under its old name.
             "updateAttemptIfCurrent(": [],
-
-            // Write a verdict about a capture without holding it. Gone for the
-            // same reason: the intent process holds a reservation over the
-            // capture it minted, so its verdict is token-checked.
-            "recordPublicationState(id:": [],
         ]
 
         var actual: [String: Set<String>] = expected.mapValues { _ in [] }
@@ -301,20 +276,18 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
         // The needles are matched against whitespace-collapsed, comment-stripped
         // text, so a call broken across lines still reads as one.
         let sample = Self.callText(RefusalLaneSource.stripComments("""
-        _ = await PendingRetryStore.shared.recordPublicationState(
-            id: captureID,
-            transcript: nil,
-            publicationState: .published
+        _ = await PendingRetryStore.shared.clear(
+            ifCurrentID: captureID
         )
         """))
-        XCTAssertTrue(sample.contains("recordPublicationState(id:"))
+        XCTAssertTrue(sample.contains("clear(ifCurrentID:"))
         // …and the CLAIM form is not mistaken for it.
         let claimForm = Self.callText(RefusalLaneSource.stripComments("""
-        _ = await queue.recordPublicationState(
-            claim, transcript: nil, publicationState: .published
+        _ = await queue.clear(
+            claim
         )
         """))
-        XCTAssertFalse(claimForm.contains("recordPublicationState(id:"))
+        XCTAssertFalse(claimForm.contains("clear(ifCurrentID:"))
     }
 
     // MARK: - The surfaces' shape
@@ -400,12 +373,8 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
     /// One capture's verdict may not withhold Retry from the queue behind it.
     ///
     /// The store answers with ONE code — the newest entry's — and the card that
-    /// reads it speaks for every capture waiting. The relay parks exactly the
-    /// entry that makes the difference visible: a published Work recording whose
-    /// words a missing key refused, which is terminal (23), arriving on top of a
-    /// Chat capture a reconnect would send. Deriving the button from that code
-    /// took Retry off the whole card — and never gave it back, because the
-    /// persisted code reads terminal again however the key was restored.
+    /// reads it speaks for every capture waiting. A missing key on the newest
+    /// capture should not block retries of an older connection failure.
     ///
     /// BEHAVIOURAL for the premise (the store really does answer for the newest
     /// alone, and that answer really is terminal) and SOURCE for the rule, since
@@ -418,12 +387,11 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
         )
         let newer = Self.metadata(
             at: Date(),
-            destination: .work,
-            lastErrorCode: AppError.sttMissingAPIKey.errorCode,
-            publicationState: .published
+            destination: .chat,
+            lastErrorCode: AppError.sttMissingAPIKey.errorCode
         )
-        try await store.save(audioData: Data("older".utf8), metadata: older, workImageData: nil)
-        try await store.save(audioData: Data("newer".utf8), metadata: newer, workImageData: nil)
+        try await store.save(audioData: Data("older".utf8), metadata: older)
+        try await store.save(audioData: Data("newer".utf8), metadata: newer)
 
         let waiting = await store.pendingCount()
         XCTAssertEqual(waiting, 2, "both captures are waiting")
@@ -474,8 +442,7 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
     ///
     /// The observer skips two states it can read for itself, and the store
     /// announces once: nothing re-posts the change. The exits re-read the queue
-    /// for the capture they were working on, not for one CarPlay or the Watch
-    /// relay parked meanwhile — so a recording arriving while a discard
+    /// for the capture they were working on. A capture armed while a discard
     /// confirmation stood was invisible until the next lifecycle hop, which is
     /// the blindness the observer exists to close.
     func testAQueueChangeSteppedAsideForIsRememberedAndConsumed() throws {
@@ -598,8 +565,8 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
         // The COMPLETE block, not its three substrings. Each of the assertions
         // above survives a condition wrapped around the release — `if state ==
         // .recording`, say — and then a failed or cancelled Retry keeps its
-        // reservation for the whole 600-second lease while the card, the desk
-        // sheet and every Shortcut host are told the recording is busy.
+        // reservation for the whole 600-second lease while the card
+        // and every Shortcut host are told the recording is busy.
         XCTAssertTrue(
             Self.callText(retry).contains(Self.callText("""
             if await attemptRetry(claim, generation: generation) == false {
@@ -614,10 +581,8 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
     /// The card says how many are waiting and offers a confirmed way out.
     ///
     /// The count is rendered only ABOVE one: at exactly one the headline already
-    /// says a recording is waiting. The discard is confirmed because a Work
-    /// capture the desk never accepted is exempt from expiry — those bytes are
-    /// the only copy of what somebody said, and this is the one affordance that
-    /// deletes them on purpose.
+    /// says a recording is waiting. Discard requires confirmation because it
+    /// deletes the only remaining copy of a recording.
     func testTheCardShowsTheBacklogAndConfirmsTheDiscard() throws {
         let path = "Conduck/Views/Components/PendingRetryCard.swift"
         let source = try RefusalLaneSource.source(at: path)
@@ -634,60 +599,6 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
         XCTAssertTrue(source.contains("role: .destructive"))
         XCTAssertTrue(source.contains("onDiscard()"),
                       "The confirmed action no longer reaches the host, so Discard does nothing.")
-    }
-
-    /// A successful fallback is additional information about the capture just
-    /// retired. The queue's next capture still owns its count and diagnosis.
-    func testWorkFallbackNoticePreservesTheSettledBacklogAndItsDiagnosis() throws {
-        let path = "Conduck/MenuBar/DictationService.swift"
-        let source = try RefusalLaneSource.source(at: path)
-        let finish = try RefusalLaneSource.body(ofFunction: "finishWorkRetry", in: source, path: path)
-        let settle = try XCTUnwrap(finish.range(of: "await settleAfterFinishing(claim, generation: generation)"))
-        let notice = try XCTUnwrap(finish.range(of: "presentWorkRetryLocationNotice(generation: generation)"))
-        XCTAssertLessThan(settle.upperBound, notice.lowerBound)
-        XCTAssertTrue(Self.callText(finish).contains(Self.callText("""
-            if outcome.savedInAllMaterials {
-                presentWorkRetryLocationNotice(generation: generation)
-            }
-            """)))
-
-        let presentation = try RefusalLaneSource.body(
-            ofFunction: "presentWorkRetryLocationNotice", in: source, path: path
-        )
-        XCTAssertTrue(presentation.contains("guard stillCurrent(generation) else { return }"),
-                      "A cancelled recovery must not paint over a newer capture.")
-        XCTAssertTrue(Self.callText(presentation).contains(Self.callText(#"""
-            if pendingRetryCount > 0, case .error(let backlogMessage, let isRetryable) = state {
-                state = .error(message: backlogMessage + "\n" + notice, isRetryable: isRetryable)
-                return
-            }
-            """#)), "The backlog message and retryability must survive before returning.")
-        XCTAssertFalse(presentation.contains("lastError ="),
-                       "The success notice must not erase the next capture's diagnosis code.")
-        XCTAssertTrue(presentation.contains("presentRetryOutcome(notice, isRetryable: false, generation: generation)"),
-                      "A finished queue gets a success receipt without offering another retry.")
-    }
-
-    /// Missing credentials, empty STT and send refusals use this same message
-    /// field. Only the explicitly tagged successful recovery is informational.
-    func testOnlySuccessfulWorkRecoveryCanShowAStandaloneInformationalRetryNotice() throws {
-        let path = "Conduck/ContentView.swift"
-        let source = try RefusalLaneSource.source(at: path)
-        XCTAssertTrue(source.contains("else if retryShowsStandaloneNotice, let retryErrorMessage"))
-        XCTAssertFalse(source.contains("else if let retryErrorMessage"),
-                       "Ordinary errors without a queued capture must not render as success information.")
-        XCTAssertTrue(source.contains("informational: Bool = false"))
-        let present = try RefusalLaneSource.body(ofFunction: "presentRetryError", in: source, path: path)
-        XCTAssertTrue(present.contains("retryShowsStandaloneNotice = informational"),
-                      "Every new error must replace an earlier notice's informational classification.")
-        let finish = try RefusalLaneSource.body(ofFunction: "finishWorkRetry", in: source, path: path)
-        XCTAssertTrue(Self.callText(finish).contains(Self.callText("""
-            if outcome.savedInAllMaterials {
-                presentRetryError(WorkVoiceCaptureCoordinator.savedInAllMaterialsMessage, informational: true)
-            }
-            """)))
-        XCTAssertEqual(source.components(separatedBy: "informational: true").count - 1, 1,
-                       "Only the successful fallback is allowed to opt into the standalone notice.")
     }
 
     // MARK: - Fixtures
@@ -726,8 +637,7 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
     private static func metadata(
         at createdAt: Date = Date(),
         destination: PendingRetryDestination = .chat,
-        lastErrorCode: Int? = nil,
-        publicationState: PendingRetryPublicationState? = nil
+        lastErrorCode: Int? = nil
     ) -> PendingRetryMetadata {
         PendingRetryMetadata(
             id: UUID(),
@@ -736,9 +646,7 @@ final class PendingRetrySurfaceHandoffTests: XCTestCase {
             preferredLanguage: nil,
             attemptCount: 1,
             lastErrorCode: lastErrorCode,
-            destination: destination,
-            transcript: nil,
-            publicationState: publicationState
+            destination: destination
         )
     }
 }

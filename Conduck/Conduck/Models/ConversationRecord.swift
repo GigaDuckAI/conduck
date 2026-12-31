@@ -18,42 +18,6 @@
 import Foundation
 import CoreData
 
-/// Explicit provenance of a reviewed Work input. The attachment sequence names
-/// its immutable history snapshot; nil means the material's words live in the
-/// user message. This never changes where the original material is filed.
-nonisolated struct WorkDeskMaterialInput: Codable, Hashable, Sendable {
-    let materialID: UUID
-    var attachmentSequence: Int? = nil
-}
-
-/// Written with the accepted user message in one save. An empty conversation,
-/// an ordinary later send, or a process death before acceptance cannot invent
-/// usage. Kept in the shared model file so Watch clones preserve provenance too.
-nonisolated struct WorkDeskMaterialUsage: Codable, Sendable {
-    let version: Int
-    let messageID: UUID
-    let inputs: [WorkDeskMaterialInput]
-
-    init(messageID: UUID, inputs: [WorkDeskMaterialInput]) {
-        version = 1
-        self.messageID = messageID
-        var seen = Set<UUID>()
-        self.inputs = inputs.filter { seen.insert($0.materialID).inserted }
-    }
-
-    init?(json: String?) {
-        guard let data = json?.data(using: .utf8),
-              let value = try? JSONDecoder().decode(Self.self, from: data),
-              value.version == 1, !value.inputs.isEmpty,
-              value.inputs.allSatisfy({ ($0.attachmentSequence ?? 0) >= 0 }) else { return nil }
-        self = value
-    }
-
-    func encoded() throws -> String {
-        String(decoding: try JSONEncoder().encode(self), as: UTF8.self)
-    }
-}
-
 /// Snapshot of a persisted conversation thread. The `sessionID` is the
 /// LOCAL conversation identity — never sent to the gateway under client-owned
 /// history; retained for store identity + a future gateway-side
@@ -76,8 +40,6 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
     /// Note the two senses of "backend" — this is the gateway KIND, never the
     /// "no backend" privacy claim, which is about servers WE operate.
     let backend: String
-    /// Organizational membership only; never adds project content to a request.
-    let projectID: UUID?
     /// Presentation group for a Coordinator task. Each member still
     /// owns its own history and gateway. Older and ordinary chats have none.
     let coordinatorID: UUID?
@@ -183,7 +145,6 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
         tailProjection: String? = nil,
         newestSendingAt: Date? = nil,
         newestFailed: FailedTurnProjection? = nil,
-        projectID: UUID? = nil,
         coordinatorID: UUID? = nil,
         coordinatorSeal: String? = nil
     ) {
@@ -193,7 +154,6 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
         self.lastActivityAt = lastActivityAt
         self.sessionID = sessionID
         self.backend = backend
-        self.projectID = projectID
         self.coordinatorID = coordinatorID
         self.coordinatorSeal = coordinatorSeal
         self.titleSnippet = titleSnippet
@@ -217,9 +177,15 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
             ?? Date()
         self.sessionID = (managedObject.value(forKey: "sessionID") as? String) ?? ""
         self.backend = (managedObject.value(forKey: "backend") as? String) ?? ""
-        self.projectID = managedObject.entity.attributesByName["projectID"] == nil ? nil : managedObject.value(forKey: "projectID") as? UUID
-        self.coordinatorID = managedObject.entity.attributesByName["coordinatorID"] == nil ? nil : managedObject.value(forKey: "coordinatorID") as? UUID
-        self.coordinatorSeal = managedObject.entity.attributesByName["coordinatorSeal"] == nil ? nil : managedObject.value(forKey: "coordinatorSeal") as? String
+        let columns = managedObject.entity.attributesByName
+        let group = columns["coordinatorID"] == nil ? nil : managedObject.value(forKey: "coordinatorID") as? UUID
+        // Conflicting membership can only come from a malformed or partial
+        // import. Retain the group marker, so no direct send bypasses routing
+        // checks, but withhold the seal that would authorize sending history.
+        let conflict = group != nil && columns["projectID"] != nil && managedObject.value(forKey: "projectID") != nil
+        self.coordinatorID = group
+        self.coordinatorSeal = conflict || columns["coordinatorSeal"] == nil
+            ? nil : managedObject.value(forKey: "coordinatorSeal") as? String
         self.titleSnippet = managedObject.value(forKey: "titleSnippet") as? String
         // Compat flag (v4 model): nil (v3 row / partial sync) == false.
         self.hideEarlierPhotos = ((managedObject.value(forKey: "hideEarlierPhotos") as? NSNumber)?.boolValue) ?? false
@@ -270,7 +236,6 @@ struct ConversationRecord: Identifiable, Hashable, Sendable {
             tailProjection: tailProjection,
             newestSendingAt: newestSendingAt,
             newestFailed: newestFailed,
-            projectID: projectID,
             coordinatorID: coordinatorID,
             coordinatorSeal: coordinatorSeal
         )

@@ -16,7 +16,6 @@ struct CoordinatorTimeline: View {
     let onReply: (CoordinatorChat.Row) -> Void
     let onOpenTask: (UUID) -> Void
 
-    @Environment(\.workbenchDestinationIsActive) private var isActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var speaker = ThreadSpeaker(engine: ReplyVoice())
     @State private var atBottom = true
@@ -107,11 +106,10 @@ struct CoordinatorTimeline: View {
             }
         }
         .modifier(AppReviewChatActivity(
-            active: isActive, atBottom: atBottom, liveReplyID: liveReplyID,
+            atBottom: atBottom, liveReplyID: liveReplyID,
             latest: rows.last?.message, speaker: speaker
         ))
-        .appReviewBusy(isActive && (speaker.state != .idle || rows.last?.message.status == "failed"))
-        .onChange(of: isActive) { _, active in if !active && speaker.state != .idle { speaker.stop() } }
+        .appReviewBusy(speaker.state != .idle || rows.last?.message.status == "failed")
         .onDisappear { if speaker.state != .idle { speaker.stop() } }
     }
 
@@ -135,7 +133,6 @@ private struct CoordinatorBubble: View {
     let reply: () -> Void
     let openTask: () -> Void
 
-    @Environment(\.workbenchDestinationIsActive) private var isActive
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appearsActive) private var appearsActive
     @State private var copied = false
@@ -307,7 +304,7 @@ private struct CoordinatorBubble: View {
         case .paused: LocalizedStringResource("bubble.speak.resume", defaultValue: "Resume", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         }
         return MessageActionButton(accessibilityLabel: Text(label), action: {
-            guard isActive, scenePhase == .active, !SpeechExclusivity.shared.isRecordingActive else { return }
+            guard scenePhase == .active, !SpeechExclusivity.shared.isRecordingActive else { return }
             speaker.speak(message.text, messageID: message.id)
         }) {
             if playback == .loading {
@@ -361,7 +358,7 @@ private struct CoordinatorBubble: View {
     }
 
     private var visibleTail: Marker? {
-        guard visible, isActive, appearsActive, scenePhase == .active,
+        guard visible, appearsActive, scenePhase == .active,
               message.status != "failed" || deliveryVisible,
               case .valid(let tail) = TailProjection.read(row.conversation.tailProjection, lastActivityAt: row.conversation.lastActivityAt),
               tail.messageID == message.id, tail.role.rawValue == message.role else { return nil }

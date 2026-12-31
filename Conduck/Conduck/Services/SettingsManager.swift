@@ -284,19 +284,6 @@ actor SettingsManager {
         defaults.set(true, forKey: Constants.screenshotAskTipSeenKey)
     }
 
-    // MARK: - Work board tutorial one-time flag (device-local)
-
-    /// Atomically claim the introduction for the first explicit Chats → Work
-    /// switch on this device. Consume before presenting: another window or an
-    /// interrupted tour must not repeat it. The existing local flag also keeps
-    /// people who saw an earlier tutorial from being introduced again.
-    /// App-Group defaults only; this preference never enters iCloud sync.
-    func claimWorkboardTutorial() -> Bool {
-        guard !defaults.bool(forKey: Constants.workboardTutorialSeenKey) else { return false }
-        defaults.set(true, forKey: Constants.workboardTutorialSeenKey)
-        return true
-    }
-
     // MARK: - Show in Dock (macOS, device-local)
 
     /// macOS "Show in Dock" preference. ON (default) = Dock-app mode

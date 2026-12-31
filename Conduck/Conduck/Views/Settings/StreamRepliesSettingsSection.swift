@@ -66,7 +66,7 @@ struct StreamRepliesSettingsSection: View {
     private var header: some View {
         HStack(spacing: 0) {
             Text(LocalizedStringResource(
-                "settings.personalAI.streamReplies.header", defaultValue: "Chats and Work",
+                "settings.personalAI.streamReplies.header", defaultValue: "Chats",
                 locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
             InfoTipButton(tip: GatewayFieldTips.streamReplies)
                 .accessibilityIdentifier("settings.personalAI.streamReplies.info")

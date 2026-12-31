@@ -273,7 +273,7 @@ struct WatchConversationListView: View {
                         WatchConversationActivityMark(state: state)
                     }
                     Group {
-                        if Self.showsProject(for: state.activity) {
+                        if Self.showsTaskCount(for: state.activity) {
                             let count = tasks.count
                             Text(count == 1
                                 ? LocalizedStringResource("coordinator.list.oneTask", defaultValue: "1 task",
@@ -384,62 +384,16 @@ struct WatchConversationListView: View {
                 // keeps the attention glyph in the same place on every row.
                 WatchConversationActivityMark(state: state)
             }
-            HStack(spacing: 4) {
-                Text(Self.metadataText(for: state.activity, lastActivityAt: conversation.lastActivityAt))
-                    .font(.caption2)
-                    .foregroundStyle(Self.metadataTint(for: state))
-                    // ALWAYS one line: "Waiting for a reply…" is far longer than a
-                    // relative date and would wrap on a 40 mm watch, changing the
-                    // row's height the moment its state changed.
-                    .lineLimit(1)
-                    // The date is never the part that gives way: a long project
-                    // name truncates, the row's age does not.
-                    .layoutPriority(1)
-                // A Work project's thread names its project at the row's far
-                // edge of the DATE line — the same folder the phone draws, at
-                // the metadata's own size and grey, so the bold title keeps
-                // every character it had. Only while the slot shows a date:
-                // the state words need the whole line, so the project steps
-                // aside while a turn is working and returns when the reply
-                // lands, exactly as the phone row's name does. Shape and name,
-                // never Work's colour. Live projects only; a deleted project's
-                // ghost membership draws nothing. The folder is the MEMBERSHIP
-                // and the name is extra: a live title that projects away to
-                // nothing still draws the folder, so the row never loses its
-                // mark to a bad title.
-                if Self.showsProject(for: state.activity), viewModel.isInLiveProject(conversation) {
-                    let projectName = viewModel.liveProjectName(for: conversation)
-                    Spacer(minLength: 4)
-                    HStack(spacing: 2) {
-                        Image(systemName: "folder")
-                        if let projectName {
-                            Text(projectName)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                    }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(Self.projectAccessibilityLabel(projectName)))
-                }
-            }
+            Text(Self.metadataText(for: state.activity, lastActivityAt: conversation.lastActivityAt))
+                .font(.caption2)
+                .foregroundStyle(Self.metadataTint(for: state))
+                // State changes must not change row height on a small watch.
+                .lineLimit(1)
         }
     }
 
-    /// What VoiceOver says for the folder: the project by name, or membership
-    /// alone when the title projects away to nothing.
-    static func projectAccessibilityLabel(_ projectName: String?) -> LocalizedStringResource {
-        if let projectName {
-            return LocalizedStringResource("watch.row.a11y.inProject", defaultValue: "In project \(projectName)", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings
-        }
-        return LocalizedStringResource("watch.row.a11y.inUnnamedProject", defaultValue: "In a project", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)  // xcstrings
-    }
-
-    /// Whether the date slot carries the project in this state — the wrist's
-    /// copy of the phone row's rule: the settled states show a date and have
-    /// room; the working and failed states spend the line on their words.
-    static func showsProject(for activity: ConversationActivity) -> Bool {
+    /// A working or failed task needs the second line for its status.
+    static func showsTaskCount(for activity: ConversationActivity) -> Bool {
         switch activity {
         case .idle, .answeredUnseen: return true
         case .working, .failed: return false

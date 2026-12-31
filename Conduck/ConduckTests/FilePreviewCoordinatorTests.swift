@@ -4,7 +4,7 @@
 //  FilePreviewCoordinatorTests.swift
 //  ConduckTests
 //
-//  Locks the Quick Look presenter shared by the chat thread and the Work desk:
+//  Locks the Quick Look presenter used for chat attachments.
 //    • the monotonic claim — latest tap wins, so a slower load that finishes
 //      after a newer tap never steals the panel, and reclaims its own bytes
 //      instead of leaking them.

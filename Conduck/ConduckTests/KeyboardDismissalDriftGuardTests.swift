@@ -2,7 +2,7 @@
 // Conduck
 // KeyboardDismissalDriftGuardTests.swift
 //
-// Source integration guards for Chat and Work keyboard dismissal. In particular,
+// Source integration guards for Chat keyboard dismissal. In particular,
 // a new Chat renders the host's empty state WITHOUT a ConversationThreadView,
 // so guarding only the thread misses the first place a person types a draft.
 // Keep the empty-state gestures after its full-size frame and keep composers
@@ -17,7 +17,6 @@ final class KeyboardDismissalDriftGuardTests: XCTestCase {
 
     private static let modifierPath = "Conduck/Views/Components/KeyboardDismissal.swift"
     private static let threadPath = "Conduck/Views/Conversation/ConversationThreadView.swift"
-    private static let deskPath = "Conduck/Views/Workboard/WorkboardDetailView.swift"
 
     private static let modifierCall = ".dismissesKeyboardOnScrollOrTap()"
     private static let bareMode = ".scrollDismissesKeyboard("
@@ -32,14 +31,14 @@ final class KeyboardDismissalDriftGuardTests: XCTestCase {
         return count
     }
 
-    private func ownership(of needle: String, in source: String, file: StaticString = #filePath, line: UInt = #line) throws -> WorkboardSourceDirectives.Ownership {
+    private func ownership(of needle: String, in source: String, file: StaticString = #filePath, line: UInt = #line) throws -> KeyboardSourceDirectives.Ownership {
         let conditions = try XCTUnwrap(
-            WorkboardSourceDirectives.enclosingConditions(of: needle, in: source),
+            KeyboardSourceDirectives.enclosingConditions(of: needle, in: source),
             "`\(needle)` is absent from \(Self.modifierPath).",
             file: file,
             line: line
         )
-        return WorkboardSourceDirectives.ownership(of: conditions)
+        return KeyboardSourceDirectives.ownership(of: conditions)
     }
 
     // MARK: - The modifier
@@ -172,20 +171,122 @@ final class KeyboardDismissalDriftGuardTests: XCTestCase {
         )
     }
 
-    // MARK: - Work's board
+    func testPlatformOwnershipRefusesConditionsItCannotRead() {
+        XCTAssertEqual(
+            KeyboardSourceDirectives.ownership(of: ["os(iOS)"]), .exclusive(.iOS),
+            "The canonical iOS condition is no longer recognised, so every guard that asks for "
+            + "iOS-only compilation now fails on correct code."
+        )
+        XCTAssertEqual(
+            KeyboardSourceDirectives.ownership(of: [" os(macOS)  "]), .exclusive(.macOS),
+            "Surrounding whitespace defeats the reader, so a reformatted directive reads as drift."
+        )
+        XCTAssertEqual(
+            KeyboardSourceDirectives.ownership(of: []), .unconditional,
+            "A line under no directive at all no longer reads as unconditional, so the check that "
+            + "a shared modifier compiles everywhere cannot be stated."
+        )
 
-    /// The desk's ScrollView carries the modifier once, carries no bare mode,
-    /// and applies it BEFORE the inset that hosts the composer.
-    func testWorkDeskDismissalStaysInsideSourcesAndOutsideComposer() throws {
-        let host = try RefusalLaneSource.source(at: Self.deskPath)
-        let sources = try RefusalLaneSource.source(at: "Conduck/Views/Workboard/WorkDeskSourceBoard.swift")
-        let canvas = try RefusalLaneSource.source(at: "Conduck/Views/Workboard/WorkDeskCanvas.swift")
-        XCTAssertTrue(host.contains(".safeAreaInset(edge: .bottom"))
-        XCTAssertTrue(host.contains("mode: .composer"))
-        XCTAssertFalse(host.contains(Self.modifierCall), "Dismissal belongs to source content, not the composer host.")
-        XCTAssertTrue(sources.contains(Self.modifierCall), "The list must dismiss on scrolling and empty-space taps.")
-        XCTAssertTrue(canvas.contains("KeyboardDismissal.dismissKeyboard()"), "Spatial pan/tap must dismiss the capture keyboard.")
-        XCTAssertFalse(sources.contains("mode: .composer"))
-        XCTAssertFalse(canvas.contains("mode: .composer"))
+        for condition in ["!os(iOS)", "os(iOS) || os(macOS)", "!(os(macOS))", "os(visionOS)"] {
+            XCTAssertEqual(
+                KeyboardSourceDirectives.ownership(of: [condition]), .unrecognized([condition]),
+                "`#if \(condition)` reads as single-platform ownership. Negations and disjunctions "
+                + "contain the platform token while meaning the opposite or a superset of it, which "
+                + "is exactly the drift these guards exist to catch."
+            )
+        }
+        XCTAssertEqual(
+            KeyboardSourceDirectives.ownership(of: ["DEBUG", "os(iOS)"]), .unrecognized(["DEBUG", "os(iOS)"]),
+            "A canonical condition nested under a further flag reads as plain platform ownership. "
+            + "That shape ships the code to a subset of the platform — a bar that exists only in "
+            + "debug builds is not the bar this guard vouched for."
+        )
+    }
+}
+
+/// Recognize platform-only sections without treating negations as positive matches.
+enum KeyboardSourceDirectives {
+
+    /// The platform conditions these guards can read.
+    enum Platform: String, CustomStringConvertible {
+        case iOS = "os(iOS)"
+        case macOS = "os(macOS)"
+
+        var description: String { "#if \(rawValue)" }
+    }
+
+    /// What a stack of enclosing conditions means for one line.
+    enum Ownership: Equatable, CustomStringConvertible {
+        /// No directive at all — the line compiles on every platform.
+        case unconditional
+        /// One condition, and it is a canonical single-platform `#if`.
+        case exclusive(Platform)
+        /// Anything else, carried verbatim so a failure names what it refused.
+        case unrecognized([String])
+
+        var description: String {
+            switch self {
+            case .unconditional:
+                return "compiled on every platform"
+            case .exclusive(let platform):
+                return "compiled only by `\(platform)`"
+            case .unrecognized(let conditions):
+                return "compiled under `#if " + conditions.joined(separator: "` inside `#if ") + "`"
+            }
+        }
+    }
+
+    /// Platform ownership of a stack of enclosing conditions.
+    ///
+    /// A substring test cannot ask this question. `!os(iOS)` contains `os(iOS)`
+    /// and means the opposite; `os(iOS) || os(macOS)` contains it and means a
+    /// superset; an `os(iOS)` nested under some further flag contains it and
+    /// means a subset. Each of those keeps a `contains`-shaped guard green while
+    /// moving code onto a platform it does not belong on. These guards do not
+    /// evaluate boolean expressions, so rather than guess they recognise ONE
+    /// canonical spelling per platform and refuse every other shape: a condition
+    /// this helper cannot read is a guard to teach deliberately, never a pass.
+    static func ownership(of conditions: [String]) -> Ownership {
+        let normalized = conditions.map { condition in
+            condition.split(whereSeparator: { $0 == " " || $0 == "\t" }).joined(separator: " ")
+        }
+        guard !normalized.isEmpty else { return .unconditional }
+        if normalized.count == 1, let platform = Platform(rawValue: normalized[0]) {
+            return .exclusive(platform)
+        }
+        return .unrecognized(normalized)
+    }
+
+    /// The `#if` conditions active at the FIRST line containing `needle`,
+    /// outermost first — `[]` when that line is compiled unconditionally, and
+    /// `nil` when the needle is absent, which is a different failure and gets a
+    /// different message.
+    static func enclosingConditions(of needle: String, in source: String) -> [String]? {
+        var stack: [String] = []
+        for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("#if ") {
+                stack.append(String(trimmed.dropFirst(4)))
+                continue
+            }
+            if trimmed.hasPrefix("#elseif ") {
+                if !stack.isEmpty { stack.removeLast() }
+                stack.append(String(trimmed.dropFirst(8)))
+                continue
+            }
+            if trimmed == "#else" {
+                // An `#else` arm is the negation of its own `#if`, so a needle
+                // parked there must NOT read as compiled by that condition.
+                let inverted = stack.popLast().map { "!(\($0))" } ?? "!"
+                stack.append(inverted)
+                continue
+            }
+            if trimmed.hasPrefix("#endif") {
+                if !stack.isEmpty { stack.removeLast() }
+                continue
+            }
+            if line.range(of: needle) != nil { return stack }
+        }
+        return nil
     }
 }

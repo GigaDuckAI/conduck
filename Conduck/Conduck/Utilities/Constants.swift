@@ -66,33 +66,6 @@ enum Constants {
         Bundle.main.object(forInfoDictionaryKey: "ConduckCloudKitContainerID") as? String
             ?? "iCloud.\(identityNamespace)"
 
-    /// CloudKit container for the payload store — its OWN, never the one above.
-    /// Read from the `ConduckCloudKitBlobsContainerID` Info.plist key (fed by
-    /// `CONDUCK_ICLOUD_BLOBS_CONTAINER_ID`); official value
-    /// `iCloud.ai.gigaduck.agentrelay.blobs` (set-once Apple identity, frozen on
-    /// a product rename like every identifier above).
-    ///
-    /// WHY A SECOND CONTAINER. Core Data refuses to mirror two stores through
-    /// one: setting a second description carrying the same identifier raises
-    /// "Cannot assign the same iCloud Container Identifier to multiple stores"
-    /// while the container is being configured, which kills the app on launch.
-    /// The documented shape for two mirrored stores is one container each.
-    ///
-    /// Nothing about the privacy stance moves with it: both containers are the
-    /// user's own private iCloud database, there is no backend behind either,
-    /// and "Data Not Collected" holds unchanged. The Watch never lists this
-    /// container — it mounts no `Blobs` store at all, and that omission IS the
-    /// payload exclusion.
-    ///
-    /// MUST match the second
-    /// `com.apple.developer.icloud-container-identifiers` entry in BOTH
-    /// `Conduck-Official.entitlements` and `Conduck-Community.entitlements`, and
-    /// must appear in NEITHER `ConduckWatch.entitlements` nor the share
-    /// extensions' (they attach no CloudKit options).
-    nonisolated static let iCloudCloudKitBlobsContainerID =
-        Bundle.main.object(forInfoDictionaryKey: "ConduckCloudKitBlobsContainerID") as? String
-            ?? "iCloud.\(identityNamespace).blobs"
-
     /// Whether THIS process may legally construct the CloudKit container above.
     ///
     /// `CKContainer(identifier:)` RAISES — it does not throw or return nil — when
@@ -115,10 +88,6 @@ enum Constants {
     /// probe would be far worse than the unsigned-build crash this prevents, so
     /// the only path to `false` is a positive reading of its absence.
     #if os(macOS)
-    /// Whether the running process's entitlement list names `container`, under
-    /// the fail-open contract documented above. Both container probes share this
-    /// one reading so neither can be judged absent by a rule the other does not
-    /// apply.
     nonisolated private static func carriesICloudContainerEntitlement(_ container: String) -> Bool {
         guard let task = SecTaskCreateFromSelf(nil) else { return true }
         var probeError: Unmanaged<CFError>?
@@ -141,24 +110,8 @@ enum Constants {
 
     nonisolated static let hasICloudContainerEntitlement: Bool =
         carriesICloudContainerEntitlement(iCloudCloudKitContainerID)
-
-    /// Whether THIS process may legally mirror the payload store through
-    /// `iCloudCloudKitBlobsContainerID`, on the same fail-open terms: only a
-    /// SUCCESSFUL read of an entitlement list that omits the blobs container
-    /// returns false.
-    ///
-    /// It is a separate reading because the two containers are provisioned
-    /// separately — a signed build can carry the conversations container and
-    /// not the payload one, which is exactly the state between adding this
-    /// container to the app and creating it in the developer portal. That build
-    /// mounts the payload store LOCAL-ONLY rather than crashing, so a container
-    /// that does not exist yet costs the user their payload sync and nothing
-    /// else.
-    nonisolated static let hasICloudBlobsContainerEntitlement: Bool =
-        carriesICloudContainerEntitlement(iCloudCloudKitBlobsContainerID)
     #else
     nonisolated static let hasICloudContainerEntitlement = true
-    nonisolated static let hasICloudBlobsContainerEntitlement = true
     #endif
 
     // MARK: - Request Configuration
@@ -265,15 +218,6 @@ enum Constants {
     /// App Groups UserDefaults, NOT iCloud-synced — a per-machine "you've seen the
     /// hint" flag.
     static let screenshotAskTipSeenKey = "screenshot_ask_tip_seen"
-
-    /// Device-local claim for the introduction on the first Chats → Work
-    /// selection. App-Group defaults only: each device has different capture
-    /// controls and gets its own introduction. Existing acknowledgments of an
-    /// older guide also suppress it. Never reset or include in iCloud sync.
-    static let workboardTutorialSeenKey = "workboard_tutorial_seen"
-
-    /// Device-local board presentation; card order continues to sync normally.
-    static let workboardLayoutKey = "workboard_layout"
 
     /// macOS-only, device-local: the Diagnostics relevance gate for the Screen
     /// Recording capability row. Written by the capture preflight
@@ -2214,45 +2158,6 @@ enum Constants {
     /// they never drift. `nonisolated` for the same cross-actor reason as
     /// `sharedInboxDirectoryName` (the writer actor reads it off the main actor).
     nonisolated static let shareTargetsSnapshotFileName = "share-targets.json"
-
-    // MARK: - Work desk
-
-    /// The one Work desk every capture lands on. Work is a single surface, so
-    /// the row that owns every material has a compile-time identity instead of
-    /// a minted one: a capture from a headless intent, the Watch, or the share
-    /// inbox can name the desk without first reading the store, and a replay
-    /// after a crash names the same desk it named before. CloudKit can import
-    /// several physical rows under this id; the board unions their materials
-    /// and never deletes a row, so a duplicate is invisible rather than lossy.
-    ///
-    /// `nonisolated` because the store and drainer actors resolve the desk off
-    /// the main actor. `Constants.swift` is a member of the Watch target too, so
-    /// every surface reads this value rather than a copy.
-    nonisolated static let workboardDeskItemID =
-        UUID(uuidString: "DE5C0000-0000-4000-A000-000000000001")!
-
-    /// Largest material payload (bytes) that rides private CloudKit as a synced
-    /// blob. Anything above stays in the device-local vault and offers reattach.
-    ///
-    /// Deliberately below the only published CKAsset figure — an archived 50 MB
-    /// Web Services limit — because Apple documents no current maximum for a
-    /// native `CKAsset`. Tunable: raise it only on real-device evidence that
-    /// larger blobs export and import reliably, never on inference.
-    nonisolated static let workboardSyncCeilingBytes: Int64 = 30 * 1024 * 1024
-
-    /// Long-edge cap, in pixels, of the copy an image card keeps. Every image
-    /// that lands on the desk is normalised to this size by the desk write
-    /// (`WorkMaterialImagePolicy`), so a card costs the person's iCloud quota
-    /// once at vision size rather than at a screenshot's full backing scale.
-    ///
-    /// Gateway parity on purpose: it equals `ImageProcessor.defaultMaxPixel`,
-    /// the size a chat turn sends inline, so Work holds exactly what an AI
-    /// would have been shown. Written as a literal rather than as that
-    /// reference because this file is compiled into the Watch target, where
-    /// `ImageProcessor` does not exist; `ConduckTests` pins the two equal.
-    /// Raising it is a storage-and-sync decision (every card's bytes ride the
-    /// person's own CloudKit), and this is the one place that decision lives.
-    nonisolated static let workboardImageMaxPixel = 1568
 
     // MARK: - KVS Schema (diagnostic only)
 

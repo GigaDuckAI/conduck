@@ -18,9 +18,8 @@
 //     The lanes are independent: browsing or typing in the window NEVER
 //     retargets where the next hotkey capture lands, and a quick capture
 //     never yanks the window off the thread the user is reading.
-//     Project threads borrow that same registry through explicit Work leases;
-//     those leases retain their state without changing either display lane or
-//     claiming that a backgrounded window has been read.
+//     Coordinator tasks borrow the same registry through explicit leases so
+//     they can share the active sender and Stop without taking over a lane.
 //
 // On STT success `DictationService.onTranscript` fires → the coordinator
 // consumes the capture-time `QuickDestinationSnapshot` (NOT a fresh resolve —
@@ -92,17 +91,6 @@ struct QuickDestinationSnapshot: Equatable {
         case .explicitConversation: return false
         }
     }
-}
-
-struct MenuBarWorkCaptureFeedback: Identifiable, Equatable {
-    /// `queued` is `saved`'s honest half-step: the envelope is durable, so the
-    /// note cannot be lost, but the import that puts a CARD on the desk has not
-    /// happened yet — so the row may not offer to go and look at one.
-    enum Kind { case saved, queued, failed }
-
-    let id = UUID()
-    let kind: Kind
-    let message: String
 }
 
 // MARK: - Menu-bar attention (derived, never accumulated)
@@ -215,19 +203,6 @@ final class MenuBarCoordinator {
     /// Audio → STT engine. Its `onTranscript` hook is wired to `handleTranscript`.
     let dictationService: DictationService
 
-    /// The Work lane's own recorder, frozen to `.work` recovery routing when it
-    /// is created so a retry hours later can never cross into an agent send
-    /// path. ONE instance for the app's lifetime, held here rather than in the
-    /// popover's view state, because the popover's hosted SwiftUI view is torn
-    /// down while the mic is live — a view-owned recorder would be unstoppable
-    /// the moment somebody clicked away.
-    ///
-    /// It is a SECOND recorder beside `dictationService` on purpose: the two
-    /// lanes publish to different places and recover through different queues,
-    /// and the microphone lease — not a shared object — is what keeps them from
-    /// running at once.
-    let workVoiceRecorder = InAppAudioRecorder(retryDestination: .work)
-
     /// Conversation store seam — production keeps `.shared`; tests inject an
     /// isolated `ConversationStore(inMemory: true)` (the unsigned test host
     /// CRASHES on the shared CloudKit-backed container's first touch — no
@@ -240,13 +215,8 @@ final class MenuBarCoordinator {
     /// It exists because the send itself cannot be driven here: `sendUserTurn`
     /// writes its optimistic bubble to `ConversationStore.shared`, and the
     /// unsigned test host crashes on that container's first touch — the same
-    /// constraint the store seam above answers. That leaves the strongest rule
-    /// on this path unwatched, and it is a NEGATIVE one: a ⌃⌘W screenshot never
-    /// rides a gateway turn. A negative is only worth asserting where the
-    /// forbidden value was actually available to be taken, so it cannot be
-    /// checked after the turn instead — the exit path nils both image slots
-    /// whatever happened, and would read the same for an image that was copied
-    /// onto the wire as for one that was never touched.
+    /// constraint the store seam above answers. Inspect the attachment list
+    /// before the send clears the screenshot slot.
     @ObservationIgnored var onQuickTurnAttachments: (([PendingAttachment]) -> Void)?
 
     // MARK: - VM registry + lanes
@@ -262,12 +232,9 @@ final class MenuBarCoordinator {
     /// `@ObservationIgnored` — views observe the lanes, not the map.
     @ObservationIgnored private var vmRegistry: [UUID: ConversationDetailViewModel] = [:]
 
-    /// Each Work host owns its own lease token. Several project surfaces or a
-    /// preparation and its opened thread can retain the same conversation, and
-    /// releasing one must not evict the VM another still presents. Visibility
-    /// is deliberately separate: losing window focus changes attention markers,
-    /// not the identity of a conversation's in-flight state machine.
-    @ObservationIgnored private var workViewModelOwners: [UUID: UUID] = [:]
+    /// Each Coordinator task holds its own token. Losing focus can change
+    /// attention markers, but must never evict a live turn's sender.
+    @ObservationIgnored private var coordinatorViewModelOwners: [UUID: UUID] = [:]
 
     /// The popover's quick-capture lane. Nil until the first capture (or a
     /// launch resolve) binds a conversation; the popover renders an empty/start
@@ -323,31 +290,31 @@ final class MenuBarCoordinator {
 
     /// Borrow the coordinator's existing VM without binding either display
     /// lane. Reusing an owner atomically transfers its lease to the new ID.
-    func retainWorkViewModel(for conversationID: UUID, ownerID: UUID) -> ConversationDetailViewModel {
+    func retainCoordinatorViewModel(for conversationID: UUID, ownerID: UUID) -> ConversationDetailViewModel {
         let vm = viewModel(for: conversationID)
-        workViewModelOwners[ownerID] = conversationID
+        coordinatorViewModelOwners[ownerID] = conversationID
         sweepRegistry()
         return vm
     }
 
     /// End precisely this host's borrow. An accepted in-flight send keeps its
-    /// existing registry protection after the project host disappears.
-    func releaseWorkViewModel(ownerID: UUID) {
-        guard workViewModelOwners.removeValue(forKey: ownerID) != nil else { return }
+    /// existing registry protection after the Coordinator host disappears.
+    func releaseCoordinatorViewModel(ownerID: UUID) {
+        guard coordinatorViewModelOwners.removeValue(forKey: ownerID) != nil else { return }
         sweepRegistry()
     }
 
-    /// Drop registry entries no lane or Work lease references — EXCEPT mid-turn VMs
+    /// Drop registry entries no lane or Coordinator lease references — EXCEPT mid-turn VMs
     /// (`isAwaitingReply`): their in-flight `Task` must stay reachable so a
     /// later re-bind reattaches the live state machine instead of re-minting a
     /// dead-spinner duplicate. Called on every bind + at the end of each
     /// hand-off so the map can't grow unbounded across a long session.
     private func sweepRegistry() {
-        let workIDs = Set(workViewModelOwners.values)
+        let coordinatorIDs = Set(coordinatorViewModelOwners.values)
         vmRegistry = vmRegistry.filter { id, vm in
             vm === quickViewModel || vm === windowViewModel
                 || vm === popoverOverrideViewModel || vm.isAwaitingReply
-                || workIDs.contains(id)
+                || coordinatorIDs.contains(id)
         }
     }
 
@@ -768,7 +735,7 @@ final class MenuBarCoordinator {
     /// it still points at `id` — a sidebar thread switch can mount the NEW
     /// thread's reporter before the OLD one's `.onDisappear` runs, and an
     /// unconditional nil would wipe the fresh report. Owner identity also
-    /// distinguishes Chats and Work when both have the same conversation open.
+    /// distinguishes two reporters presenting the same thread.
     func clearWindowVisibleConversation(ifCurrent id: UUID, ownerID: UUID? = nil) {
         guard windowVisibleConversationID == id, windowVisibilityOwnerID == ownerID else { return }
         windowVisibleConversationID = nil
@@ -817,47 +784,10 @@ final class MenuBarCoordinator {
     private(set) var menuBarInputMode: MenuBarInputMode =
         SettingsManager.menuBarInputModeAtLaunch()
 
-    /// The text-mode popover's compositions — one for Chat, one for Work, and
-    /// which of them the compose surface is editing. COORDINATOR-owned (not view
-    /// `@State`) so they survive popover teardown by construction — an
-    /// outside-click (the IMPLICIT dismiss) keeps the user's words, while Esc /
-    /// the explicit Cancel controls discard them (`cancelActiveCapture`).
-    ///
-    /// The AIM lives here with the words, and that is the whole point of the
-    /// type: a Work flag cleared on close would leave the private sentence
-    /// behind for Chat's Return to pick up on the next ⌘⇧1 summon.
-    private(set) var compose = MenuBarComposeState()
-
-    /// The CHAT composition. `sendQuickTypedDraft()` clears it atomically with
-    /// `turnStarting` in one MainActor turn (the no-stale-frame contract). The
-    /// popover binds it via `@Bindable`.
-    var quickDraft: String {
-        get { compose.chatText }
-        set { compose.chatText = newValue }
-    }
-
-    /// The WORK composition — what ⌃⌘W's compose surface edits. It is a
-    /// separate slot rather than a label on the Chat draft so the words meant
-    /// for the desk are never sitting in the field a single Return would send
-    /// to a gateway.
-    var quickWorkDraft: String {
-        get { compose.workText }
-        set { compose.workText = newValue }
-    }
-
-    /// Which composition the compose surface is showing. Read by the popover to
-    /// pick its header, its commit action, and whether the Ask affordance is
-    /// drawn at all.
-    var composeTarget: MenuBarComposeTarget { compose.target }
-
-    private(set) var isSavingQuickDraftToWork = false
-    var quickWorkCaptureFeedback: MenuBarWorkCaptureFeedback?
-
-    /// Whether the "Added to Work" acknowledgement (or its failure twin) is on
-    /// screen. Part of the contract `MenuBarController` drives the ⌃⌘W lane
-    /// through: a press that resolved into a banner has something to show, so
-    /// the popover it opened must not be treated as empty.
-    var workCaptureFeedbackIsShowing: Bool { quickWorkCaptureFeedback != nil }
+    /// Kept across click-away dismissals. A send consumes the draft in the
+    /// same MainActor turn that sets `turnStarting`; an explicit cancellation
+    /// discards the draft when the composer is visible.
+    var quickDraft = ""
 
     /// TEXT-mode compose state that must survive a dismissal: a staged ⌘⇧2
     /// screenshot, or (text mode only) a non-empty draft. Gates the explicit-
@@ -871,15 +801,6 @@ final class MenuBarCoordinator {
         if pendingCaptureImage != nil { return true }
         return menuBarInputMode == .text
             && !quickDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    /// The Work-only compose surface's own commit gate. Deliberately separate
-    /// from `hasComposeState`, which also decides whether a destination PICK
-    /// survives a dismissal: the Work lane has no destination to pin, so a Work
-    /// composition must not keep an unrelated gateway choice alive.
-    var hasWorkComposeState: Bool {
-        pendingWorkCaptureImage != nil
-            || !quickWorkDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// The gateway the Conversations *window*'s title picker chose for the NEXT
@@ -926,61 +847,6 @@ final class MenuBarCoordinator {
     /// empty/failed STT RETAINS it so the popover's recovery UI can offer
     /// Retry-Voice / Type-Instead / Discard.
     private(set) var pendingCaptureImage: Data?
-
-    /// The PNG screenshot a "Capture to Work" (⌃⌘W) press dragged — the desk's
-    /// own slot, and deliberately NOT `pendingCaptureImage`.
-    ///
-    /// That slot rides the next chat turn as a `PendingAttachment.image`, so a
-    /// Work screenshot parked there would be handed to a gateway by an Ask made
-    /// minutes later — the exact leak the whole two-composition design exists to
-    /// prevent, and worse than the word-level version because a picture of
-    /// somebody's screen carries far more than they typed.
-    ///
-    /// Two readers, one at a time. In TEXT mode it is the compose surface's
-    /// thumbnail and `saveQuickDraftToWork` publishes it beside the note; in
-    /// VOICE mode it is the HUD's thumbnail, while the RECORDER owns the bytes
-    /// that actually get published (see `beginWorkVoiceCapture(screenshot:)`) so
-    /// the picture and the words are one durable act rather than two. Nothing
-    /// here ever reaches a gateway.
-    private(set) var pendingWorkCaptureImage: Data?
-
-    /// The picture of a Work save that FAILED and could not be put back, held
-    /// until the next commit of the words it belongs to — or until those words
-    /// are discarded.
-    ///
-    /// The commit takes the picture out of the composition synchronously, so no
-    /// sender can read a slot whose contents are being filed privately. That
-    /// leaves the failure arm with one bad case: a NEWER capture staged into the
-    /// same slot while the publication was in flight. The newer one keeps the
-    /// slot — it is what the person is looking at — and before this the older
-    /// one simply ceased to exist: no card, no envelope, no retry entry, no
-    /// composition reference, and an error banner that described a note it had
-    /// silently halved.
-    ///
-    /// It is a HOLDING place, never a second composition: nothing renders it,
-    /// and the only way out is the next `saveQuickDraftToWork` of the words it
-    /// was filed with (which the failure left in the composition, untouched) or
-    /// an explicit discard of those words. One picture, because one composition
-    /// can only have one save in flight.
-    ///
-    /// It carries the composition it belongs to — the aim AND the words — and a
-    /// commit may take it only on an exact match of both. Without that identity
-    /// the hold is a shared drawer: a picture staged for the desk was handed to
-    /// the Chat surface's "Add to Work" for unrelated text, and the failure arm
-    /// then put it back in `pendingCaptureImage`, one Return away from a
-    /// gateway. Desk material reaching a gateway is the one thing this lane
-    /// exists to make impossible, so the hold names its owner.
-    private struct StalledWorkSave: Equatable {
-        let image: Data
-        /// The surface the picture was staged on. The two slots are separate
-        /// for this reason and the hold must not undo it.
-        let aim: MenuBarComposeTarget
-        /// The words it was filed beside, exactly as they were committed. The
-        /// failure leaves them in the composition, so a re-press of the same
-        /// save matches; anything else is a different composition.
-        let text: String
-    }
-    private var stalledWorkSave: StalledWorkSave?
 
     /// One-shot "Type Instead" bridge: when the user bails out of a pending
     /// capture's voice turn into the typed composer, the captured screenshot is
@@ -1205,14 +1071,8 @@ final class MenuBarCoordinator {
                 // The DRAFT deliberately survives the flip: it is inert in
                 // voice mode (the compose surface is its only sender) and
                 // reappears intact when the user flips back.
-                // The Work slot goes with it, and for the sharper version of the
-                // same reason: in voice mode that slot is the HUD's thumbnail,
-                // so a picture left over from a text-mode composition would
-                // caption the next ⌃⌘W recording — including one that
-                // deliberately skipped its screenshot.
                 if previous == .text, self.menuBarInputMode == .voice {
                     self.clearPendingCaptureImage()
-                    self.clearPendingWorkCaptureImage()
                 }
                 self.scheduleRemoteSettingsRefresh()
             }
@@ -1903,103 +1763,13 @@ final class MenuBarCoordinator {
         pendingCaptureImage = nil
     }
 
-    // MARK: - Pending capture image (Capture to Work)
-
-    /// Stage the region screenshot a ⌃⌘W press dragged. `nil` is a first-class
-    /// value — the Work overlay's Return SKIPS the picture — and it is written
-    /// through rather than ignored, because a start that inherited the previous
-    /// capture's image would illustrate the wrong words.
-    func setPendingWorkCaptureImage(_ data: Data?) {
-        pendingWorkCaptureImage = data
-    }
-
-    /// Drop the staged Work screenshot: the capture that owned it finished, was
-    /// cancelled, or was thrown away with its composition.
-    func clearPendingWorkCaptureImage() {
-        pendingWorkCaptureImage = nil
-    }
-
-    /// Which surface an explicit bail lands on.
-    ///
-    /// The popover draws ONE thing at a time and its router picks it in a fixed
-    /// order, so "what was the person looking at" is a question no single flag
-    /// answers: the Work HUD covers a transcribing Ask, an Ask RECORDING covers
-    /// the Work HUD, and the working view covers both compositions. Esc, the
-    /// Work HUD's ✕ and the working view's ✕ all have to agree with that order,
-    /// or one press stops what another one is hiding.
-    ///
-    /// Resolved once and used for the whole teardown. Mirrors
-    /// `DictationPopoverView.content`'s first three arms (`workCaptureView`,
-    /// `recordingStatusView`, `workingView`) — keep the two in step.
-    enum MenuBarBailOwner {
-        /// The ⌃⌘W Work HUD: a Work capture recording, transcribing, or holding
-        /// a failure nobody has dismissed, with the Ask microphone down.
-        case workCapture
-        /// The Ask lane's own surface — its recording HUD, or the working view
-        /// that replaces it at the stop (STT, the hand-off gap, the reply wait).
-        case askCapture
-        /// Neither capture is drawn, so the compose surface is, and its own aim
-        /// says which composition.
-        case composition
-    }
-
-    /// The screen, read as one answer. See `MenuBarBailOwner`.
-    var visibleBailOwner: MenuBarBailOwner {
-        if workCaptureIsActive, dictationService.state != .recording { return .workCapture }
-        if dictationService.state == .recording { return .askCapture }
-        if dictationService.state == .processing { return .askCapture }
-        if turnStarting { return .askCapture }
-        if quickViewModel?.isAwaitingReply == true { return .askCapture }
-        return .composition
-    }
-
-    /// Universal explicit-bail teardown — Esc, the popover's recording Cancel-X,
-    /// its working-view X, and the capture-recovery Discard route here.
-    /// The error footer instead dismisses only its own failed turn.
-    /// This bails whatever the popover is SHOWING
-    /// (`visibleBailOwner`), which is the only thing an explicit press can mean:
-    ///
-    /// - Work HUD on screen → exactly what its ✕ does, and nothing else.
-    /// - Ask capture on screen → cancels the in-flight reply (guarded) and the
-    ///   recording or its transcription (discards audio, no STT; also clears
-    ///   `.error → .idle`), and leaves both parked compositions alone.
-    /// - Compose surface on screen → the above, plus the composition its aim
-    ///   names: the ⌃⌘W Work draft with its picture, or the chat draft.
-    ///
-    /// The staged ⌘⇧2 screenshot, the stranded-turn stash and the armed
-    /// destination go on every non-Work-HUD press, so nothing spills into the
-    /// next ⌘⇧1/⌘⇧2 summon. Every clear is a guard-free no-op when N/A. Only the
-    /// IMPLICIT click-away dismiss preserves compose state
-    /// (see `popoverDidCloseHook`).
+    /// Esc and the capture HUD's Cancel button invalidate the current send.
+    /// Read visibility before changing state so cancelling a recording or reply
+    /// cannot eat an unrelated draft hidden beneath the capture.
     func cancelActiveCapture() {
-        // ONE reading of the screen, taken FIRST — before `cancelRecording()`
-        // below sets the service `.idle` synchronously and turns every later
-        // question into a question about the teardown.
-        let owner = visibleBailOwner
-        // The press generation moves UNCONDITIONALLY, whichever lane the bail
-        // was aimed at. A ⌃⌘W still suspended in its screenshot await owns
-        // nothing a teardown can reach, and the Ask cancel below frees the
-        // microphone synchronously — so without the bump that press would sail
-        // through its post-await guard and bring a microphone up after the Esc.
-        bailWorkCapturePress()
-
-        // The Work HUD is the surface, so this press IS the ✕ — typed instead
-        // of clicked — and it takes exactly what the ✕ takes and nothing else.
-        // An Ask transcription suspended underneath is not on screen; its words
-        // come back to a surface of their own, and invalidating it from here
-        // would throw away a capture the person cannot see. A RUNNING Work
-        // capture's screenshot goes with it; a parked Work composition's does
-        // not (`cancelWorkVoiceCapture` scopes that itself).
-        if owner == .workCapture {
-            cancelWorkVoiceCapture()
-            return
-        }
-
-        // The Ask lane is the one this press owns, so a send suspended between
-        // its transcript and its dispatch is invalidated here — and only here.
-        // Above the Work-HUD return it would reach an Ask capture the person
-        // cannot see, which is the same mistake `visibleBailOwner` exists to
-        // stop the teardown making.
+        let discardDraft = dictationService.state != .recording
+            && dictationService.state != .processing
+            && !turnStarting && quickViewModel?.isAwaitingReply != true
         quickSendGeneration &+= 1
         // …and the surface that send was holding open comes down with it. The
         // withdrawn send no longer clears the gap-bridge flag — its cleanup is
@@ -2012,27 +1782,7 @@ final class MenuBarCoordinator {
         if quickViewModel?.isAwaitingReply == true { quickViewModel?.cancelInFlight() }
         dictationService.cancelRecording()
         if !preserveParkedImage { clearPendingCaptureImage() }
-        // Discard the composition ON SCREEN, and only then. An explicit bail
-        // throws away what the person was looking at, never a second one they
-        // cannot see — and while EITHER capture is drawn, no composition is on
-        // screen at all: the popover's router puts the recording HUD and the
-        // working view over both of them. A Work composition parked from an
-        // earlier ⌃⌘W (typed, never saved, its dragged region in the Work slot)
-        // and a chat draft under a transcription are the same case, and the
-        // stored aim can speak for neither. What is preserved here has no
-        // durable copy anywhere else.
-        if owner == .composition {
-            switch compose.target {
-            case .work: discardWorkOnlyCompose()
-            case .chat:
-                quickDraft = ""
-                // The failed save's picture dies with the words it was filed
-                // beside — the Work arm does the same inside its discard. Only
-                // this surface's, though: a hold staged for the desk belongs to
-                // a Work composition that is still parked and still holds words.
-                discardStalledWorkSave(aimedAt: .chat)
-            }
-        }
+        if discardDraft { quickDraft = "" }
         pendingFailedTurn = nil
         resetQuickDestinationAfterTurn()
     }
@@ -2097,20 +1847,6 @@ final class MenuBarCoordinator {
     /// destination at the press instant (display==send, exactly like voice —
     /// text mode just has a zero-length "recording" between arm and send).
     func sendQuickTypedDraft() {
-        // The one hard line between the two lanes, asserted where the gateway
-        // path begins rather than only in the view that hides the button: while
-        // the surface is aimed at the desk, nothing it holds may be sent.
-        guard compose.target == .chat else { return }
-        // …and the second half of that line, for the words that are ALREADY on
-        // their way to the desk. `saveQuickDraftToWork` commits across an await
-        // with the popover interactive and the composition still in its slot —
-        // it is consumed on the way back — so the Chat surface's "Add to Work"
-        // button leaves a window in which the same words, and the ⌘⇧2 screenshot
-        // filed with them, are one Return away from a gateway turn under a
-        // receipt that says nothing was sent. The Ask button is disabled for
-        // exactly that window; Return obeys the same rule or the rule is
-        // decorative.
-        guard !isSavingQuickDraftToWork else { return }
         let trimmed = quickDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         // Empty no-op MUST precede any state change: entering `handleQuickSend`
         // empty would burn a staged ⌘⇧2 screenshot via its defer. Attachment-only
@@ -2145,655 +1881,6 @@ final class MenuBarCoordinator {
                 modality: .text,
                 sendGeneration: generation
             )
-        }
-    }
-
-    // MARK: - Work-only compose state (⌃⌘W, text input mode)
-
-    /// Show the compose surface aimed at the desk: the header names Work, the
-    /// Ask affordance is not drawn, and Return commits to `saveQuickDraftToWork`.
-    ///
-    /// The aim is taken BEFORE the popover is shown (see
-    /// `MenuBarController.handleWorkCapturePress`) so the surface never draws a
-    /// frame of Chat chrome over words meant for the desk.
-    func openComposeForWorkOnly() {
-        quickWorkCaptureFeedback = nil
-        // A read-only shared-reply override (a dot-click peek at another
-        // thread) hides the compose surface entirely, so ⌃⌘W onto an open
-        // override would show neither the Work field nor the words parked in
-        // it. Dropping the override is a DISPLAY change only — it arms no
-        // capture and touches no destination, unlike the Chat lane's
-        // `armQuickCapture()`, which a Work composition may never run.
-        clearPopoverOverride()
-        compose.aimAtWork()
-    }
-
-    /// Leave the Work-only surface WITHOUT touching what is written on it — the
-    /// ⌘⇧1 summon's answer to a parked Work composition. The Chat surface comes
-    /// back with its own draft, and the Work words wait where they were.
-    ///
-    /// Kept separate from the discard below because the two are opposite
-    /// promises: this one is a navigation, and losing words to a navigation is
-    /// the failure mode the whole aim-with-the-words design exists to prevent.
-    ///
-    /// The Work SCREENSHOT is parked with the words for the same reason, and it
-    /// travels nowhere: the two lanes hold their pictures in separate slots, so
-    /// re-aiming at Chat cannot hand a ⌃⌘W screenshot to the Ask that follows.
-    func closeWorkOnlyCompose() {
-        compose.returnToChat()
-    }
-
-    /// Throw the Work composition away — the explicit bail (Esc, the surface's
-    /// own Cancel). The Chat draft underneath is untouched.
-    ///
-    /// The staged screenshot goes with it: it is half of the composition being
-    /// discarded, and a picture that outlived the words it was dragged for would
-    /// silently attach itself to the next Work capture.
-    func discardWorkOnlyCompose() {
-        compose.discardActive()
-        clearPendingWorkCaptureImage()
-        // A picture stranded by a failed save belongs to these words, so it goes
-        // when they do. This is the explicit discard that ends its wait.
-        discardStalledWorkSave(aimedAt: .work)
-        quickWorkCaptureFeedback = nil
-    }
-
-    /// Let go of a stalled picture whose composition is being thrown away.
-    ///
-    /// Scoped to the AIM, because the two surfaces hold two compositions: a
-    /// Chat draft discarded by Esc says nothing about a ⌃⌘W Work draft parked
-    /// behind it, and a hold that answered to either press would be the shared
-    /// drawer the identity exists to stop it being.
-    private func discardStalledWorkSave(aimedAt aim: MenuBarComposeTarget) {
-        guard stalledWorkSave?.aim == aim else { return }
-        stalledWorkSave = nil
-    }
-
-    // MARK: - Work voice capture (⌃⌘W, voice input mode)
-
-    /// True from the moment ⌃⌘W is pressed until the capture is finished or let
-    /// go: the start, the recording, the transcription that follows the stop,
-    /// and a failure the person has not dismissed.
-    ///
-    /// EVERY error counts, whether or not anything is left to retry. What the
-    /// HUD owes a failed capture is not a Try Again — it is an account of what
-    /// happened to the words and the picture — and a capture can fail with
-    /// nothing to retry and plenty to report: a recording that never had audio
-    /// still publishes its screenshot, so "the picture is on your desk, the
-    /// recording was empty" is exactly the sentence the person needs and
-    /// exactly the one that goes missing when the surface stands down. Gating
-    /// on retry debt made the truthfulness of the receipt depend on whether it
-    /// happened to be actionable.
-    ///
-    /// The error therefore holds the surface until the ✕ takes it down, and
-    /// that ✕ is `cancelWorkVoiceCapture`, whose `.error` arm calls
-    /// `discardPendingWorkCapture()` — dropping the capture and returning the
-    /// recorder to `.idle`, with the durable retry entry left as the recovery.
-    var workCaptureIsActive: Bool {
-        if isSummoningWorkVoiceCapture || isStartingWorkVoiceCapture { return true }
-        switch workVoiceRecorder.state {
-        case .recording, .processing, .preparingVoice, .error:
-            return true
-        case .idle:
-            return false
-        }
-    }
-
-    /// True while the HUD is showing a Work failure that nothing can finish.
-    ///
-    /// The distinction the retry debt still makes, moved to where it belongs.
-    /// An unfinished capture owns a card waiting for its transcript, so a second
-    /// ⌃⌘W means "finish it". A capture with no debt owns nothing: its surface
-    /// is a receipt waiting to be read, so a second ⌃⌘W means "I have read it,
-    /// now take the capture I actually asked for" — and swallowing that press
-    /// would leave the hotkey inert until the person hunted down the ✕.
-    var workCaptureErrorIsTerminal: Bool {
-        if case .error = workVoiceRecorder.state {
-            return !workVoiceRecorder.canRetryWorkCapture
-        }
-        return false
-    }
-
-    /// True across `beginWorkVoiceCapture`'s own suspension. `state` stays
-    /// `.idle` while the microphone comes up, so without this the popover would
-    /// render one frame of the ordinary content between the press that opened it
-    /// and the recording that justified it.
-    private(set) var isStartingWorkVoiceCapture = false
-
-    /// True from the ⌃⌘W press that summons the voice HUD until the start it
-    /// schedules picks the capture up.
-    ///
-    /// The press shows the popover SYNCHRONOUSLY and only then hops to
-    /// `beginWorkVoiceCapture`, so for that hop Work would otherwise own
-    /// nothing — and `MenuBarController.showPopover` reports whatever thread it
-    /// opens onto as visible, which acknowledges it as read and swallows its
-    /// banner. A reply the HUD is about to cover would be retired by the summon
-    /// that covers it, and nothing later can give an unread mark back.
-    private(set) var isSummoningWorkVoiceCapture = false
-
-    /// True while the microphone is being claimed for Work — the press, and the
-    /// start's own suspension. The recorder reads `.idle` for all of it, so this
-    /// is the window `workVoiceRecorder.state` cannot describe.
-    var workVoiceStartIsInFlight: Bool {
-        isSummoningWorkVoiceCapture || isStartingWorkVoiceCapture
-    }
-
-    /// Take the popover for a Work voice capture BEFORE the summon that shows
-    /// it: ownership first, surface second. Called by the ⌃⌘W handler, which
-    /// cannot pre-set `isStartingWorkVoiceCapture` instead — that flag is the
-    /// start's own re-entrancy guard, and `beginWorkVoiceCapture` refuses a
-    /// capture that is already active.
-    func claimPopoverForWorkVoiceCapture() {
-        isSummoningWorkVoiceCapture = true
-        setPopoverVisibleConversation(nil)
-    }
-
-    /// Identifies the start that is currently in flight, so a cancellation
-    /// pressed DURING it can be honored once the microphone finally comes up.
-    ///
-    /// The recorder is `.idle` for the whole start, which is the one state
-    /// `cancelWorkVoiceCapture` has nothing to act on — so without this token an
-    /// Esc that closed the popover mid-start would be followed, moments later,
-    /// by a live microphone with no surface anywhere to stop it.
-    private var workVoiceStartToken = 0
-
-    /// Bumped by every explicit bail on the Work lane, and readable by the
-    /// caller that has not started a capture yet.
-    ///
-    /// `workVoiceStartToken` protects a start that is already suspended. This
-    /// protects the stretch BEFORE any start exists: the ⌃⌘W region overlay and
-    /// the ScreenCaptureKit acquisition behind it, which together are the
-    /// longest await in the flow and the one during which the lane owns nothing.
-    /// No recorder state and no flag changes there, so an Esc pressed while the
-    /// screenshot is being acquired would land, do nothing observable, and be
-    /// followed seconds later by a microphone coming up behind the popover that
-    /// same Esc had just closed. `MenuBarController` therefore reserves this
-    /// value at the press and compares it once the picture is in hand.
-    private(set) var workCaptureCancellationGeneration = 0
-
-    /// Start a Work capture. Returns whether the microphone actually came up.
-    ///
-    /// A refusal is surfaced HERE rather than left to the caller, because the
-    /// caller is a global hotkey with nothing on screen of its own: the popover
-    /// is already open by the time this runs, and a banner in it is the only
-    /// place the person can be told why nothing is recording.
-    ///
-    /// Arbitration is the recorder's `SpeechExclusivity` mic lease and nothing
-    /// else. `DictationService.state` is deliberately not consulted: the lease
-    /// is held by whichever recorder actually has the input — including the main
-    /// window's composer mic, which that state knows nothing about — so a second
-    /// opinion derived from it could only ever disagree with the truth.
-    ///
-    /// `screenshot` is the region the ⌃⌘W overlay dragged, or `nil` when the
-    /// person skipped it. It is staged in TWO places on purpose: here, where the
-    /// HUD reads it to show a thumbnail while the microphone is still coming up,
-    /// and on the RECORDER, which publishes it beside the recording at the stop
-    /// and drops it on a cancel. The recorder owns the durable copy because the
-    /// picture and the words are one act — a capture that published an image and
-    /// then lost its audio, or the reverse, is two orphans on the desk.
-    @discardableResult
-    func beginWorkVoiceCapture(screenshot: Data? = nil) async -> Bool {
-        // The summon hands its claim over to the start here, so the re-entrancy
-        // guard below reads the capture itself rather than the press that asked
-        // for one. Clearing it unconditionally also means a claim can never
-        // outlive the hop it was made for.
-        isSummoningWorkVoiceCapture = false
-        guard !workCaptureIsActive else { return false }
-        quickWorkCaptureFeedback = nil
-        // AFTER the re-entrancy guard: a refused second press owns nothing, and
-        // staging its picture would repaint the running capture's thumbnail with
-        // a region belonging to words nobody is recording.
-        pendingWorkCaptureImage = screenshot
-        workVoiceRecorder.stageWorkScreenshot(screenshot)
-        workVoiceRecorder.onAutoStopResult = { [weak self] result in
-            self?.noteWorkCaptureFinished(result)
-        }
-        isStartingWorkVoiceCapture = true
-        workVoiceStartToken &+= 1
-        let startToken = workVoiceStartToken
-        // The HUD is the surface from here on, so whatever thread the popover
-        // was showing is no longer being looked at. Leaving it marked visible
-        // would let a reply that lands behind the HUD be acknowledged as read
-        // and have its banner suppressed. `MenuBarController.handleStateChange`
-        // re-reports it when the capture releases the surface.
-        setPopoverVisibleConversation(nil)
-        await workVoiceRecorder.startRecording()
-        isStartingWorkVoiceCapture = false
-
-        // Cancelled under the start (Esc, the HUD's ✕, a dismissal): the
-        // microphone that just came up belongs to a capture nobody is watching,
-        // so tear it down here rather than leave it running behind a closed
-        // popover. A refusal is torn down the same way and says nothing — the
-        // person already withdrew the request.
-        guard startToken == workVoiceStartToken else {
-            cancelWorkVoiceCapture()
-            return false
-        }
-
-        if case .recording = workVoiceRecorder.state { return true }
-        presentWorkVoiceStartRefusal()
-        return false
-    }
-
-    /// Second ⌃⌘W press: finish the capture in hand. A live microphone stops and
-    /// saves; an unfinished capture that already owns a card runs the retry that
-    /// completes it, which is the same thing the desk sheet's Try Again does.
-    /// Never a discard — the words are the point, and this hotkey has no other
-    /// stop affordance.
-    func finishWorkVoiceCapture() async {
-        switch workVoiceRecorder.state {
-        case .recording:
-            noteWorkCaptureFinished(await workVoiceRecorder.stopAndUpload())
-        case .error where workVoiceRecorder.canRetryWorkCapture:
-            noteWorkCaptureFinished(await workVoiceRecorder.retryWorkCapture())
-        case .idle, .processing, .preparingVoice, .error:
-            break
-        }
-    }
-
-    /// Start over: a new recording, leaving whatever the previous capture landed
-    /// on the desk. The recorder releases the capture it replaces only once the
-    /// replacement microphone is live, so a refused start leaves the first
-    /// capture — and the Try Again that finishes it — exactly where it was.
-    ///
-    /// No screenshot: a restart raises no overlay, so there is no new region to
-    /// carry, and re-using the previous capture's picture would caption fresh
-    /// words with an old screen. The default `nil` clears the slot for exactly
-    /// that reason.
-    func restartWorkVoiceCapture() async {
-        workVoiceRecorder.dismissError()
-        _ = await beginWorkVoiceCapture()
-    }
-
-    /// Invalidate any ⌃⌘W press that is still in flight, without touching the
-    /// recorder.
-    ///
-    /// Separate from the teardown below because the press this bail has to reach
-    /// may own nothing yet: a ⌃⌘W whose screenshot is still being acquired has
-    /// no recorder state, no flag and no capture for a teardown to act on. The
-    /// generation is the only thing an Esc pressed during that window can leave
-    /// behind — so it moves on EVERY bail, including one aimed at the other lane
-    /// (`cancelActiveCapture`), where tearing the Work recorder down would
-    /// discard a capture the person cannot even see.
-    func bailWorkCapturePress() {
-        workCaptureCancellationGeneration &+= 1
-    }
-
-    /// Explicit bail on a Work capture. A live recording is discarded, a
-    /// transcription in flight is abandoned, and a standing error is cleared —
-    /// none of which touches a card already on the desk or the queued recording
-    /// behind an unfinished capture, both of which outlive this popover.
-    func cancelWorkVoiceCapture() {
-        // FIRST, so a press suspended in its screenshot await is invalidated
-        // even if every branch below is a no-op.
-        bailWorkCapturePress()
-        // The staged picture belongs to the capture being torn down and ONLY to
-        // it. `cancelActiveCapture` bails both lanes on one press, so an Esc
-        // typed over the Chat surface arrives here too — and a parked Work
-        // composition's screenshot has to survive that exactly as its words do.
-        // Gating on an actually-running capture is what keeps the two apart.
-        if workCaptureIsActive { clearPendingWorkCaptureImage() }
-        // Invalidate a start still in its suspension. The recorder reads `.idle`
-        // throughout it, so the switch below has nothing to cancel — the token
-        // is what makes this press reach the microphone that comes up after it.
-        workVoiceStartToken &+= 1
-        switch workVoiceRecorder.state {
-        case .recording:
-            workVoiceRecorder.cancelRecording()
-        case .processing, .preparingVoice:
-            workVoiceRecorder.cancelProcessing()
-        case .error:
-            // The ✕ on a failure DROPS the capture, rather than merely clearing
-            // the error off it. The person read the receipt and dismissed it, so
-            // leaving the capture in memory would offer its Try Again to the
-            // next ⌃⌘W as if it were that capture's own. Nothing is lost by it:
-            // the durable retry entry is the recovery, and it outlives this
-            // popover. `restartWorkVoiceCapture` deliberately keeps
-            // `dismissError()` instead — it needs the capture held until the
-            // replacement microphone is actually live.
-            workVoiceRecorder.discardPendingWorkCapture()
-        case .idle:
-            break
-        }
-    }
-
-    /// The capture reached a terminal answer.
-    ///
-    /// Only a SUCCESS acknowledges, and only when a card owns the words: the
-    /// recorder nils `workRecordingMaterialID` when the words turned out to have
-    /// no card at all (one deleted while speech recognition was in flight), and
-    /// "Added to Work" said over an empty desk is the one sentence this surface
-    /// may not print. A failure sets nothing — the recorder owns the error state
-    /// and the retry lane, and the HUD renders both.
-    private func noteWorkCaptureFinished(_ result: Result<String, AppError>) {
-        guard case .success = result else { return }
-        // The capture is over, so the HUD's thumbnail is too. A FAILURE
-        // deliberately keeps it: an unfinished capture still owns its parked
-        // recording and its Try Again, and the picture is what says which one.
-        clearPendingWorkCaptureImage()
-        guard workVoiceRecorder.workRecordingMaterialID != nil else {
-            quickWorkCaptureFeedback = MenuBarWorkCaptureFeedback(
-                kind: .failed,
-                message: String(localized: LocalizedStringResource(
-                    "workboard.menuBar.voice.cardMissing",
-                    defaultValue: "That note is no longer on your desk."
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-            )
-            return
-        }
-        // The VOICE receipt is its own row, and it may not borrow the typed
-        // note's. A typed note really is inert — the words were on the desk's
-        // own surface and nothing carried them anywhere — but a spoken one was
-        // just transcribed by the speech provider the person configured, and
-        // `STTClient`'s roster is mostly cloud vendors. "Nothing was sent" over
-        // an upload that just happened is the one claim a privacy surface may
-        // never make, so this lane names the destination instead.
-        quickWorkCaptureFeedback = MenuBarWorkCaptureFeedback(
-            kind: .saved,
-            message: String(localized: LocalizedStringResource(
-                "workboard.menuBar.voice.saved",
-                defaultValue: "Added to Work. The words came from your speech provider."
-            , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-        )
-    }
-
-    /// Say why the microphone did not come up, and clear the refusal off the
-    /// recorder so it cannot masquerade as an unfinished capture.
-    ///
-    /// The busy case reuses the sentence `DictationService` has always shown for
-    /// the same lease refusal — one microphone, one explanation, whichever lane
-    /// asked for it.
-    private static var microphoneBusyMessage: String {
-        String(localized: "Microphone is in use by another recording.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-    }
-
-    /// A ⌃⌘W refused BEFORE its overlay because another recorder — the main
-    /// window's composer — already holds the microphone. Same sentence the lease
-    /// refusal prints after a start, so one conflict reads one way whether it is
-    /// caught before the drag or after it.
-    func noteWorkCaptureRefusedMicrophoneBusy() {
-        quickWorkCaptureFeedback = MenuBarWorkCaptureFeedback(
-            kind: .failed,
-            message: Self.microphoneBusyMessage
-        )
-    }
-
-    private func presentWorkVoiceStartRefusal() {
-        let message: String
-        if case .error(let error) = workVoiceRecorder.state {
-            message = error.errorCode == AppError.audioMicBusy.errorCode
-                ? Self.microphoneBusyMessage
-                : error.localizedDescription
-        } else {
-            message = AppError.audioMissingData.localizedDescription
-        }
-        workVoiceRecorder.dismissError()
-        // Nothing came up, so nothing owns the picture. Left staged it would be
-        // the thumbnail above the NEXT capture's timer, whatever that capture
-        // was actually pointed at.
-        clearPendingWorkCaptureImage()
-        quickWorkCaptureFeedback = MenuBarWorkCaptureFeedback(kind: .failed, message: message)
-    }
-
-    /// Explicitly move the popover composition into inert Work. This is a
-    /// sibling action to Ask, never a hidden destination mode: established
-    /// Return/hotkey behavior still sends to Chat, while this labeled action
-    /// creates a private Work item and cannot contact a gateway.
-    ///
-    /// It commits whichever composition the surface is showing, so the Chat
-    /// surface's "Add to Work" button and the ⌃⌘W Work-only surface's Return
-    /// are one code path: there is exactly one way words reach the desk from
-    /// this popover, and it publishes an envelope rather than writing a card.
-    func saveQuickDraftToWork() {
-        // The SLOT is snapshotted with the words. ⌃⌘W / ⌘⇧1 can re-aim the
-        // surface while the publication runs, and a consume that trusted the
-        // aim it finds on return would clear the wrong composition and leave
-        // the saved words in the other one.
-        let aimAtCommit = compose.target
-        let draftAtCommit = compose.activeText
-        let thought = WorkboardWorkspaceCaptureLogic.normalizedThought(draftAtCommit)
-        // The PICTURE is snapshotted from the slot the aim owns, for the same
-        // reason the words are. This one method serves both doors: the ⌃⌘W
-        // surface, whose screenshot lives in the Work-only slot no gateway path
-        // reads, and the Chat surface's "Add to Work" button, which files
-        // whatever ⌘⇧2 staged for a turn the person decided not to send. Reading
-        // one fixed slot would publish one composition's image under the other
-        // one's words — or, on the Chat door, silently drop the screenshot that
-        // is the entire reason the button was pressed.
-        //
-        // A picture STRANDED by a previous failed save of this same composition
-        // rides here when the slot itself is empty. It belongs to these words —
-        // the words were never taken, so the composition still holds them — and
-        // the only reason it is not in the slot is that a newer capture claimed
-        // the slot while the failed publication was in flight.
-        let stagedAtCommit = aimAtCommit == .work ? pendingWorkCaptureImage : pendingCaptureImage
-        // …and the hold is offered only to the composition it names. A match on
-        // BOTH halves — this surface, and these exact words — is what makes it
-        // the same save being re-pressed rather than a picture wandering into
-        // somebody else's note.
-        let heldForThisCommit: Data? = stalledWorkSave.flatMap {
-            $0.aim == aimAtCommit && $0.text == draftAtCommit ? $0.image : nil
-        }
-        let screenshotAtCommit = stagedAtCommit ?? heldForThisCommit
-        guard !isSavingQuickDraftToWork, !thought.isEmpty || screenshotAtCommit != nil else { return }
-
-        isSavingQuickDraftToWork = true
-        quickWorkCaptureFeedback = nil
-        // The hold ends when it is TAKEN, and only then. Filed, leaving it
-        // behind would file it twice.
-        //
-        // A commit that did not take it — a newer picture claimed the slot while
-        // the failed publication was in flight — leaves it exactly where it is.
-        // Dropping it there is the loss this hold exists to prevent said twice:
-        // no card, no envelope, no retry entry, and now not even a holding
-        // place. It cannot leak, because the identity above is what a commit
-        // must match to reach it; the composition it names is the only door.
-        if screenshotAtCommit != nil, stagedAtCommit == nil { stalledWorkSave = nil }
-        // The arm this commit is leaving behind, so the destination cleanup at
-        // the end of the publication cannot reach an Ask armed AFTER it. See
-        // `resetQuickDestinationAfterTurn`'s call site below.
-        let armAtCommit = armGeneration
-        // The picture leaves the composition NOW, synchronously, and the bytes
-        // travel in `screenshotAtCommit` alone.
-        //
-        // A slot is the composition that is still AVAILABLE to send, and every
-        // send reads the slot rather than this flag: `handleQuickSend` attaches
-        // whatever `pendingCaptureImage` holds, and it is reached during this
-        // await by the error footer's Retry and by a ⌘⇧1 transcript alike —
-        // neither of which passes through `sendQuickTypedDraft`'s guard. So a
-        // screenshot left staged while it is being committed to Work is a
-        // picture the person filed privately arriving at a gateway moments
-        // later. Consuming it on the way BACK closes only the door Return uses.
-        //
-        // The failure arm below puts it back, which is what keeps this a
-        // transfer rather than a discard.
-        switch aimAtCommit {
-        case .work: clearPendingWorkCaptureImage()
-        case .chat: clearPendingCaptureImage()
-        }
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                let published = try await WorkCaptureInbox.shared.publishAppCapture(
-                    note: thought,
-                    screenshotPNG: screenshotAtCommit
-                )
-
-                // The publication is the durable boundary; the DRAIN is what
-                // makes the acknowledgement true. An envelope nobody imports is
-                // invisible until something else opens the desk, so a banner
-                // reading "Added to Work" would name a card that is not on the
-                // board yet. A drain that cannot reach the store is still not a
-                // failed capture — it puts its claim back first, so the envelope
-                // stays queued and the desk's own observer imports it — but it
-                // is not an "Added" either, which is why the throw is BOUND
-                // rather than swallowed.
-                let drained: Bool
-                do {
-                    _ = try await WorkCaptureDrainer(
-                        sourceDevice: SourceDevice.current
-                    ).drainAvailableCaptures()
-                    drained = true
-                } catch {
-                    drained = false
-                }
-
-                // …and a drain that RETURNED still proves nothing about this
-                // capture. It imports whatever it can claim, and the desk's own
-                // observer may have claimed this envelope first — in which case
-                // this drain found nothing, succeeded, and knows nothing about
-                // whether that other import then failed and put the envelope
-                // back. So the card is asked for by name.
-                //
-                // `publishAppCapture` returns the capture id, and the desk
-                // material that carries it is deterministic: with a picture, the
-                // image entry IS that id; without one, the visible note takes
-                // it. Either shape lands exactly one material under this id, so
-                // one desk read is the whole answer.
-                //
-                // …and the id ALONE is not this capture either. Both ids a card
-                // of this capture may be published under can be held by cards of
-                // another kind, in which case the desk refuses the import, the
-                // drainer retires the capture and reports success — and a read
-                // that asked only "is something standing under this id" would
-                // find the unrelated occupant and print "Added to Work" for a
-                // capture that was refused. The kind is what tells them apart,
-                // because a kind collision is exactly what the refusal was.
-                let landed = drained
-                    ? await deskHoldsWorkMaterial(
-                        published,
-                        expecting: screenshotAtCommit == nil ? .note : .image
-                    )
-                    : false
-
-                // The popover stays interactive while disk I/O runs. Consume only
-                // the exact values that were published; text or a screenshot added
-                // during the await belongs to the next capture and must survive —
-                // and a composition that kept its words keeps its aim with them.
-                let filed = compose.clearCommitted(draftAtCommit, aimedAt: aimAtCommit)
-                // A hold this commit did not take dies HERE — with the words it
-                // belongs to, and only when they actually left the composition.
-                // A picture whose owner has been filed has no door left to come
-                // back through, and one kept past that point is the old screen
-                // hanging over whatever note is written next. If the words are
-                // still there (edited during the await, so `clearCommitted`
-                // refused) the composition is unfinished and so is its hold.
-                if filed,
-                   stalledWorkSave?.aim == aimAtCommit,
-                   stalledWorkSave?.text == draftAtCommit {
-                    stalledWorkSave = nil
-                }
-                // The picture was consumed at the commit, above. Anything in
-                // the slot now was staged DURING the await and belongs to the
-                // next capture, so there is nothing to take here.
-                //
-                // Gated on the ARM this commit was made under. `armQuickCapture`
-                // moves the generation, so a ⌘⇧1 pressed during this publication
-                // — with a destination the person picked for it — is a newer arm
-                // than this one, and clearing its snapshot here would send those
-                // words wherever automatic resolution lands instead. An empty
-                // composition is not evidence about a capture armed after the
-                // commit. A failed message or a retry in progress still owns
-                // its destination even when the editor looks empty.
-                if armAtCommit == armGeneration, !hasPendingFailedTurn, !turnStarting,
-                   quickDraft.isEmpty, pendingCaptureImage == nil {
-                    resetQuickDestinationAfterTurn()
-                }
-                quickWorkCaptureFeedback = landed
-                    ? MenuBarWorkCaptureFeedback(
-                        kind: .saved,
-                        message: String(localized: LocalizedStringResource(
-                            "workboard.menuBar.saved",
-                            defaultValue: "Added to Work. Nothing was sent."
-                        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    )
-                    : MenuBarWorkCaptureFeedback(
-                        kind: .queued,
-                        message: String(localized: LocalizedStringResource(
-                            "workboard.menuBar.savedQueued",
-                            defaultValue: "On its way to Work. Nothing was sent."
-                        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
-                    )
-            } catch {
-                // Nothing was filed, so the composition gets its picture back —
-                // the words were never taken, and half a composition is worse
-                // than none. Only into an EMPTY slot: a screenshot staged during
-                // the await belongs to the next capture and outranks a failed
-                // one's.
-                //
-                // A slot that is NO LONGER EMPTY is the case that used to lose
-                // the picture outright: the newer capture keeps the slot, which
-                // is right, and the failed one had nowhere left to be — no card,
-                // no envelope, no retry entry and no composition. It is held
-                // instead, and the next commit of these same words takes it
-                // (see `stalledWorkSaveImage`).
-                if let screenshotAtCommit {
-                    // The hold names the composition that failed: this surface,
-                    // and these exact words. Nothing else may reach it.
-                    let held = StalledWorkSave(
-                        image: screenshotAtCommit,
-                        aim: aimAtCommit,
-                        text: draftAtCommit
-                    )
-                    switch aimAtCommit {
-                    case .work:
-                        if pendingWorkCaptureImage == nil {
-                            setPendingWorkCaptureImage(screenshotAtCommit)
-                        } else {
-                            stalledWorkSave = held
-                        }
-                    case .chat:
-                        if pendingCaptureImage == nil {
-                            setPendingCaptureImage(screenshotAtCommit)
-                        } else {
-                            stalledWorkSave = held
-                        }
-                    }
-                }
-                quickWorkCaptureFeedback = MenuBarWorkCaptureFeedback(
-                    kind: .failed,
-                    message: error.localizedDescription
-                )
-            }
-            isSavingQuickDraftToWork = false
-        }
-    }
-
-    /// Whether the desk actually holds the material a published capture id
-    /// names. The one question that separates "the envelope survived" from "the
-    /// card arrived", and the receipt above may only say the second when this
-    /// says yes.
-    ///
-    /// A refusal — a store that would not open — reads as NOT on the desk, which
-    /// is the honest direction: the queued receipt is true of a capture whose
-    /// card exists as well as of one whose card is still coming, and the saved
-    /// receipt is true of neither when nothing could be read.
-    ///
-    /// THREE questions, not one, because an id is not an identity here:
-    ///
-    /// - Either id. A card whose primary id is taken is republished under
-    ///   `WorkMaterialCollisionEscape.materialID(forCapture:)`, so a capture
-    ///   that escaped a collision IS on the desk under a name the publication
-    ///   did not return.
-    /// - The KIND this capture published. A collision happens precisely because
-    ///   a card of another kind holds the id, and when BOTH ids are held the
-    ///   import is refused and the capture retired — so an occupant of the wrong
-    ///   kind is the proof of refusal, never the proof of arrival.
-    /// - The PAYLOAD, for the one kind that is its bytes. A screenshot card with
-    ///   no picture behind it has not arrived in any sense the person would
-    ///   recognise.
-    func deskHoldsWorkMaterial(
-        _ materialID: UUID,
-        expecting kind: WorkMaterialKind
-    ) async -> Bool {
-        guard let desk = try? await conversationStore.fetchWorkItem(
-            id: Constants.workboardDeskItemID
-        ) else { return false }
-        let escaped = WorkMaterialCollisionEscape.materialID(forCapture: materialID)
-        return desk.materials.contains { material in
-            guard material.id == materialID || material.id == escaped else { return false }
-            guard material.kind == kind else { return false }
-            return kind != .image || material.hasPayload
         }
     }
 
@@ -2972,7 +2059,7 @@ final class MenuBarCoordinator {
                   snapshot.configuredRefs.contains(ref) else {
                 keepSnapshot = stashQuickHandoffFailure(
                     message: mintRef == nil ? destinationUnavailableMessage : String(
-                        localized: "workdesk.draft.unavailableSavedGateway",
+                        localized: "menuBar.unavailableSavedGateway",
                         defaultValue: "Saved gateway unavailable on this device",
                         bundle: AppLocalization.bundle, locale: AppLocalization.locale
                     ),
@@ -3009,14 +2096,6 @@ final class MenuBarCoordinator {
         // Thread a pending "Screenshot & Ask" screenshot onto the turn as an
         // inline image attachment (empty when this is a plain ⌘⇧1 capture).
         // The `defer` above clears it on the way out.
-        //
-        // Assembled HERE, with the words and the modality, rather than at the
-        // dispatch below: the turn's CONTENT comes from the capture, and the
-        // destination ladder that follows has nothing to say about it. Keeping
-        // the two apart is also what makes the one rule that matters on this
-        // path assertable — the desk's screenshot never rides a gateway turn —
-        // because a negative is only worth checking where the forbidden value
-        // was available to be taken. Read the doc on `onQuickTurnAttachments`.
         //
         // Neither kind of Retry takes this slot. A newer screenshot can
         // belong to an entirely different question and gateway.
@@ -3355,7 +2434,7 @@ final class MenuBarCoordinator {
         }
     }
 
-    /// The error footer can coexist with a newer chat draft or a Work note.
+    /// The error footer can coexist with a newer chat draft.
     /// Only the failed message and its frozen destination belong to it. Esc
     /// and the capture HUD retain their separate, explicit cancellation path.
     func dismissQuickError() {
@@ -3378,146 +2457,3 @@ final class MenuBarCoordinator {
     }
 }
 #endif
-
-// MARK: - Menu-bar Work rules as values (outside the platform gate on purpose)
-//
-// These three types carry the rules the menu bar's Work lane is judged on:
-// where a retained composition is aimed, and which sentence a Work voice HUD is
-// showing. They sit BELOW the `#endif` rather than inside it because the lane
-// that runs `ConduckTests` is an iOS simulator, and a rule sealed inside
-// `#if os(macOS)` compiles to nothing there — assertions about it would be
-// assertions about an empty file. Nothing here touches AppKit, and nothing here
-// knows what a popover is.
-
-/// Where the menu-bar popover's retained composition is aimed.
-enum MenuBarComposeTarget: String, Equatable, Sendable, CaseIterable {
-    /// The gateway lane: Return and Ask send, and the surface says so.
-    case chat
-    /// The desk lane (⌃⌘W): Return and ⌘Return save a private card, the Ask
-    /// affordance is not drawn, and no path from here reaches a gateway.
-    case work
-}
-
-/// The popover's two compositions and which one the compose surface is editing.
-///
-/// WHY THE AIM IS STORED WITH THE WORDS. An outside click is an IMPLICIT
-/// dismissal that deliberately KEEPS the composition alive, so a Work flag
-/// cleared on close would leave the private sentence sitting in the field that
-/// Chat's Return sends — the destination silently changing under words nobody
-/// retyped. The aim therefore ends where the words end: at a commit, or at an
-/// explicit discard.
-///
-/// WHY TWO TEXTS RATHER THAN ONE PLUS A LABEL. A Work composition is never
-/// offered to the gateway lane at all, not even as a prefilled field one Return
-/// would send, so the desk's words live in their own slot and the Chat draft
-/// waits untouched underneath them.
-struct MenuBarComposeState: Equatable, Sendable {
-    /// The Chat composition — ⌘⇧1's compose field.
-    var chatText: String = ""
-    /// The Work composition — ⌃⌘W's compose field.
-    var workText: String = ""
-    /// Which of the two is on screen. Mutated only through the four rules
-    /// below, so no caller can change the aim as a side effect of typing.
-    private(set) var target: MenuBarComposeTarget = .chat
-
-    /// The text the compose surface is editing right now.
-    var activeText: String {
-        get { text(for: target) }
-        set { setText(newValue, for: target) }
-    }
-
-    /// One slot's words, named by the aim that owns them. A commit runs across
-    /// an `await` during which the surface can be re-aimed, so every consumer
-    /// that snapshotted a composition has to be able to name the slot it took
-    /// the words from rather than trusting whatever is on screen when it
-    /// returns.
-    func text(for aim: MenuBarComposeTarget) -> String {
-        switch aim {
-        case .chat: return chatText
-        case .work: return workText
-        }
-    }
-
-    private mutating func setText(_ value: String, for aim: MenuBarComposeTarget) {
-        switch aim {
-        case .chat: chatText = value
-        case .work: workText = value
-        }
-    }
-
-    /// True when the active composition holds nothing a commit could take.
-    /// Whitespace counts as nothing, exactly as the commit paths trim it.
-    var activeTextIsBlank: Bool { activeText.allSatisfy(\.isWhitespace) }
-
-    /// Aim at the desk (⌃⌘W). Idempotent, and it never touches either text: a
-    /// second press onto an open Work surface must not clear what is on it.
-    mutating func aimAtWork() {
-        target = .work
-    }
-
-    /// Leave the Work surface without touching what is written on it — the
-    /// ⌘⇧1 summon's answer to a parked Work composition.
-    mutating func returnToChat() {
-        target = .chat
-    }
-
-    /// Consume exactly the composition that was committed — the words AND the
-    /// slot they were written in — and answer whether it was.
-    ///
-    /// Both halves of that snapshot are load-bearing, because a commit runs
-    /// across an `await` and two different things can happen under it. The
-    /// person can TYPE, and those words belong to the next capture, so a slot
-    /// that changed keeps both its words and its aim. Or the person can RE-AIM
-    /// the surface (⌃⌘W onto Work, ⌘⇧1 back to Chat) — the published words are
-    /// still sitting in the slot they were typed in, so consuming "whatever is
-    /// active now" would leave them behind for the other lane's Return to pick
-    /// up and would empty an innocent composition instead.
-    ///
-    /// The surface is handed back to Chat only when it is still showing the
-    /// slot that was consumed: a composition the person navigated to is never
-    /// re-aimed under them.
-    @discardableResult
-    mutating func clearCommitted(_ committed: String, aimedAt aim: MenuBarComposeTarget) -> Bool {
-        guard text(for: aim) == committed else { return false }
-        setText("", for: aim)
-        if target == aim { target = .chat }
-        return true
-    }
-
-    /// Throw the active composition away — the explicit bail (Esc, Cancel). The
-    /// other composition is untouched: a bail discards what the person was
-    /// looking at, never a second one they cannot see.
-    mutating func discardActive() {
-        activeText = ""
-        target = .chat
-    }
-}
-
-/// The sentence a Work voice HUD is showing, named by the catalog key that
-/// renders it.
-///
-/// It exists as a value because two surfaces describe the same recorder — the
-/// desk's full sheet and the menu bar's compact HUD — and a person who starts a
-/// capture on one and finishes it on the other must not be told two different
-/// things about one state. Resolving the state to a KEY rather than to a string
-/// keeps the rule assertable without a catalog, a bundle or a view.
-enum MenuBarWorkVoiceStatus: String, Equatable, Sendable, CaseIterable {
-    case starting = "workboard.voice.starting"
-    case listening = "workboard.voice.listening"
-    case transcribing = "workboard.voice.transcribing"
-    case preparing = "workboard.voice.preparing"
-    case stopped = "workboard.voice.error.title"
-
-    /// `.idle` reads as STARTING rather than as a state of its own: the HUD is
-    /// on screen only while a capture is live, and the one moment the recorder
-    /// is idle underneath it is the gap before the microphone comes up.
-    static func resolve(_ state: InAppAudioRecorderState) -> MenuBarWorkVoiceStatus {
-        switch state {
-        case .idle: return .starting
-        case .recording: return .listening
-        case .processing: return .transcribing
-        case .preparingVoice: return .preparing
-        case .error: return .stopped
-        }
-    }
-}

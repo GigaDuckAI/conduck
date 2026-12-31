@@ -6,11 +6,6 @@ import SwiftUI
 /// preserved (failed transcription, OS-killed App Intent, etc.) and is
 /// available to retry from inside the app.
 ///
-/// Mode-agnostic by design — works identically for transcribe and note
-/// modes since both share the same recovery affordance ("tap Retry, we'll
-/// re-run whatever was saved"). Routing happens inside `PendingRetryRunner`,
-/// not here.
-///
 /// It speaks for a QUEUE, not for one recording. Retry takes the newest
 /// waiting capture and the card stays up for whatever is behind it, so the
 /// count has to be visible: without it a person who parked three recordings
@@ -54,20 +49,10 @@ struct PendingRetryCard: View {
     /// backlog deletes a recording the person was not looking at — the queue
     /// can change while the question is on screen, and another surface may be
     /// mid-retry on the newest capture.
-    ///
-    /// The affordance exists because a Work capture the desk never accepted is
-    /// exempt from the transcription TTL — those bytes are the only copy of what
-    /// somebody said, so nothing expires them — and without this the only way to
-    /// be rid of one is to discard every waiting recording from Settings.
     let onDiscard: () -> Void
     /// Raised by the HOST once it holds the reservation, so the confirmation
     /// can only ever be answered about a capture this surface owns.
     @Binding var confirmingDiscard: Bool
-    /// True when the desk ALREADY holds what the reserved capture produced — a
-    /// Work capture whose words card is written and whose entry is holding only
-    /// a leftover. Discarding that one costs the person nothing they said, so
-    /// the confirmation may not borrow the finality of the sentence beside it.
-    let discardKeepsRecordingInWork: Bool
     /// Delete the reserved recording.
     let onDiscardConfirmed: () -> Void
     /// Hand the reservation back untouched. Cancelling must cost the next tap —
@@ -200,36 +185,11 @@ struct PendingRetryCard: View {
         .disabled(isRetrying)
     }
 
-    /// What the discard actually costs, which is not the same sentence for
-    /// every waiting capture.
-    ///
-    /// A Chat capture, and a Work capture whose words never landed, exist only
-    /// in the retry queue: discarding one deletes the only copy of what somebody
-    /// said, and nothing reclaims it. That is the sentence below.
-    ///
-    /// The sibling is for a capture whose words ARE on the desk and whose entry
-    /// is holding only what is left over — the recording, when a death landed
-    /// between the words card and the clear, or the screenshot, when the
-    /// recording was retired the moment the words landed. Telling that person
-    /// their words cannot be recovered is false, and false in the direction that
-    /// stops them tidying up. It may not say the recording is in Work either: no
-    /// recording is ever on the desk.
     private var discardMessage: String {
-        guard discardKeepsRecordingInWork else {
-            return String(
-                localized: "pendingRetry.card.discard.confirm.body",
-                defaultValue: """
-                    This deletes the recording from this device. It cannot be \
-                    recovered.
-                    """
-            , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
-        }
-        return String(
-            localized: "pendingRetry.card.discard.confirm.body.published",
-            defaultValue: """
-                Your words are already on your desk. This removes only the \
-                leftover copy this device kept.
-                """
-        , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+        String(
+            localized: "pendingRetry.card.discard.confirm.body",
+            defaultValue: "This deletes the recording from this device. It cannot be recovered.",
+            bundle: AppLocalization.bundle, locale: AppLocalization.locale
+        )
     }
 }

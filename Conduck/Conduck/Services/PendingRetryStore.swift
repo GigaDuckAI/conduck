@@ -3,32 +3,18 @@
 // Conduck
 // PendingRetryStore.swift
 //
-// Every capture whose words are still owed, held as a QUEUE keyed by capture
-// id. One entry per capture — its own recording, its own optional screenshot,
-// its own durable record — and no entry is ever displaced by another. That is
-// the whole shape: a second capture arming while a first is unfinished is the
-// ordinary case (the composer mic, a Shortcut, the menu bar and a headless
-// intent host all reach this store, some of them from other processes), and a
-// single overwriting slot answers it by deleting a recording that may exist
-// nowhere else. Arming appends; completing removes exactly the entry that
-// completed.
+// A recording keeps its own durable record and its own reservation. Several
+// surfaces can arm at once, including a Shortcut running in another process.
+// Clearing one recording must never take another recording with it.
 //
-// The retry record deliberately carries only the information needed to recover
-// the exact capture. Every field beyond the original six is OPTIONAL on the
-// wire, and a record written by an older release decodes them as nil: the
-// destination decodes as Chat, so a Work capture can never fall through to a
-// gateway retry lane; the transcript decodes as "the words are still owed"; and
-// the publication state decodes as "unknown", which a Work recovery must treat
-// conservatively rather than as evidence either way. That is the only shape
-// change a record may ever take — a required field would strand every recording
-// already parked on a device mid-upgrade.
+// A missing destination means the original chat-only layout. A private note
+// from an older app is never a chat retry, even after an interrupted write.
 //
 // ON-DISK SHAPE (App Groups container, shared with Watch + Widget targets):
 //
 //   pending_retry_entry_<id>.json        the SIDECAR: the whole record for one
 //                                        capture, plus the lease over it
 //   pending_retry_audio_<dest>_<id>.m4a  the recording (`.complete` protection)
-//   pending_retry_work_image_<id>.bin    optional Work screenshot bytes
 //   pending_retry_tomb_<id>.tombstone    "this capture is being deleted"
 //   pending_retry_audio_<id>.m4a         transitional dev-build path, READ only
 //   pending_retry_audio.m4a              pre-id-scoped Chat path; its bytes are
@@ -65,35 +51,10 @@
 // until first unlock, and a decode can fail on a truncated write — so its
 // capture DEFERS: the recording is kept, nothing is persisted, and the next read
 // tries again. Reconstructing a record from the filename instead loses the
-// verdict, the words and the language, and that lossy row would then be the
-// authority for ever.
-//
-// EXPIRY is a budget for a TRANSCRIPTION, not for a recording. Ten minutes is
-// the right window for words that can be bought from a provider again, so it
-// governs Chat retries and Work captures the desk already holds. It does not
-// govern a Work capture the desk holds nothing for — `.phaseOneFailed`, which
-// is the ordinary state of every fresh Work capture, and the UNKNOWN verdict an
-// older record carries: those bytes are the only copy of what somebody said,
-// and they leave only when the words land or the person discards them. A parked
-// SCREENSHOT earns the same exemption for the same reason, and it is read off
-// the file rather than off the record: the two artifacts publish separately, so
-// an entry can hold a card on the desk and the only copy of a picture at the
-// same time.
-//
-// THE RECORDING LEAVES WHEN THE WORDS LAND, and the entry does not always leave
-// with it. A capture that still owes a screenshot keeps its entry — the parked
-// picture may be the only copy of itself — so `retireRecording` deletes the
-// audio alone and stamps `.published`. What is left, an entry with a picture and
-// no recording, is OFFERED by the claim API with EMPTY bytes. It is not swept —
-// the picture is not a sweep's to take — and it has nothing to transcribe, but
-// it has a picture to publish, and an entry no surface can take is an entry no
-// surface can finish: after a process death nothing would ever reap that
-// picture again. Its words are parked on the record, so the surface that claims
-// it publishes the picture, finds the words card already standing, and clears
-// the entry without buying a second transcription.
+// language and attempt count.
 //
 // THE CLAIM API is how a surface takes one capture. Two retry surfaces can be
-// on screen at once (the menu bar and the desk's voice sheet), and a queue read
+// on screen at once (the menu bar and the app), and a queue read
 // that hands both of them the same newest entry has them transcribe and finish
 // it twice. `claimNext` reserves exactly one capture for ten minutes, reads
 // exactly ONE recording however many are queued — several maximum-size
@@ -103,9 +64,8 @@
 //
 // `claimNext` SELECTS; `claim(id:duration:)` ADDRESSES. The two are different
 // questions and only the retry surfaces ask the first one. A lane that armed a
-// capture itself — the guard, the recorder, a Shortcut's intent process, the
-// desk's voice sheet — holds the id it minted, and "the newest unreserved
-// capture" is not that capture whenever anything armed after it. Its own
+// capture itself — for example, a Shortcut’s intent process — holds the id
+// it minted. The newest unreserved capture can change during a request. Its
 // duration is a parameter because the lanes' lifetimes differ by an order of
 // magnitude: an intent process that is killed announces a retry at 90 seconds,
 // so a ten-minute hold taken there would tell a person to tap a button the store
@@ -125,50 +85,13 @@ import Darwin
 
 nonisolated enum PendingRetryDestination: String, Codable, CaseIterable, Sendable {
     case chat
-    case work
+    /// Kept for decoding a mixed index, never a valid send or retry target.
+    case retired = "work"
 }
 
-/// Which retry surface is asking for work. A capture's DESTINATION is the
-/// surface that can finish it — a Work capture's words belong on the desk and a
-/// Chat recording's in a conversation, and neither can complete the other's — so the
-/// two names are one type rather than two that have to be kept in step.
-typealias PendingRetrySurface = PendingRetryDestination
-
-/// Whether the DESK already holds what this capture produced.
-///
-/// It is the answer to one question and one only: are these parked bytes the
-/// last copy of what somebody said? Every clock, every sweep and every discard
-/// confirmation reads it for that, and nothing else.
-///
-/// Optional on the wire: a record written before this existed decodes as nil,
-/// and nil means UNKNOWN, which is read as "assume the bytes are the only copy".
-/// Case names and raw values are frozen — a device mid-upgrade has records on
-/// disk written by the other build.
-nonisolated enum PendingRetryPublicationState: String, Codable, Sendable {
-    /// The desk holds this capture: its words card, or — for a capture an
-    /// earlier build published — the recording itself. Either way what is on
-    /// the board no longer depends on these bytes, so the clock may govern them
-    /// and a discard costs nothing that is not already saved.
-    case published
-    /// The desk holds nothing for this capture. These bytes are the only copy of
-    /// what was said, so no clock retires them and only the words landing, or
-    /// the person's own discard, ends the entry.
-    ///
-    /// This is the ORDINARY state of every fresh Work capture, not a failure
-    /// report: the recording is parked before speech recognition is attempted
-    /// and nothing reaches the desk until the words arrive.
-    case phaseOneFailed
-}
-
-/// Metadata describing one queued capture. Destination is optional on the wire
-/// for backwards compatibility; nil means Chat for every record made before
-/// Work existed.
 /// Equatable so the reconciliation can tell an index row that AGREES with its
 /// sidecar from one a crash left behind, and rewrite only the second.
 nonisolated struct PendingRetryMetadata: Codable, Sendable, Equatable {
-    /// Stable identifier for this capture. It is the queue's KEY: the audio
-    /// file, the screenshot, the desk card a Work capture publishes and the
-    /// record recovered hours later all name themselves with it.
     let id: UUID
 
     /// Wall-clock time the retry was queued. The expiry check uses this against
@@ -197,62 +120,6 @@ nonisolated struct PendingRetryMetadata: Codable, Sendable, Equatable {
     /// six-field records remain decodable without a migration.
     let destination: PendingRetryDestination?
 
-    /// The words this capture already produced, when recognition succeeded and
-    /// only the write onto the card failed. Optional for the same reason
-    /// `destination` is: records encoded before it existed decode as nil.
-    ///
-    /// Present means the provider has already been paid for these bytes, so a
-    /// recovery attaches these words instead of buying the same answer twice.
-    /// Nil means the words are still owed and the recovery must transcribe.
-    let transcript: String?
-
-    /// What is known about the recording's own publication, so a recovery can
-    /// tell "the desk never held this" from "somebody deleted it". Optional and
-    /// nil-means-unknown; see `PendingRetryPublicationState`.
-    let publicationState: PendingRetryPublicationState?
-
-    /// The desk id of the PICTURE this capture's recording belongs to, when one
-    /// press produced both — `WorkVoiceScreenshotCoordinator.materialID` of the
-    /// capture id. Nil for every capture that carried no picture, and for every
-    /// record written before this field existed.
-    ///
-    /// It is stored INDEPENDENTLY of `workImageData`. Those bytes are dropped
-    /// from the record the moment the inbox has taken them, and the link has to
-    /// outlive that: a recording republished a day later still belongs to the
-    /// picture that press produced, whether or not this entry is still
-    /// sheltering a copy of it. Nothing reconstructs the link from the
-    /// remaining bytes — an entry with no bytes is exactly the entry whose
-    /// picture already landed.
-    ///
-    /// It is NOT picture debt. The expiry clock, the exemption and the final
-    /// sweep read the destination, the publication state, `createdAt` and the
-    /// parked image FILE; a link is a fact about identity and buys this record
-    /// no extra life.
-    ///
-    /// Named for its lane rather than `attachedToMaterialID`, which is the desk
-    /// column's name, because this is a different field on a different type: it
-    /// is what the desk column is written FROM, not a copy of it.
-    let workAttachedToMaterialID: UUID?
-
-    /// The surface the words were SPOKEN at, for the card a recovery publishes.
-    ///
-    /// It is not always the device doing the writing, which is the whole reason
-    /// it is stored rather than derived: a wrist recording is relayed to the
-    /// phone and published there, so `SourceDevice.current` at publication time
-    /// would call it an iPhone note. CarPlay states "carplay", the relay
-    /// "watch"; every lane that captures where it publishes states nothing.
-    ///
-    /// Optional on the wire for the reason every added field here is: a record
-    /// written before it existed decodes as nil, and nil means the current
-    /// device.
-    let sourceDevice: String?
-
-    /// Frozen when an in-app Work recording launches. Optional on disk so old
-    /// captures and every external/headless capture remain unfiled. Re-arming
-    /// the same capture preserves the original destination, including nil:
-    /// retrying from another window must never borrow that window's project.
-    let workProjectID: UUID?
-
     var resolvedDestination: PendingRetryDestination { destination ?? .chat }
 
     init(
@@ -262,12 +129,7 @@ nonisolated struct PendingRetryMetadata: Codable, Sendable, Equatable {
         preferredLanguage: String?,
         attemptCount: Int,
         lastErrorCode: Int?,
-        destination: PendingRetryDestination? = nil,
-        transcript: String? = nil,
-        publicationState: PendingRetryPublicationState? = nil,
-        workAttachedToMaterialID: UUID? = nil,
-        sourceDevice: String? = nil,
-        workProjectID: UUID? = nil
+        destination: PendingRetryDestination? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -276,66 +138,18 @@ nonisolated struct PendingRetryMetadata: Codable, Sendable, Equatable {
         self.attemptCount = attemptCount
         self.lastErrorCode = lastErrorCode
         self.destination = destination
-        self.transcript = transcript
-        self.publicationState = publicationState
-        self.workAttachedToMaterialID = workAttachedToMaterialID
-        self.sourceDevice = sourceDevice
-        self.workProjectID = workProjectID
     }
 
     /// How long a capture may wait for a TRANSCRIPTION it can buy again.
     static let transcriptionRetryTTL: TimeInterval = 600
 
-    /// The same wait, measured for somebody who cannot answer it yet.
-    ///
-    /// A `.published` Work capture has its WORDS on the desk, so what is left in
-    /// the entry is a leftover and the clock may govern it. But ten minutes is a
-    /// budget for a person holding the device that failed, and the car is the
-    /// surface where that is never true: a drive is hours, the phone may stay
-    /// locked until the driver is home, and a sentence about finishing this on
-    /// your iPhone is false the moment the entry is swept. A day covers the
-    /// drive and the evening after it while keeping the queue bounded, which is
-    /// the whole difference between a longer clock and no clock: nothing in
-    /// these bytes is the only copy of anything the person said, and a queue
-    /// that never retires them grows with no exit but the person's own discard.
-    static let publishedWorkRetryTTL: TimeInterval = 86_400
-
-    /// True when this record holds bytes that exist nowhere else, so no clock
-    /// may retire it.
-    ///
-    /// A Chat capture's words are the artifact and the provider can produce
-    /// them again; a Work capture that reports `.published` has its words card
-    /// on the desk already, and whatever is still parked beside it is a
-    /// leftover. Every other Work record — `.phaseOneFailed`, the ordinary
-    /// state of a fresh capture, and the UNKNOWN verdict an older record
-    /// carries — is the only copy, and a clock is not a reason to delete it.
-    var isExemptFromExpiry: Bool {
-        resolvedDestination == .work && publicationState != .published
-    }
-
-    /// How long THIS record may wait. Exempt records answer `nil`: they are not
-    /// on a longer clock, they are on none.
-    var retryTTL: TimeInterval? {
-        if isExemptFromExpiry { return nil }
-        if resolvedDestination == .work, publicationState == .published {
-            return Self.publishedWorkRetryTTL
-        }
-        return Self.transcriptionRetryTTL
-    }
-
     var isExpired: Bool { isExpired(at: Date()) }
 
     func isExpired(at now: Date) -> Bool {
-        guard let ttl = retryTTL else { return false }
-        return now.timeIntervalSince(createdAt) > ttl
+        now.timeIntervalSince(createdAt) > Self.transcriptionRetryTTL
     }
 
-    /// The same record with one more attempt and a fresh diagnostic code. Every
-    /// other field is carried forward verbatim: dropping the words or the
-    /// publication verdict here would silently cost a later recovery a provider
-    /// round trip, or leave it unable to tell a refused publication from a
-    /// deleted card — and dropping the link would republish a recording as a
-    /// card of its own beside the picture it came from.
+    /// Restating an attempt preserves the recording's original deadline.
     func recordingAttempt(lastErrorCode: Int?) -> PendingRetryMetadata {
         PendingRetryMetadata(
             id: id,
@@ -344,76 +158,7 @@ nonisolated struct PendingRetryMetadata: Codable, Sendable, Equatable {
             preferredLanguage: preferredLanguage,
             attemptCount: attemptCount + 1,
             lastErrorCode: lastErrorCode,
-            destination: destination,
-            transcript: transcript,
-            publicationState: publicationState,
-            workAttachedToMaterialID: workAttachedToMaterialID,
-            sourceDevice: sourceDevice,
-            workProjectID: workProjectID
-        )
-    }
-
-    /// The same record carrying what a process OBSERVED about this capture. A
-    /// nil argument means "keep what is already there", so a caller that knows
-    /// only one of the two facts cannot erase the other.
-    func recording(
-        transcript newTranscript: String?,
-        publicationState newState: PendingRetryPublicationState?
-    ) -> PendingRetryMetadata {
-        PendingRetryMetadata(
-            id: id,
-            createdAt: createdAt,
-            audioFileURL: audioFileURL,
-            preferredLanguage: preferredLanguage,
-            attemptCount: attemptCount,
-            lastErrorCode: lastErrorCode,
-            destination: destination,
-            transcript: newTranscript ?? transcript,
-            publicationState: newState ?? publicationState,
-            // Carried verbatim. This restatement is taken by a process that
-            // observed a PUBLICATION, which learns nothing about the link or
-            // about where the words were spoken and must not be able to erase
-            // either.
-            workAttachedToMaterialID: workAttachedToMaterialID,
-            sourceDevice: sourceDevice,
-            workProjectID: workProjectID
-        )
-    }
-
-    /// The same record with whatever this one already knew about its own
-    /// publication kept — the rule a RE-ARM of an id already queued obeys.
-    ///
-    /// Two things can never go backwards. Words already bought stay bought: a
-    /// wrist that re-fires after a lost reply, or a stale in-app
-    /// `preserveForRetry` from a recorder another surface has since taken over,
-    /// would otherwise erase a transcript the provider was already paid for and
-    /// the next retry would buy the same answer again. And a `.published`
-    /// verdict never downgrades to `.phaseOneFailed`: the desk holds this
-    /// capture, and a record saying otherwise is exempt from every clock for
-    /// ever.
-    ///
-    /// The project destination also stays with the original launch, including
-    /// nil for external captures. Everything else is the newcomer's, because
-    /// the newcomer is the more recent observation of the same capture.
-    func keepingPublication(of previous: PendingRetryMetadata) -> PendingRetryMetadata {
-        let keptTranscript = transcript ?? previous.transcript
-        let keptState: PendingRetryPublicationState? =
-            previous.publicationState == .published ? .published : publicationState
-        guard keptTranscript != transcript || keptState != publicationState
-            || workProjectID != previous.workProjectID else { return self }
-        return PendingRetryMetadata(
-            id: id,
-            createdAt: createdAt,
-            audioFileURL: audioFileURL,
-            preferredLanguage: preferredLanguage,
-            attemptCount: attemptCount,
-            lastErrorCode: lastErrorCode,
-            destination: destination,
-            transcript: keptTranscript,
-            publicationState: keptState,
-            workAttachedToMaterialID: workAttachedToMaterialID,
-            sourceDevice: sourceDevice,
-            workProjectID: previous.workProjectID
+            destination: destination
         )
     }
 }
@@ -423,13 +168,6 @@ nonisolated struct PendingRetryMetadata: Codable, Sendable, Equatable {
 nonisolated struct PendingRetryEntry: Sendable {
     let audioData: Data
     let metadata: PendingRetryMetadata
-    let workImageData: Data?
-
-    init(audioData: Data, metadata: PendingRetryMetadata, workImageData: Data?) {
-        self.audioData = audioData
-        self.metadata = metadata
-        self.workImageData = workImageData
-    }
 }
 
 /// A reservation over ONE queued capture, held for `claimLeaseDuration`.
@@ -462,14 +200,8 @@ nonisolated struct PendingRetryLease: Codable, Sendable {
 }
 
 /// The durable record of ONE capture, written beside its bytes.
-///
-/// It exists so that an arm interrupted before the index row commits is still
-/// fully described: the id and the destination are recoverable from the
-/// filename, but the words already recognised, the publication verdict, the
-/// language and the attempt count are not, and every one of them changes what a
-/// recovery does. Reconstructing an entry without them is how a refused Work
-/// publication came back as a capture with no verdict, which no recovery can
-/// handle correctly.
+/// The sidecar preserves the language, attempts and lease even when an
+/// interrupted write leaves a recording without an index row.
 nonisolated struct PendingRetrySidecar: Codable, Sendable {
     let metadata: PendingRetryMetadata
     let lease: PendingRetryLease?
@@ -482,14 +214,7 @@ nonisolated struct PendingRetrySidecar: Codable, Sendable {
 
 /// A metadata-only account of the whole recovery queue. A saved capture is not
 /// evidence of a failure: headless lanes save before starting and hold a lease
-/// while they work. The counts distinguish those holds from recordings another
-/// surface may recover, and a Work transcript that already exists needs saving,
-/// not another speech-provider call.
-///
-/// No capture identity, path, transcript, or error text leaves this reduction.
-/// Expiring counts include only available captures whose actual retention policy
-/// has a deadline. A live lease, an unpublished Work recording, or a parked screenshot
-/// protects the capture from the clock exactly as it does in the store's sweep.
+/// while they work. Never include a path, language or recording identifier.
 nonisolated struct PendingRetryDiagnosticSnapshot: Sendable, Equatable {
     /// The file/lease facts read under the store lock, also the pure derivation
     /// seam used by tests. Audio bytes are never read to produce these facts.
@@ -498,20 +223,17 @@ nonisolated struct PendingRetryDiagnosticSnapshot: Sendable, Equatable {
         let audioFileExists: Bool
         let isActivelyLeased: Bool
         let leaseStateKnown: Bool
-        let holdsWorkImage: Bool
 
         init(
             metadata: PendingRetryMetadata,
             audioFileExists: Bool = true,
             isActivelyLeased: Bool = false,
-            leaseStateKnown: Bool = true,
-            holdsWorkImage: Bool = false
+            leaseStateKnown: Bool = true
         ) {
             self.metadata = metadata
             self.audioFileExists = audioFileExists
             self.isActivelyLeased = isActivelyLeased
             self.leaseStateKnown = leaseStateKnown
-            self.holdsWorkImage = holdsWorkImage
         }
     }
 
@@ -520,11 +242,6 @@ nonisolated struct PendingRetryDiagnosticSnapshot: Sendable, Equatable {
     let processingCount: Int
     let missingAudioCount: Int
     let accessUnavailableCount: Int
-    /// Available captures only. These sum to `availableCount`.
-    let transcriptionCount: Int
-    let finishSavingCount: Int
-    /// Available captures with a deadline; other available captures have none.
-    let expiringCount: Int
 
     /// Unindexed captures with unreadable sidecars have no metadata to reduce.
     /// Count their presence without inventing a destination, lease or deadline.
@@ -533,9 +250,6 @@ nonisolated struct PendingRetryDiagnosticSnapshot: Sendable, Equatable {
         var processing = 0
         var missing = 0
         var unavailable = unreadableUnindexedCount
-        var transcription = 0
-        var saving = 0
-        var expiring = 0
 
         for capture in captures {
             // An unreadable sidecar may hide a live reservation. The store
@@ -549,27 +263,13 @@ nonisolated struct PendingRetryDiagnosticSnapshot: Sendable, Equatable {
                 processing += 1
                 continue
             }
-            // Mirror the actual expiry policy, including a screenshot whose
-            // only remaining copy is protected independently of the recording.
-            if capture.metadata.isExpired(at: now), !capture.holdsWorkImage {
-                continue
-            }
+            if capture.metadata.isExpired(at: now) { continue }
             guard capture.audioFileExists else {
                 missing += 1
                 continue
             }
 
             available += 1
-            if capture.metadata.resolvedDestination == .work,
-               let transcript = capture.metadata.transcript,
-               !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                saving += 1
-            } else {
-                transcription += 1
-            }
-            if !capture.holdsWorkImage, capture.metadata.retryTTL != nil {
-                expiring += 1
-            }
         }
 
         totalCount = available + processing + missing + unavailable
@@ -577,16 +277,12 @@ nonisolated struct PendingRetryDiagnosticSnapshot: Sendable, Equatable {
         processingCount = processing
         missingAudioCount = missing
         accessUnavailableCount = unavailable
-        transcriptionCount = transcription
-        finishSavingCount = saving
-        expiringCount = expiring
     }
 
     /// Anonymous counts only: copied support context, never a screen verdict.
     var reportFact: String {
-        "queued(total \(totalCount), available \(availableCount), processing \(processingCount), transcription \(transcriptionCount), finish-saving \(finishSavingCount), missing-audio \(missingAudioCount), unreadable \(accessUnavailableCount), with-deadline \(expiringCount))"
+        "queued(total \(totalCount), available \(availableCount), processing \(processingCount), missing-audio \(missingAudioCount), unreadable \(accessUnavailableCount))"
     }
-
 }
 
 /// One queued capture, reserved for the caller that will finish it.
@@ -602,6 +298,15 @@ nonisolated struct PendingRetryClaim: Sendable {
     init(entry: PendingRetryEntry, token: UUID) {
         self.entry = entry
         self.token = token
+    }
+
+    /// The intent already has the recording, so keep only the token and
+    /// metadata while the speech request is in flight.
+    var reservationOnly: PendingRetryClaim {
+        PendingRetryClaim(
+            entry: PendingRetryEntry(audioData: Data(), metadata: entry.metadata),
+            token: token
+        )
     }
 }
 
@@ -629,7 +334,6 @@ nonisolated enum PendingRetryFiles {
     static let sidecarPrefix = "pending_retry_entry_"
     static let tombstonePrefix = "pending_retry_tomb_"
     static let audioPrefix = "pending_retry_audio_"
-    static let workImagePrefix = "pending_retry_work_image_"
 
     /// The pre-id-scoped Chat recording. Deliberately NOT covered by
     /// `audioPrefix` (it carries no trailing underscore), so no sweep or scan
@@ -659,10 +363,6 @@ nonisolated enum PendingRetryFiles {
         "\(audioPrefix)\(id.uuidString)\(audioSuffix)"
     }
 
-    static func workImage(_ id: UUID) -> String {
-        "\(workImagePrefix)\(id.uuidString).bin"
-    }
-
     static func sidecarID(_ name: String) -> UUID? {
         identifier(in: name, prefix: sidecarPrefix, suffix: sidecarSuffix)
     }
@@ -671,8 +371,10 @@ nonisolated enum PendingRetryFiles {
         identifier(in: name, prefix: tombstonePrefix, suffix: tombstoneSuffix)
     }
 
-    static func workImageID(_ name: String) -> UUID? {
-        identifier(in: name, prefix: workImagePrefix, suffix: ".bin")
+    /// A legacy filename can identify private audio even when the index
+    /// is missing or stale.
+    static func retiredImageID(_ name: String) -> UUID? {
+        identifier(in: name, prefix: "pending_retry_work_image_", suffix: ".bin")
     }
 
     /// The capture an audio filename names, and the destination it declares.
@@ -698,7 +400,7 @@ nonisolated enum PendingRetryFiles {
     static func isRetryFile(_ name: String) -> Bool {
         sidecarID(name) != nil
             || tombstoneID(name) != nil
-            || workImageID(name) != nil
+            || retiredImageID(name) != nil
             || audioID(name) != nil
     }
 
@@ -757,11 +459,7 @@ nonisolated enum PendingRetryQueue {
         (entries.filter { $0.id != id }, entries.first { $0.id == id })
     }
 
-    /// Split the queue into what survives the clock and what the clock may
-    /// retire. `isExemptFromExpiry` is what keeps an irreplaceable recording on
-    /// the left-hand side forever; `retryTTL` is what decides how long everybody
-    /// else gets, which is a day for a published Work capture and ten minutes
-    /// for a Chat one.
+    /// Separate recordings the clock can reclaim from those still waiting.
     static func partitioningExpired(
         _ entries: [PendingRetryMetadata],
         at now: Date
@@ -806,55 +504,16 @@ nonisolated enum PendingRetryQueue {
     }
 }
 
-/// The durable write a capture surface makes when it parks a recording, named
-/// as one seam. It exists so a capture surface's OWN rule — which capture it
-/// arms — can be asserted without writing to the process-global App-Group file
-/// every other capture test in the bundle shares.
-///
-/// It carries the arm and NOTHING that ends a capture: every operation that
-/// finishes, restates or releases one is token-gated and lives on
-/// `PendingRetryLaneReserving`, which refines this. A seam that let a surface
-/// end a capture by id is what let two surfaces finish one recording.
-nonisolated protocol PendingRetryQueueWriting: Sendable {
-    func save(
-        audioData: Data,
-        metadata: PendingRetryMetadata,
-        workImageData: Data?
-    ) async throws
-}
-
-/// What a `save` that could not commit everything still left behind.
-///
-/// One shape, because one write can fail with the recording already durable:
-/// the screenshot is the last byte written before the index row, and the
-/// sidecar and the audio are committed above it. `reconcile` adopts that pair
-/// on the next read regardless, so "the save threw" and "nothing is queued"
-/// stopped being the same sentence — and every caller that read them as one
-/// left a live entry it did not know it owned. The recording IS parked; the
-/// picture is not, and the caller still has the only copy of it.
-///
-/// Deliberately NOT an `AppError`: it is a fact about this store's own write,
-/// carried to the one caller that acts on it, not a verdict for a person.
-nonisolated enum PendingRetrySaveOutcome: Error {
-    case recordingParkedWithoutPicture(underlying: any Error)
-}
-
 /// Persists pending audio retries across app launches, so a network failure
 /// during transcription leaves the user with a retry button rather than a lost
 /// recording. Singleton actor — concurrent callers serialize on the actor, and
 /// concurrent PROCESSES serialize on the advisory file lock every transaction
 /// takes.
-actor PendingRetryStore: PendingRetryQueueWriting {
+actor PendingRetryStore {
     static let shared = PendingRetryStore()
 
     /// Posted after a capture is ARMED, so a surface rendering the queue's size
     /// learns about one it did not park itself.
-    ///
-    /// Every surface refreshes its own count after its own save, which is why
-    /// this was not needed before: the lane that wrote the entry was the lane
-    /// that displayed it. The composer's recorder broke that — it parks a Work
-    /// capture the MENU BAR's retry row has to offer — and a count read before
-    /// that save is a row that says nothing is waiting while a recording is.
     ///
     /// Posted on ARM and on RETIREMENT, which are the two things that change
     /// the number a surface renders. The sweep's own deletions are not
@@ -934,49 +593,15 @@ actor PendingRetryStore: PendingRetryQueueWriting {
     /// Queue a capture's audio + metadata for a later retry, or restate one
     /// already queued.
     ///
-    /// It removes NOTHING. Every other capture's audio, screenshot and metadata
-    /// are left exactly as they are, because the only thing a store can know
-    /// about somebody else's recording is that it cannot make another one.
-    ///
-    /// IT NEVER REGRESSES AN ENTRY IT IS RESTATING. Re-parking an id already
-    /// queued keeps whatever that entry knew about its own publication — its
-    /// words, and a `.published` verdict — because a re-arm is not always the
-    /// newest thing that happened to the capture. A wrist re-fires when the
-    /// phone's reply is lost, minutes after the phone finished; an in-app
-    /// recorder's `preserveForRetry` can run after another surface took the
-    /// capture over and published it. Either would otherwise erase a transcript
-    /// the provider was already paid for, or downgrade a verdict that says the
-    /// desk holds this capture — which is an entry exempt from every clock for
-    /// ever. See `PendingRetryMetadata.keepingPublication(of:)`.
-    ///
-    /// Write order is the ARM order stated at the top of this file — sidecar,
-    /// bytes, index row — and it is the whole reason a process that dies here
-    /// leaves a state the next read can name.
-    ///
-    /// - Throws: file-system errors writing to App Groups container.
-    func save(
-        audioData: Data,
-        metadata incoming: PendingRetryMetadata,
-        workImageData: Data? = nil
-    ) async throws {
-        guard let container = containerURL else { throw AppError.settingsLoadFailed }
+    /// Write the sidecar first so even an interrupted save has a durable
+    /// description. Commit the index only once the recording exists.
+    func save(audioData: Data, metadata: PendingRetryMetadata) async throws {
+        guard metadata.resolvedDestination == .chat, let container = containerURL else {
+            throw AppError.settingsLoadFailed
+        }
         let defaults = defaults
-        // Carried out of the lock rather than thrown from inside it, so the
-        // index row still commits and the announcement still goes out. See the
-        // screenshot write below.
-        var pictureFailure: (any Error)?
         try withExclusiveLock(in: container) {
-            // Read the queue BEFORE anything of this capture's lands, so its
-            // own files are never briefly residue the same read would judge.
             let existing = queueLocked(from: defaults, in: container)
-
-            // The record this call actually writes. The queue is reconciled
-            // against the sidecars above, so what it names for this id is the
-            // capture as it durably stands, and an arm may not walk that
-            // backwards. Everything below writes THIS — which is why the
-            // caller's own argument is the only thing spelled `incoming`.
-            let metadata = (existing.first { $0.id == incoming.id })
-                .map(incoming.keepingPublication(of:)) ?? incoming
 
             // A tombstone over this id would have the next read delete what is
             // about to be written. Only a clear interrupted mid-way leaves one,
@@ -1002,37 +627,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             )
             try audioData.write(to: audioURL, options: [.atomic, .completeFileProtection])
 
-            // The picture's failure PROPAGATES, exactly as the recording's does
-            // one line up and for the identical reason: this is the only copy
-            // of a screenshot that reached no card, so a caller told the save
-            // landed would stop treating memory as the last place it exists.
-            // A swallowed write here armed an entry whose picture was never
-            // written — the recovery it promises then finds nothing to
-            // republish, and the quit that follows takes the bytes.
-            //
-            // It does NOT abandon the arm. The sidecar and the recording are
-            // already committed above, and step 5 of `reconcile` adopts that
-            // pair on the next read whether or not the index row lands — so a
-            // throw taken HERE produced an entry that was real, claimable by any
-            // surface, and unknown to the one that made it: it armed nothing,
-            // released nothing on the next Record Again, and its ⌘Q guard read
-            // the recording as memory-only. The row is committed and the picture's
-            // failure travels back as its own outcome instead.
-            if metadata.resolvedDestination == .work,
-               let workImageData,
-               !workImageData.isEmpty {
-                do {
-                    try workImageData.write(
-                        to: container.appendingPathComponent(
-                            PendingRetryFiles.workImage(metadata.id)
-                        ),
-                        options: [.atomic, .completeFileProtection]
-                    )
-                } catch {
-                    pictureFailure = error
-                }
-            }
-
             // The index row is the LAST thing committed. The process lock makes
             // the whole sequence indivisible across the main app and concurrent
             // App Intent hosts.
@@ -1043,9 +637,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         // there, and one that refreshed inside the lock would read the queue
         // through a lock this call still holds.
         NotificationCenter.default.post(name: Self.queueDidChangeNotification, object: nil)
-        if let pictureFailure {
-            throw PendingRetrySaveOutcome.recordingParkedWithoutPicture(underlying: pictureFailure)
-        }
     }
 
     // MARK: - The claim API
@@ -1063,44 +654,22 @@ actor PendingRetryStore: PendingRetryQueueWriting {
     /// offered: a retry that cannot load its recording is a button that fails
     /// every time it is pressed. A recording that is present but unreadable —
     /// `.completeFileProtection` before first unlock — is skipped and kept.
-    ///
-    /// The one entry with no recording that IS offered is the one whose audio
-    /// was retired the moment its words landed and whose screenshot is still
-    /// parked. It comes with empty bytes and its parked words, which is exactly
-    /// what its remaining debt needs: the picture is published, the words card
-    /// is found already standing, and the entry is cleared. Left unoffered it
-    /// was unfinishable — nothing else reaps a parked picture, and the expiry
-    /// clock deliberately will not take one.
-    func claimNext(surface: PendingRetrySurface? = nil) async -> PendingRetryClaim? {
+    func claimNext() async -> PendingRetryClaim? {
         guard let container = containerURL else { return nil }
         let defaults = defaults
         let claim = try? withExclusiveLock(in: container) { () -> PendingRetryClaim? in
             let now = Date()
             let entries = liveQueueLocked(from: defaults, in: container)
-            var chosen: PendingRetryMetadata?
-            // Nil once something IS chosen means the chosen entry's recording
-            // was retired with its words; `chosen` alone says whether anything
-            // was picked at all.
-            var chosenURL: URL?
+            var chosen: (metadata: PendingRetryMetadata, url: URL)?
             var doomed: [PendingRetryMetadata] = []
 
             for metadata in entries {
-                let url = readableAudioURL(for: metadata, in: container)
-                // A capture whose recording is gone is finished here — with ONE
-                // exception: an entry whose recording was retired the moment its
-                // words landed still shelters the only copy of a picture. It is
-                // not this sweep's to take, and it is offered below with no
-                // bytes, because publishing that picture is the only thing left
-                // that can finish it.
-                if url == nil, !holdsWorkImage(metadata.id, in: container) {
+                guard let url = readableAudioURL(for: metadata, in: container) else {
                     doomed.append(metadata)
                     continue
                 }
-                guard chosen == nil else { continue }
-                if let surface, metadata.resolvedDestination != surface { continue }
-                if isReserved(metadata.id, in: container, at: now) { continue }
-                chosen = metadata
-                chosenURL = url
+                guard chosen == nil, !isReserved(metadata.id, in: container, at: now) else { continue }
+                chosen = (metadata, url)
             }
 
             if !doomed.isEmpty {
@@ -1109,8 +678,8 @@ actor PendingRetryStore: PendingRetryQueueWriting {
 
             guard let chosen else { return nil }
             return reserveLocked(
-                chosen,
-                at: chosenURL,
+                chosen.metadata,
+                at: chosen.url,
                 duration: Self.claimLeaseDuration,
                 now: now,
                 in: container
@@ -1122,18 +691,12 @@ actor PendingRetryStore: PendingRetryQueueWriting {
 
     /// Reserve the capture this caller already knows the id of.
     ///
-    /// This is the ARM side's primitive. A lane that minted a capture — the
-    /// guard, the recorder, a Shortcut's intent process, the desk's voice sheet
-    /// — addresses that capture and no other, and `claimNext`'s answer ("the
-    /// newest capture nobody has reserved") is a different capture the moment
-    /// anything armed after it.
+    /// A Shortcut must reserve the recording it made, even when another
+    /// capture has already taken its place at the front of the queue.
     ///
     /// Nil when the capture is not queued, when somebody else's reservation is
     /// still live over it, or when its recording cannot be read. A capture whose
-    /// recording is GONE is finished here, exactly as `claimNext` finishes one —
-    /// and the one whose recording was retired with its words while a screenshot
-    /// stayed parked is handed over with empty bytes, exactly as `claimNext`
-    /// hands it over, because publishing that picture is all it has left.
+    /// recording is gone is finished here, exactly as `claimNext` finishes one.
     ///
     /// `duration` is the caller's own horizon: a process that announces a retry
     /// at 90 seconds must not hold the capture for ten minutes, because the hold
@@ -1150,11 +713,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             let entries = liveQueueLocked(from: defaults, in: container)
             guard let metadata = entries.first(where: { $0.id == id }) else { return nil }
             guard !isReserved(id, in: container, at: now) else { return nil }
-            let url = readableAudioURL(for: metadata, in: container)
-            if url == nil, !holdsWorkImage(metadata.id, in: container) {
-                // Its recording is gone and it shelters nothing else, so it is
-                // finished here rather than offered — a retry that cannot load
-                // its recording is a button that fails every time it is pressed.
+            guard let url = readableAudioURL(for: metadata, in: container) else {
                 _ = finishLocked([metadata], from: entries, defaults: defaults, in: container)
                 return nil
             }
@@ -1164,58 +723,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         }
         announceQueueChange(claim != nil)
         return claim
-    }
-
-    /// The same reservation, with a refusal that says WHICH refusal it is.
-    ///
-    /// `claim(id:duration:)` answers nil for a capture nobody queued and for one
-    /// somebody else is holding, and those demand opposite behavior: the first
-    /// leaves the bytes in hand as the only copy, so the caller's own retry is
-    /// the only thing that can finish it; the second must be refused, or two
-    /// surfaces transcribe one recording and attach different words to one card.
-    ///
-    /// The distinction is not decorative. A `save` that wrote the sidecar and
-    /// the audio and then THREW on the screenshot leaves an entry reconciliation
-    /// adopts — real, claimable, and unknown to the local bookkeeping of the
-    /// process that wrote it. Asked through `claim` alone, that process reads
-    /// the refusal as "nothing was ever queued" and retries a recording another
-    /// surface is already finishing.
-    ///
-    /// One pass under the same lock as `claim`, so the two answers cannot swap
-    /// between a claim and a follow-up question.
-    func reserve(
-        id: UUID,
-        duration: TimeInterval = PendingRetryStore.claimLeaseDuration
-    ) async -> PendingRetryReservation {
-        guard let container = containerURL else { return .absent }
-        let defaults = defaults
-        let outcome = try? withExclusiveLock(in: container) { () -> PendingRetryReservation in
-            let now = Date()
-            let entries = liveQueueLocked(from: defaults, in: container)
-            guard let metadata = entries.first(where: { $0.id == id }) else { return .absent }
-            guard !isReserved(id, in: container, at: now) else { return .heldElsewhere }
-            let url = readableAudioURL(for: metadata, in: container)
-            if url == nil, !holdsWorkImage(metadata.id, in: container) {
-                // A capture whose recording is gone is FINISHED here, exactly as
-                // `claimNext` finishes one — and an entry that no longer exists
-                // is absent, which is the answer that lets the caller's own
-                // bytes still be retried. The one entry kept and OFFERED instead
-                // is the one whose recording was retired with its words and
-                // whose picture is still parked here.
-                _ = finishLocked([metadata], from: entries, defaults: defaults, in: container)
-                return .absent
-            }
-            guard let claim = reserveLocked(
-                metadata, at: url, duration: duration, now: now, in: container
-            ) else { return .heldElsewhere }
-            return .claimed(claim)
-        }
-        // A lock this process could not take says nothing about the entry, and
-        // the safe reading of "somebody may be working on it" is the one that
-        // refuses a second transcription.
-        let resolved = outcome ?? .heldElsewhere
-        if case .claimed = resolved { announceQueueChange(true) }
-        return resolved
     }
 
     /// Extend the reservation this claim holds, by the duration it was granted
@@ -1255,11 +762,9 @@ actor PendingRetryStore: PendingRetryQueueWriting {
     /// taken, extended or dropped.
     ///
     /// It is the question a surface asks after minutes of transcription and
-    /// before it acts: handing a transcript to a card, sending a message,
-    /// cancelling the deferred notification, showing success. False means
-    /// somebody else owns the capture now — an expired reservation was overtaken
-    /// — or that the capture is already finished, and in either case this
-    /// surface must do nothing further with it.
+    /// before sending, cancelling the deferred notification or showing success.
+    /// False means another holder has taken over, or the capture is finished.
+    /// In either case this surface must do nothing further with it.
     func confirmOwnership(_ claim: PendingRetryClaim) async -> Bool {
         guard let container = containerURL else { return false }
         let defaults = defaults
@@ -1365,107 +870,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         return retired
     }
 
-    /// Retire just the parked SCREENSHOT of the capture this holder is
-    /// finishing, now that a card owns the picture.
-    ///
-    /// Payload-only, and deliberately narrow: the entry, its recording, its
-    /// verdict and its words are untouched, because the words may still be
-    /// owed. What has to go is the image file, and it has to go THE MOMENT the
-    /// picture publishes rather than at the next arm — a later `save` carrying
-    /// `workImageData: nil` writes no file and deletes none, so a stale one
-    /// survives every subsequent failure of that capture and goes on telling
-    /// the expiry sweep this entry shelters the only copy of a picture.
-    ///
-    /// Under the lease like every other write here: a capture another surface
-    /// took over is that surface's to finish, and its picture is not this
-    /// one's to delete.
-    @discardableResult
-    func discardWorkImage(_ claim: PendingRetryClaim) async -> Bool {
-        guard let container = containerURL else { return false }
-        return (try? withExclusiveLock(in: container) { () -> Bool in
-            guard holdsLease(claim, in: container) else { return false }
-            remove(container.appendingPathComponent(PendingRetryFiles.workImage(claim.id)))
-            return true
-        }) ?? false
-    }
-
-    /// Retire just the RECORDING of the capture this holder is finishing, now
-    /// that the desk holds its words.
-    ///
-    /// The entry itself stays. It is what a capture that still owes a SCREENSHOT
-    /// needs: the words are written, so the recording is waste the moment they
-    /// land, but the parked picture may still be the only copy of itself and the
-    /// entry is the only thing sheltering it. Clearing the whole entry there
-    /// takes the picture with it; leaving the recording instead means audio
-    /// outlives the words it produced, on a container that is exempt from the
-    /// clock for exactly as long as that picture is owed.
-    ///
-    /// The STAMP goes first and the file second, so a death in between leaves
-    /// `.published` over a recording that is still on disk — true, and a second
-    /// copy the day-long clock retires — rather than `.phaseOneFailed` over
-    /// bytes that are already gone, which is a retry card offering a recording
-    /// nothing can load.
-    ///
-    /// What is left reads as "the words are done": no recording file, a
-    /// `.published` verdict, and whatever picture is still owed. Under the lease
-    /// like every other write here — a capture another surface took over is that
-    /// surface's to finish.
-    @discardableResult
-    func retireRecording(_ claim: PendingRetryClaim) async -> Bool {
-        guard let container = containerURL else { return false }
-        let defaults = defaults
-        let retired = (try? withExclusiveLock(in: container) { () -> Bool in
-            let entries = queueLocked(from: defaults, in: container)
-            guard let lease = liveLease(for: claim, in: container) else { return false }
-            guard entries.contains(where: { $0.id == claim.id }) else { return false }
-            let stamped = restateLocked(
-                id: claim.id,
-                in: entries,
-                defaults: defaults,
-                container: container,
-                lease: lease,
-                { $0.recording(transcript: nil, publicationState: .published) }
-            )
-            guard stamped else { return false }
-            // The recording alone. The sidecar, the index row and the parked
-            // screenshot are all left exactly as they are.
-            for destination in PendingRetryDestination.allCases {
-                remove(container.appendingPathComponent(
-                    PendingRetryFiles.audio(claim.id, destination)
-                ))
-            }
-            remove(container.appendingPathComponent(
-                PendingRetryFiles.transitionalAudio(claim.id)
-            ))
-            return true
-        }) ?? false
-        if retired {
-            NotificationCenter.default.post(name: Self.queueDidChangeNotification, object: nil)
-        }
-        return retired
-    }
-
-    /// Record what this holder OBSERVED about the capture it is finishing —
-    /// whether the recording reached the desk, and the words if recognition
-    /// already produced them. Metadata only: no recording is re-written and no
-    /// other capture is read back or re-committed.
-    @discardableResult
-    func recordPublicationState(
-        _ claim: PendingRetryClaim,
-        transcript: String? = nil,
-        publicationState: PendingRetryPublicationState
-    ) async -> Bool {
-        guard let container = containerURL else { return false }
-        let defaults = defaults
-        return (try? withExclusiveLock(in: container) { () -> Bool in
-            let entries = queueLocked(from: defaults, in: container)
-            guard let lease = liveLease(for: claim, in: container) else { return false }
-            return restateLocked(
-                id: claim.id, in: entries, defaults: defaults, container: container, lease: lease
-            ) { $0.recording(transcript: transcript, publicationState: publicationState) }
-        }) ?? false
-    }
-
     /// Count one more attempt against the capture this holder is finishing, and
     /// record the error that ended it. Diagnostics only — it changes nothing
     /// the retry logic branches on.
@@ -1484,6 +888,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
 
     // MARK: - Public API
 
+    #if CONDUCK_TESTING
     /// Every capture still waiting, newest first, with its bytes.
     ///
     /// Superseded by the claim API. No PRODUCTION caller remains; what keeps
@@ -1500,28 +905,13 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             var loaded: [PendingRetryEntry] = []
             var doomed: [PendingRetryMetadata] = []
             for metadata in entries {
-                let audioData: Data
-                if let url = readableAudioURL(for: metadata, in: container) {
-                    // Present but unreadable is a locked device, not a lost
-                    // recording: skip it and leave it queued.
-                    guard let bytes = readAudio(at: url) else { continue }
-                    audioData = bytes
-                } else if holdsWorkImage(metadata.id, in: container) {
-                    // The same entry the claim API offers with no bytes: its
-                    // recording went with its words and its picture is still
-                    // parked, which is a debt a surface can still settle.
-                    audioData = Data()
-                } else {
+                guard let url = readableAudioURL(for: metadata, in: container) else {
                     doomed.append(metadata)
                     continue
                 }
-                loaded.append(
-                    PendingRetryEntry(
-                        audioData: audioData,
-                        metadata: metadata,
-                        workImageData: workImageData(for: metadata, in: container)
-                    )
-                )
+                // A locked file can be read later. Keep it queued.
+                guard let bytes = readAudio(at: url) else { continue }
+                loaded.append(PendingRetryEntry(audioData: bytes, metadata: metadata))
             }
             if !doomed.isEmpty {
                 _ = finishLocked(doomed, from: entries, defaults: defaults, in: container)
@@ -1530,8 +920,9 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         }) ?? []
     }
 
-    /// Cheap pre-check for UI (avoids loading audio just to test for presence
-    /// of a retry). Mirrors `load()`'s expiry behavior.
+    #endif
+
+    /// Cheap pre-check for UI. Counts live entries without loading any audio.
     func hasPending() async -> Bool {
         guard let container = containerURL else { return false }
         let defaults = defaults
@@ -1581,8 +972,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
                     metadata: metadata,
                     audioFileExists: readableAudioURL(for: metadata, in: container) != nil,
                     isActivelyLeased: sidecar?.lease?.isLive(at: now) == true,
-                    leaseStateKnown: !sidecarExists || sidecar != nil,
-                    holdsWorkImage: holdsWorkImage(metadata.id, in: container)
+                    leaseStateKnown: !sidecarExists || sidecar != nil
                 )
             }
             // An interrupted arm can leave a recording and sidecar before its
@@ -1592,7 +982,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             let indexedIDs = Set(entries.map(\.id))
             let files = inventory(in: container)
             let unreadableUnindexedCount = files.sidecars.filter { id in
-                !indexedIDs.contains(id) && (files.audio[id] != nil || holdsWorkImage(id, in: container))
+                !indexedIDs.contains(id) && files.audio[id] != nil
                     && readSidecar(for: id, in: container) == nil
             }.count
             let snapshot = PendingRetryDiagnosticSnapshot(
@@ -1605,11 +995,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
     /// Purge every capture the clock may retire, and reclaim the files no
     /// queued capture names any more. Called from `ConduckApp` on launch
     /// (privacy: don't leave stale audio sitting in App Groups storage
-    /// indefinitely). A recording whose desk card never landed is exempt — see
-    /// `PendingRetryMetadata.isExemptFromExpiry` — and a published Work capture
-    /// is held for a day rather than ten minutes, because the person whose
-    /// words are owed may be driving; `PendingRetryMetadata.retryTTL` is the
-    /// one place those two budgets are decided.
+    /// indefinitely).
     func cleanupExpired() async {
         guard let container = containerURL else { return }
         let defaults = defaults
@@ -1623,7 +1009,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
     }
 
     /// Discard every pending capture (Settings → "Clear pending recording").
-    /// Deletes the audio files, the screenshots, the records and the queue
+    /// Deletes the recordings, legacy payloads, the records and the queue
     /// itself — including the pre-id-scoped recording, which this is the only
     /// operation allowed to delete.
     func clear() async {
@@ -1667,8 +1053,13 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         let queueData = defaults.data(forKey: PendingRetryDefaultsKeys.queue)
         let pointerData = defaults.data(forKey: PendingRetryDefaultsKeys.legacySlot)
         let decoded = PendingRetryQueue.decoding(queue: queueData, legacy: pointerData)
-        var entries = decoded.entries
+        // A private destination on either the index or a filename excludes
+        // the entire capture, even if an interrupted write left only one.
         var files = inventory(in: container)
+        var excluded = files.retired
+        excluded.formUnion(decoded.entries.lazy.filter { $0.resolvedDestination != .chat }.map(\.id))
+        for id in excluded { files.forget(id) }
+        var entries = decoded.entries.filter { !excluded.contains($0.id) }
         let firstReconcile = defaults.integer(forKey: PendingRetryDefaultsKeys.shape) < Self.currentShape
         var changed = false
         var foldedLegacySlot = decoded.migratedLegacy
@@ -1692,9 +1083,17 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         // Chat capture's completion deletes this recording. It is COPIED under
         // the slot's id before the entry is trusted, and the original goes only
         // after the queue naming the copy commits.
-        if let slot = pointerData.flatMap({
+        let legacy = pointerData.flatMap {
             try? JSONDecoder().decode(PendingRetryMetadata.self, from: $0)
-        }) {
+        }
+        let legacyAllowed = legacy.map { $0.resolvedDestination == .chat && !excluded.contains($0.id) }
+            ?? (pointerData == nil)
+        if !legacyAllowed {
+            // An unrecognized pointer must never donate its audio to a chat.
+            foldedLegacySlot = false
+            retireLegacyPointer = false
+        }
+        if let slot = legacy, legacyAllowed {
             let alreadyQueued = queuedIDs(in: queueData).contains(slot.id)
             if files.audio[slot.id] != nil {
                 // Its bytes are already under its own id — either this fold
@@ -1733,7 +1132,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         // 3 — The pre-id-scoped recording, once. An entry folded in by an
         // earlier build points at the fixed name and has no bytes of its own;
         // the oldest such Chat capture is the one that recording belongs to.
-        if firstReconcile, files.hasLegacyRecording, !retireLegacyRecording {
+        if firstReconcile, legacyAllowed, files.hasLegacyRecording, !retireLegacyRecording {
             let orphaned = entries
                 .filter { $0.resolvedDestination == .chat && files.audio[$0.id] == nil }
                 .sorted { $0.createdAt < $1.createdAt }
@@ -1751,7 +1150,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         // queued capture's own recording is byte-for-byte this file, which is
         // proof the recording is preserved. An unreadable file compares unequal,
         // so a locked device leaves it alone.
-        if firstReconcile, files.hasLegacyRecording, !retireLegacyRecording,
+        if firstReconcile, legacyAllowed, files.hasLegacyRecording, !retireLegacyRecording,
            legacyRecordingIsDuplicated(of: entries, files: files, in: container) {
             retireLegacyRecording = true
         }
@@ -1769,29 +1168,23 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             changed = true
         }
 
-        // 5 — Adopt every arm that did not commit. The sidecar carries the
-        // WHOLE record, so a refused Work publication comes back with its
-        // verdict and its words rather than as a capture with neither.
+        // 5 — Adopt every arm whose sidecar landed before the index.
         for id in files.sidecars.sorted(by: { $0.uuidString < $1.uuidString })
         where !entries.contains(where: { $0.id == id }) {
-            guard files.audio[id] != nil || holdsWorkImage(id, in: container) else {
-                // A Work capture may still owe a picture after its recording
-                // was retired. Only a record with neither payload is residue.
+            guard files.audio[id] != nil else {
                 remove(container.appendingPathComponent(PendingRetryFiles.sidecar(id)))
                 continue
             }
-            guard let sidecar = readSidecar(for: id, in: container) else {
-                // Unreadable, so this capture DEFERS: the recording stays, the
-                // record stays, and nothing is written. Rebuilding the entry
-                // from the filename instead would lose the verdict, the words
-                // and the language — and that lossy row would then be the
-                // authority for ever, because a capture the index names is
-                // never re-read from its record.
-                continue
-            }
+            // A protected or damaged record must wait until it can be read.
+            guard let sidecar = readSidecar(for: id, in: container),
+                  sidecar.metadata.id == id, sidecar.metadata.resolvedDestination == .chat else { continue }
             entries.append(sidecar.metadata)
             changed = true
         }
+
+        // The sidecar can supersede an obsolete chat index row. Never return
+        // a private capture to a retry surface or restate its metadata.
+        entries.removeAll { $0.resolvedDestination != .chat }
 
         // 6 — A recording with neither a record nor an index row. Under the
         // current layout that is residue a clear did not finish deleting;
@@ -1801,7 +1194,9 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             !files.sidecars.contains(id) && !entries.contains(where: { $0.id == id })
         }
         for (id, file) in unattachedAudio.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
-            guard firstReconcile, let adopted = adoptedMetadata(forID: id, file: file) else {
+            // An anonymous filename alone cannot authorize a chat retry.
+            guard firstReconcile, file.destination == .chat,
+                  let adopted = adoptedMetadata(forID: id, file: file) else {
                 removeFiles(forID: id, in: container)
                 continue
             }
@@ -1867,14 +1262,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
     /// from under the surface transcribing it is the one thing the clock must
     /// never do. The reservation lapses when its holder stops renewing, and the
     /// next read applies the clock as normal.
-    ///
-    /// Nor does the clock reach a capture whose SCREENSHOT is still parked
-    /// here. `publicationState` answers for the recording alone — `.published`
-    /// says the desk holds it, which is what makes the entry a budget for a
-    /// transcription — and a Work capture's picture is published separately, so
-    /// the two verdicts can disagree. Until the picture is a card, this
-    /// container holds the only copy of it, and a clock is no more a reason to
-    /// delete that than it is to delete an unpublished recording.
     private func liveQueueLocked(
         from defaults: any DefaultsStore,
         in container: URL
@@ -1883,7 +1270,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         let now = Date()
         let expired = PendingRetryQueue.partitioningExpired(entries, at: now).expired
             .filter { !isReserved($0.id, in: container, at: now) }
-            .filter { !holdsWorkImage($0.id, in: container) }
         guard !expired.isEmpty else { return entries }
         let finished = finishLocked(
             expired, from: entries, defaults: defaults, in: container
@@ -1987,21 +1373,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         return lease.isLive(at: now)
     }
 
-    /// Is this capture's screenshot still parked here?
-    ///
-    /// The FILE is the question, not the record: the file is written when the
-    /// picture is parked and retired by `discardWorkImage` the moment a card
-    /// owns it, so its presence is exactly "no card holds this picture yet".
-    /// The record cannot answer — its publication verdict describes the
-    /// recording, and the two artifacts publish separately.
-    private func holdsWorkImage(_ id: UUID, in container: URL) -> Bool {
-        FileManager.default.fileExists(
-            atPath: container.appendingPathComponent(
-                PendingRetryFiles.workImage(id)
-            ).path
-        )
-    }
-
     /// Take the reservation and hand the capture over. The single place a claim
     /// is minted, so `claimNext` and `claim(id:)` cannot drift on what a
     /// reservation is or on what a claim carries.
@@ -2010,26 +1381,15 @@ actor PendingRetryStore: PendingRetryQueueWriting {
     /// offered, because handing two surfaces the same capture while both believe
     /// they hold it is the defect the lease exists to remove.
     ///
-    /// NO URL means the recording was retired the moment this capture's words
-    /// landed, and the entry stands only for the screenshot still parked in it.
-    /// The claim carries empty bytes, which is the honest shape: there is
-    /// nothing to transcribe, the words are on the record already, and what the
-    /// holder settles is the picture. A URL that is present but unreadable is
-    /// the opposite case — a locked device — and it still offers nothing.
+    /// If the device is locked, defer the claim until the file can be read.
     private func reserveLocked(
         _ metadata: PendingRetryMetadata,
-        at audioURL: URL?,
+        at audioURL: URL,
         duration: TimeInterval,
         now: Date,
         in container: URL
     ) -> PendingRetryClaim? {
-        let audioData: Data
-        if let audioURL {
-            guard let bytes = readAudio(at: audioURL) else { return nil }
-            audioData = bytes
-        } else {
-            audioData = Data()
-        }
+        guard let audioData = readAudio(at: audioURL) else { return nil }
         let lease = PendingRetryLease(
             token: UUID(),
             expiresAt: now.addingTimeInterval(duration),
@@ -2041,11 +1401,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         )) != nil else { return nil }
 
         return PendingRetryClaim(
-            entry: PendingRetryEntry(
-                audioData: audioData,
-                metadata: metadata,
-                workImageData: workImageData(for: metadata, in: container)
-            ),
+            entry: PendingRetryEntry(audioData: audioData, metadata: metadata),
             token: lease.token
         )
     }
@@ -2063,6 +1419,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         var sidecars: Set<UUID> = []
         var tombstones: Set<UUID> = []
         var audio: [UUID: AudioFile] = [:]
+        var retired: Set<UUID> = []
         var hasLegacyRecording = false
 
         mutating func forget(_ id: UUID) {
@@ -2088,7 +1445,13 @@ actor PendingRetryStore: PendingRetryQueueWriting {
                 found.sidecars.insert(id)
             } else if let id = PendingRetryFiles.tombstoneID(name) {
                 found.tombstones.insert(id)
+            } else if let id = PendingRetryFiles.retiredImageID(name) {
+                found.retired.insert(id)
             } else if let audio = PendingRetryFiles.audioID(name) {
+                if audio.destination == .retired {
+                    found.retired.insert(audio.id)
+                    continue
+                }
                 // The destination-scoped name wins over the transitional one:
                 // it is the only layout anything writes today.
                 if audio.destination != nil || found.audio[audio.id] == nil {
@@ -2165,12 +1528,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
     /// file. Everything a recovery branches on is missing, which is why it is
     /// reached only where nothing else CAN describe the recording — a container
     /// the previous layout wrote, which had no records in it at all.
-    ///
-    /// `workAttachedToMaterialID` stays nil here for the same reason as
-    /// `publicationState`: a filename says nothing about whether that press
-    /// also took a picture, and a link INFERRED from the capture id would name
-    /// a screenshot card that may never have existed. An unlinked recording
-    /// renders as its own card, which is the truthful answer.
     private func adoptedMetadata(
         forID id: UUID,
         file: Inventory.AudioFile
@@ -2201,6 +1558,7 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         for metadata: PendingRetryMetadata,
         in container: URL
     ) -> URL? {
+        guard metadata.resolvedDestination == .chat else { return nil }
         let scoped = container.appendingPathComponent(
             PendingRetryFiles.audio(metadata.id, metadata.resolvedDestination)
         )
@@ -2217,18 +1575,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         audioReadsForTesting += 1
         #endif
         return try? Data(contentsOf: url)
-    }
-
-    private func workImageData(
-        for metadata: PendingRetryMetadata,
-        in container: URL
-    ) -> Data? {
-        guard metadata.resolvedDestination == .work else { return nil }
-        return try? Data(
-            contentsOf: container.appendingPathComponent(
-                PendingRetryFiles.workImage(metadata.id)
-            )
-        )
     }
 
     private func sidecarURL(for id: UUID, in container: URL) -> URL {
@@ -2270,7 +1616,6 @@ actor PendingRetryStore: PendingRetryQueueWriting {
             remove(container.appendingPathComponent(PendingRetryFiles.audio(id, destination)))
         }
         remove(container.appendingPathComponent(PendingRetryFiles.transitionalAudio(id)))
-        remove(container.appendingPathComponent(PendingRetryFiles.workImage(id)))
         remove(container.appendingPathComponent(PendingRetryFiles.sidecar(id)))
     }
 
@@ -2323,18 +1668,26 @@ actor PendingRetryStore: PendingRetryQueueWriting {
         var retainedIDs = Set(entries.map(\.id))
         if preserveDeferredRecords {
             // Reconciliation leaves an unindexed record in place when it
-            // cannot be read. Its audio or picture may be the only copy.
+            // cannot be read. Its audio may be the only copy.
             // A damaged Chat record still has a finite lifetime. Both files
             // must be old since renewing a lease rewrites the record.
             let names = Set(children.map(\.lastPathComponent))
+            // A launch sweep owns only chat retries. Legacy captures are
+            // inert until an explicit discard of all recordings.
+            for name in names {
+                if let audio = PendingRetryFiles.audioID(name), audio.destination == .retired {
+                    retainedIDs.insert(audio.id)
+                } else if let id = PendingRetryFiles.retiredImageID(name) {
+                    retainedIDs.insert(id)
+                }
+            }
             let cutoff = Date().addingTimeInterval(-PendingRetryMetadata.transcriptionRetryTTL)
             for name in names {
                 guard let id = PendingRetryFiles.sidecarID(name),
                       !retainedIDs.contains(id),
                       !names.contains(PendingRetryFiles.tombstone(id)) else { continue }
                 let chat = PendingRetryFiles.audio(id, .chat)
-                if names.contains(chat), !names.contains(PendingRetryFiles.workImage(id)),
-                   !names.contains(PendingRetryFiles.audio(id, .work)),
+                if names.contains(chat),
                    [chat, name].allSatisfy({ filename in
                        let url = container.appendingPathComponent(filename)
                        guard let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
@@ -2351,12 +1704,12 @@ actor PendingRetryStore: PendingRetryQueueWriting {
                 retained.insert(PendingRetryFiles.audio(id, destination))
             }
             retained.insert(PendingRetryFiles.transitionalAudio(id))
-            retained.insert(PendingRetryFiles.workImage(id))
             retained.insert(PendingRetryFiles.sidecar(id))
         }
 
         for child in children {
             let name = child.lastPathComponent
+            if preserveDeferredRecords, PendingRetryFiles.retiredImageID(name) != nil { continue }
             guard PendingRetryFiles.isRetryFile(name), !retained.contains(name) else { continue }
             remove(child)
         }

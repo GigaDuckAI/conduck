@@ -85,9 +85,7 @@ import SwiftUI
 
 /// Geometry and hover/press feedback for pointer targets. One home for the
 /// numbers so a tweak lands everywhere at once instead of drifting per screen.
-/// It sits above this file's `#if os(macOS)` fence because controls compiled on
-/// every platform — the Work / Chats section control, `pointerIconButton`'s
-/// defaulted shape — read from it too.
+/// `pointerIconButton` uses the shared default shape on every platform.
 enum MacPointer {
     /// Minimum live square for an icon-only control. Apple's pointer guidance
     /// puts the floor at 28pt; a bare SF Symbol glyph is roughly 13pt, which is
@@ -142,10 +140,6 @@ enum MacPointer {
     /// does nothing on exactly the controls that most look like buttons. Over the
     /// top, the same 7% warm tint lightens an opaque fill and a transparent row
     /// alike. It never intercepts clicks — see `.allowsHitTesting(false)`.
-    ///
-    /// Declared here rather than behind the `#if os(macOS)` fence below: the
-    /// Work / Chats section control is compiled on every platform and paints the
-    /// same wash, and a second copy of these constants is how the two drift.
     static func highlightFill(hovering: Bool, pressed: Bool, enabled: Bool) -> Color {
         guard enabled else { return .clear }
         if pressed { return AppColors.pointerPressedFill }

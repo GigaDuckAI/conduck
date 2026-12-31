@@ -63,16 +63,14 @@ final class DiagnosticsSetupBoundaryTests: XCTestCase {
         let capture = PendingRetryMetadata(
             id: UUID(), createdAt: Date(),
             audioFileURL: URL(fileURLWithPath: "/private/sensitive-recording.m4a"),
-            preferredLanguage: "private-language", attemptCount: 1, lastErrorCode: 12345,
-            destination: .work, transcript: "private transcript https://private.example secret-token",
-            publicationState: .phaseOneFailed
+            preferredLanguage: "private-language", attemptCount: 1, lastErrorCode: 12345
         )
-        try await store.save(audioData: Data("saved recording".utf8), metadata: capture, workImageData: nil)
+        try await store.save(audioData: Data("saved recording".utf8), metadata: capture)
         await store.resetAudioReadsForTesting()
 
         let report = await runner.prepareCopyBlock()
-        XCTAssertTrue(report.contains("PendingRetry: queued(total 1, available 1, processing 0, transcription 0, finish-saving 1"))
-        for secret in [capture.id.uuidString, "sensitive-recording", "private-language", "12345", "private transcript", "secret-token"] {
+        XCTAssertTrue(report.contains("PendingRetry: queued(total 1, available 1, processing 0, missing-audio 0, unreadable 0)"))
+        for secret in [capture.id.uuidString, "sensitive-recording", "private-language", "12345", "saved recording"] {
             XCTAssertFalse(report.contains(secret), "support context must not expose capture content or identity")
         }
         XCTAssertEqual(runner.checks, checks)

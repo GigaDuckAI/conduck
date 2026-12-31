@@ -381,6 +381,14 @@ software written for Conduck with `--check-adapter`. A stock server that was not
 written specifically for Conduck — such as Ollama, vLLM, or LiteLLM — is checked
 against the more forgiving app compatibility surface with `--check-server`.
 
+### Coordinator
+
+[Coordinator](docs/coordinator.md) groups conversations by task. Its optional
+routing model suggests which connection should receive a message. The router
+sees the message, roles and limited task context before the user reviews a
+suggestion. Each task keeps its own history and destination. Direct chats skip
+the router. The connected service decides which actions it allows.
+
 ### File server
 
 A WebDAV server that both your devices and agent can reach, used to move

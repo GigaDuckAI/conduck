@@ -52,13 +52,6 @@ import UserNotifications
 /// reserved — and is what a lane consults before it deletes its own copy of the
 /// recording or tells the person the audio is kept, because a saved entry
 /// nobody holds is one another surface may take mid-flight.
-///
-/// A save that lands the RECORDING and loses only the screenshot is not one of
-/// those failures. `PendingRetrySaveOutcome.recordingParkedWithoutPicture` says
-/// the entry is committed and claimable, so the arm stands and takes its
-/// reservation: an armed entry whose author believes it does not exist is worse
-/// than either half of the write failing outright, because nothing then refuses
-/// a second surface that claims it.
 enum PendingRetryGuard {
     /// Window before the deferred notification fires. Larger than the
     /// STT-client retry budget (~3 s × 3 attempts + ~120 s timeout) so
@@ -131,11 +124,7 @@ enum PendingRetryGuard {
         /// means "nothing is parked as far as this process is concerned" —
         /// keep the bytes, promise nothing, delete nothing.
         ///
-        /// `nonisolated` because it reads two immutable fields of a `Sendable`
-        /// value and the lanes that ask it are headless: an App Intent host, a
-        /// CarPlay scene's capture path. A computed property that inherited the
-        /// module's actor would have to be awaited from exactly the contexts
-        /// that need it most.
+        /// The App Intent host reads this value off the main actor.
         nonisolated var isDurable: Bool { audioPreserved && claim != nil }
     }
 
@@ -158,7 +147,6 @@ enum PendingRetryGuard {
     static func arm(
         audio: Data,
         metadata: PendingRetryMetadata,
-        workImageData: Data? = nil,
         requestNotificationAuthorization: Bool = true
     ) async -> Token {
         // PendingRetryStore.save is throwing (disk I/O can fail, and a
@@ -166,26 +154,7 @@ enum PendingRetryGuard {
         // unlock).
         var preserved = true
         do {
-            try await store.save(
-                audioData: audio,
-                metadata: metadata,
-                workImageData: workImageData
-            )
-        } catch PendingRetrySaveOutcome.recordingParkedWithoutPicture {
-            // THE RECORDING IS PARKED. Only the screenshot — the last byte
-            // written before the index row — failed, and the store commits the
-            // row anyway, so the queue holds a live entry any surface can claim.
-            // Reading this as a failed save is the state that makes the arm
-            // dangerous rather than merely incomplete: the lane that made the
-            // entry would hold no reservation over it, `stillOwnsCapture` would
-            // answer true on the no-entry rule below, and a second surface
-            // finishing the same capture would meet no refusal from either side.
-            // So the arm stands, the reservation is taken, and the notification
-            // is honest — a recording really is saved. The picture is the thing
-            // that is gone, and its own lane still holds the only copy.
-            #if DEBUG
-            print("🛡️ PendingRetryGuard: screenshot not written — recording parked, arm stands")
-            #endif
+            try await store.save(audioData: audio, metadata: metadata)
         } catch {
             preserved = false
             #if DEBUG
@@ -272,10 +241,9 @@ enum PendingRetryGuard {
     /// Does this process still own the capture it armed?
     ///
     /// The question EVERY caller asks before it acts on the transcript — before
-    /// a Chat turn is stored, before the desk decision is taken, before the
-    /// notice is cancelled. False means another surface reserved the capture
-    /// after this one's hold lapsed and is finishing it now, so acting would
-    /// duplicate whatever that surface is about to do.
+    /// a Chat turn is stored or the notice is cancelled. False means another
+    /// surface claimed the recording after this hold lapsed and is finishing
+    /// it now. Acting would duplicate that effort.
     ///
     /// An arm that preserved NOTHING answers true: no entry exists, so no other
     /// surface can be holding one, and the bytes in this process are the only
@@ -285,27 +253,6 @@ enum PendingRetryGuard {
         guard token.audioPreserved else { return true }
         guard let claim = token.claim else { return false }
         return await store.confirmOwnership(claim)
-    }
-
-    /// Write what this process OBSERVED about the capture onto its queue entry,
-    /// through the reservation, so a recovery in another process can tell a
-    /// recording the desk never took from a card somebody deleted.
-    ///
-    /// False when nothing is reserved or the reservation was overtaken — the
-    /// entry then belongs to whichever surface holds it, and its own observation
-    /// is the one that counts.
-    @discardableResult
-    static func recordPublicationState(
-        _ token: Token,
-        transcript: String? = nil,
-        publicationState: PendingRetryPublicationState
-    ) async -> Bool {
-        guard let claim = token.claim else { return false }
-        return await store.recordPublicationState(
-            claim,
-            transcript: transcript,
-            publicationState: publicationState
-        )
     }
 
     /// Cancel any pending or delivered "Recording Saved" notification scheduled

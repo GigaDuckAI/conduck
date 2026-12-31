@@ -19,7 +19,7 @@ struct CoordinatorGatewayMenu: View {
             return String(localized: "coordinator.settings.title", defaultValue: "Coordinator", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
         }
         return directTitle ?? options.first { $0.ref == selectedRef }?.name ?? String(localized:
-            "workdesk.conversation.gateway.choose", defaultValue: "Choose a gateway", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
+            "conversations.gateway.choose", defaultValue: "Choose a gateway", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
     }
 
     var body: some View {

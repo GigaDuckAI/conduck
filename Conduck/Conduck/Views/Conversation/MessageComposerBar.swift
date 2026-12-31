@@ -195,7 +195,6 @@ struct MessageComposerBar: View {
 
     @FocusState private var fieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
 
     // MARK: - Attachment staging (local — macOS composer owns it directly)
 
@@ -350,8 +349,7 @@ struct MessageComposerBar: View {
     /// indicator covers turns this instance did not dispatch (the share drainer,
     /// a sibling VM), which would otherwise leave Send live beside a running turn.
     private var isSendDisabled: Bool {
-        !workbenchDestinationIsActive
-            || (viewModel?.isAwaitingReply ?? false)
+        (viewModel?.isAwaitingReply ?? false)
             || (viewModel?.showsGatewayWaitIndicator ?? false)
             || attachments.hasLoadingItem
             || attachments.hasUploadingItem   // strict send-gating: a server-file PUT
@@ -377,19 +375,16 @@ struct MessageComposerBar: View {
 
     var body: some View {
         composerStack
-        .appReviewBusy(workbenchDestinationIsActive && (
+        .appReviewBusy(
             recorder.state != .idle || hasSendableContent || !attachments.isEmpty || activeGatewayStages > 0
                 || attachmentDispatchInProgress || showingPhotosPicker
                 || showingFileImporter || showingSetupGuide || !pendingLargeFiles.isEmpty
-        ))
+        )
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        // Keep the mounted hidden Chat composer out of keyboard/menu routing
-        // without invalidating the entire conversation and sidebar trees.
-        .disabled(!workbenchDestinationIsActive)
         .animation(.spring(response: 0.34, dampingFraction: 0.82), value: attachments)
         .onAppear {
-            fieldFocused = workbenchDestinationIsActive
+            fieldFocused = true
             newChatGatewaySelectionLocked?.wrappedValue = shouldLockNewChatGateway
         }
         // The FIRST thing worth sending is this composer's engagement signal —
@@ -410,15 +405,11 @@ struct MessageComposerBar: View {
         }
         // Photo library — NO maxSelectionCount.
         .photosPicker(
-            isPresented: activePhotosPickerPresentation,
+            isPresented: $showingPhotosPicker,
             selection: $pickerSelection,
             matching: .images
         )
         .onChange(of: pickerSelection) { _, items in
-            guard workbenchDestinationIsActive else {
-                pickerSelection.removeAll()
-                return
-            }
             stagePickerSelection(items)
         }
         // UNIFIED "Choose Files…" importer — accepts ANY file (broad type set so
@@ -426,16 +417,15 @@ struct MessageComposerBar: View {
         // the classifier (image → inline; text → inline/dual; binary → server or
         // a `.needsSetup` tile, with the >100 MB soft-confirm).
         .fileImporter(
-            isPresented: activeFileImporterPresentation,
+            isPresented: $showingFileImporter,
             allowedContentTypes: unifiedContentTypes,
             allowsMultipleSelection: true
         ) { result in
-            guard workbenchDestinationIsActive else { return }
             if case .success(let urls) = result { stageServerFiles(urls) }
         }
         // File-transfer setup guide (sheet) scoped to the bound gateway. On
         // dismiss: refresh + promote any `.needsSetup` tiles to uploads.
-        .sheet(isPresented: activeSetupGuidePresentation, onDismiss: {
+        .sheet(isPresented: $showingSetupGuide, onDismiss: {
             Task {
                 await refreshFileTransfer()
                 await promoteNeedsSetupTiles()
@@ -461,9 +451,7 @@ struct MessageComposerBar: View {
         .alert(
             LocalizedStringResource("fileTransfer.softConfirm.title", defaultValue: "Attach large file?", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
             isPresented: Binding(
-                get: {
-                    workbenchDestinationIsActive && pendingLargeFiles.first != nil
-                },
+                get: { pendingLargeFiles.first != nil },
                 set: { _ in }
             ),
             presenting: pendingLargeFiles.first
@@ -523,18 +511,6 @@ struct MessageComposerBar: View {
         .onChange(of: shouldLockNewChatGateway) { _, locked in
             newChatGatewaySelectionLocked?.wrappedValue = locked
         }
-        .onChange(of: workbenchDestinationIsActive) { _, isActive in
-            guard !isActive else { return }
-            // These are transient system presentations, not the user's staged
-            // chat work. Close them when Chats becomes hidden so they cannot
-            // float over Work or reopen unexpectedly; keep the draft, staged
-            // attachments, and any deliberate large-file decision intact.
-            showingPhotosPicker = false
-            pickerSelection.removeAll()
-            showingFileImporter = false
-            showingSetupGuide = false
-            fieldFocused = false
-        }
         // Teardown: this bar's mount can be SWAPPED OUT wholesale (the VM-less
         // new-chat placeholder ↔ the conversation-bound mount in
         // `MainWindowView`, or the window closing). `@State` dies with the view,
@@ -552,18 +528,6 @@ struct MessageComposerBar: View {
             }
             newChatGatewaySelectionLocked?.wrappedValue = false
         }
-    }
-
-    private var activePhotosPickerPresentation: Binding<Bool> {
-        $showingPhotosPicker.gated(by: workbenchDestinationIsActive)
-    }
-
-    private var activeFileImporterPresentation: Binding<Bool> {
-        $showingFileImporter.gated(by: workbenchDestinationIsActive)
-    }
-
-    private var activeSetupGuidePresentation: Binding<Bool> {
-        $showingSetupGuide.gated(by: workbenchDestinationIsActive)
     }
 
     // MARK: - Composer box (extracted to keep `body` type-checkable)
@@ -697,7 +661,6 @@ struct MessageComposerBar: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    guard workbenchDestinationIsActive else { return }
                     fieldFocused = true
                 }
                 .accessibilityHidden(true)
@@ -708,19 +671,16 @@ struct MessageComposerBar: View {
         HStack(spacing: 10) {
             AttachmentMenu(
                 onPickLibrary: {
-                    guard workbenchDestinationIsActive,
-                          !attachmentDispatchInProgress else { return }
+                    guard !attachmentDispatchInProgress else { return }
                     showingPhotosPicker = true
                 },
                 onTakePhoto: { },   // no camera on macOS — item is hidden
                 onPickFiles: {
-                    guard workbenchDestinationIsActive,
-                          !attachmentDispatchInProgress else { return }
+                    guard !attachmentDispatchInProgress else { return }
                     showingFileImporter = true
                 },
                 onSetUpFileTransfer: {
-                    guard workbenchDestinationIsActive,
-                          !attachmentDispatchInProgress else { return }
+                    guard !attachmentDispatchInProgress else { return }
                     showingSetupGuide = true
                 },
                 fileTransferAvailable: fileTransferAvailable,
@@ -730,7 +690,7 @@ struct MessageComposerBar: View {
                 iconPointSize: 20,
                 iconFrame: 32
             )
-            .disabled(!workbenchDestinationIsActive || attachmentDispatchInProgress)
+            .disabled(attachmentDispatchInProgress)
 
             Spacer(minLength: 8)
 
@@ -936,8 +896,7 @@ struct MessageComposerBar: View {
             showsPulse: isRecording,
             diameter: 32,
             glyphSize: 14,
-            isDisabled: !workbenchDestinationIsActive
-                || isProcessing
+            isDisabled: isProcessing
                 || isPreparingVoice
                 || (viewModel?.isAwaitingReply ?? false),
             accessibilityLabel: isRecording
@@ -962,7 +921,6 @@ struct MessageComposerBar: View {
         // error + start; recording → stop, then hand the STT Result to the host
         // (`onVoiceResult`), which appends the transcript into the shared draft.
         // Processing is a no-op (the stall-Cancel lives elsewhere).
-        guard workbenchDestinationIsActive else { return }
         switch recorder.state {
         case .idle, .error:
             recorder.dismissError()
@@ -1060,8 +1018,7 @@ struct MessageComposerBar: View {
         let text = trimmedDraft
         let submittedDraft = draft
         let dispatchRef = viewModel == nil ? selectedRef : effectiveRef
-        guard workbenchDestinationIsActive,
-              hasSendableContent,
+        guard hasSendableContent,
               !isSendDisabled,
               attachments.serverOwnershipMatches(dispatchRef) else { return }
         attachmentDispatchInProgress = true

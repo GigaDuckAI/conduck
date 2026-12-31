@@ -2701,8 +2701,6 @@ enum NotificationDeepLink {
     nonisolated static let conversationIDKey = "conversationID"
     /// Only a notification for this reply can match prior shortcut playback.
     nonisolated static let agentMessageIDKey = "agentMessageID"
-    /// userInfo key carrying a private Workboard card UUID string.
-    nonisolated static let workItemIDKey = "workItemID"
     /// userInfo key carrying an `AppError.errorCode` Int (turn-failed bus).
     nonisolated static let errorCodeKey = "errorCode"
 

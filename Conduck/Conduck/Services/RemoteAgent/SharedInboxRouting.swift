@@ -52,7 +52,7 @@ extension CoordinatorTasks {
     nonisolated static func permits(_ row: ConversationRecord?, snapshot: SettingsManager.RemoteAgentSnapshot) -> Bool {
         guard let row else { return false }
         if row.coordinatorID == nil && row.coordinatorSeal == nil { return true }
-        guard row.coordinatorID != nil, row.projectID == nil,
+        guard row.coordinatorID != nil,
               row.backend == snapshot.ref.rawString, let stamp = row.coordinatorSeal else { return false }
         return stamp == seal(id: row.id, snapshot: snapshot)
     }

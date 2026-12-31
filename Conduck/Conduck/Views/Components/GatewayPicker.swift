@@ -3,11 +3,9 @@
 // Conduck
 // GatewayPicker.swift
 //
-// One gateway chooser for a new chat and a Work conversation. Hosts own the
-// selection, roster and presence-probe lifecycle; this view never changes a
-// default or probes a gateway merely because a hidden shell remains mounted.
-// A sole selected gateway and a reviewed handoff render as identity, without
-// a chevron. An unavailable selection still permits choosing a sole survivor.
+// The chat host owns the selection, roster and presence checks. A selected
+// single gateway renders as a label. If that gateway becomes unavailable,
+// the user can choose the remaining option.
 // macOS keeps its presence mark beside the capsule, while iOS includes it in
 // the menu label and speaks its state through the menu's accessibility value.
 
@@ -27,24 +25,19 @@ struct GatewayPicker: View {
 
     let options: [Option]
     let selectedRef: RemoteAgentRef?
-    var selectedName: String? = nil
-    var allowsSelection = true
     /// MainWindowView already owns the dot beside its picker/clone/title states.
     var showsPresence = true
-    /// An inline touch host supplies no native toolbar target around the label.
-    var usesStandaloneTouchTarget = false
-    var optionAccessibilityPrefix: String? = nil
     let onPick: (RemoteAgentRef) -> Void
 
     private var selectedOption: Option? { options.first { $0.ref == selectedRef } }
     private var presenceRef: RemoteAgentRef? { selectedOption?.ref }
     private var canChoose: Bool {
-        allowsSelection && !options.isEmpty && (options.count > 1 || selectedOption == nil)
+        !options.isEmpty && (options.count > 1 || selectedOption == nil)
     }
 
     private var name: String {
-        selectedName ?? selectedOption?.name ?? String(localized: LocalizedStringResource(
-            "workdesk.conversation.gateway.choose", defaultValue: "Choose a gateway"
+        selectedOption?.name ?? String(localized: LocalizedStringResource(
+            "conversations.gateway.choose", defaultValue: "Choose a gateway"
         , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
     }
 
@@ -107,7 +100,7 @@ struct GatewayPicker: View {
                 Text(verbatim: option.name)
             }
         }
-        .accessibilityIdentifier((optionAccessibilityPrefix ?? "gateway-option-") + option.id)
+        .accessibilityIdentifier("gateway-option-" + option.id)
     }
 
     private func identity(interactive: Bool) -> some View {
@@ -141,7 +134,6 @@ struct GatewayPicker: View {
         .background(AppColors.cardBackgroundElevated, in: Capsule())
         .contentShape(Capsule())
         #else
-        .frame(minHeight: usesStandaloneTouchTarget ? 44 : nil)
         .contentShape(Rectangle())
         #endif
     }

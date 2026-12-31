@@ -22,13 +22,6 @@ import UIKit
 #endif
 
 struct ConversationLibraryView<GatewayTitle: View>: View {
-    @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
-    /// The section router, when a shell that HAS one put it here. Presence is
-    /// the whole contract: the wide iPad shell injects the model into both of
-    /// its mounted layers, so this host draws the Chats / Work control; the
-    /// compact shell omits this wide model. iPhone uses its own toolbar chooser
-    /// and compact iPad its tab bar. See `sectionControlHost`.
-    @Environment(\.personalWorkbenchModel) private var personalWorkbenchModel
     @Binding var selectedConversationID: UUID?
     let coordinatorNavigation: CoordinatorNavigation
     let onOpenTask: (UUID) -> Void
@@ -37,10 +30,6 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
     @Binding var composerDraft: String
     let attachmentCoordinator: ComposerAttachmentCoordinator
     var recorder: InAppAudioRecorder
-    /// The host's project context — the open thread's Work project standing.
-    /// Borrowed from `ContentView`, never minted here: one context per shell,
-    /// so the header line and the composer lock can never disagree.
-    let projectContext: ConversationProjectContext
     /// Forward a user turn (typed or spoken, with optional attachments) to the
     /// converse path (ContentView owns the conversation-minting + shared detail
     /// VM). The `modality` tags the turn (`.text` typed / `.voice` spoken) for
@@ -224,7 +213,6 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
                 // search capsule and the list — shares a different one, measured
                 // on the `.safeAreaInset` below.
                 // (Args in declaration order.)
-                showsToolbarActions: workbenchDestinationIsActive,
                 externalSearchText: $sidebarSearch,
                 customGateways: customGateways,
                 configuredRefs: configuredRefs,
@@ -322,9 +310,7 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
             // both halves, and the lever table recording why the collapsed bar
             // cannot be made to match this order.
             .toolbar {
-                if workbenchDestinationIsActive {
-                    LeadingToolbarChrome(column: .sidebar) { startNewConversation() }
-                }
+                LeadingToolbarChrome(column: .sidebar) { startNewConversation() }
             }
             // The view-tree half of `sidebarBarOnScreen`. Reports what is
             // actually mounted, so a sidebar that leaves the screen by a route
@@ -401,16 +387,6 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
                     onOpenGuidedSetup()
                 }
             } else {
-                // A refused project thread says so ABOVE the composer, which
-                // stays mounted (see `ContentView.phoneLayout`); the host's
-                // send path and ⌘Return refuse with the same sentence.
-                if let refusal = projectContext.refusal(for: selectedConversationID) {
-                    ProjectActivityLockNotice(
-                        refusal: refusal,
-                        onShowInWork: showWorkForRefusalAction(refusal)
-                    )
-                    .transition(.opacity)
-                }
                 // Contextual voice hard-failure recovery — sits just above the
                 // composer (whose inline `.error` banner names the failure), a
                 // single user-tapped button. Never an automatic teleport.
@@ -470,16 +446,6 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                // A project conversation says whose it is, under the bar and
-                // above the thread (see `ContentView.phoneLayout`).
-                if !coordinatorNavigation.isOpen, let mark = projectContext.liveProject(for: selectedConversationID) {
-                    ConversationProjectHeaderLine(
-                        mark: mark,
-                        onShowInWork: showInWorkAction(for: selectedConversationID)
-                    )
-                    .transition(.opacity)
-                }
-
                 threadContent
             }
 
@@ -488,9 +454,6 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
             // current draft; ⌘N starts a new conversation (clears the selection
             // → next turn mints a fresh conversation via the host's send path).
             keyboardShortcuts
-
-            // LAST sibling in this ZStack, and nothing may be added after it.
-            sectionControlHost
         }
         .safeAreaInset(edge: .bottom, spacing: coordinatorNavigation.isOpen ? 0 : nil) {
             if !coordinatorNavigation.isOpen { directComposer }
@@ -499,10 +462,7 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
         // (`gatewayTitleControl`: picker / clone-tappable title / static title),
         // so the nav title stays empty to avoid double-titling. Clone is folded
         // into that control — no separate trailing button.
-        .workbenchNavigationTitle(
-            Text(""),
-            isActive: workbenchDestinationIsActive
-        )
+        .navigationTitle(Text(""))
         .toolbar {
             // Compose, immediately right of the reveal control that iPadOS pins
             // leading-most in this bar. THIS is the copy that survives ambiguity:
@@ -516,48 +476,12 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
             // bar's: iPadOS pins its reveal control leading-most and nothing this
             // app declares outranks it. `LeadingToolbarChrome`'s header carries
             // the seven levers measured against that, each with its frames.
-            if workbenchDestinationIsActive, !sidebarBarOnScreen {
+            if !sidebarBarOnScreen {
                 LeadingToolbarChrome(column: .detail) { startNewConversation() }
             }
-            if workbenchDestinationIsActive {
-                ToolbarItem(placement: .principal) {
-                    gatewayTitle(detailVM)
-                }
+            ToolbarItem(placement: .principal) {
+                gatewayTitle(detailVM)
             }
-        }
-    }
-
-    /// The Chats / Work switch, trailing-most in THIS column's bar.
-    ///
-    /// WHY A ZERO-SIZE HOST DECLARED LAST, rather than one more `ToolbarItem` in
-    /// the `.toolbar` above: toolbar items are collected in view-tree order, and
-    /// a parent's item lands BEFORE anything a descendant declares in the same
-    /// placement. `ConversationThreadView` — a descendant, inside
-    /// `threadContent` — declares "Copy conversation" as a `.primaryAction`
-    /// whenever the open conversation has messages. An item declared on the
-    /// ZStack's own toolbar would therefore sit LEFT of Copy and slide sideways
-    /// by Copy's width every time the user opens an empty thread or sends the
-    /// first turn. Declared here, as the LAST sibling of the ZStack — after
-    /// `threadContent` and after `keyboardShortcuts` — this control is the
-    /// trailing-most item in the bar and nothing the thread does can move it.
-    /// Same measured arrangement as the macOS window shell's section host
-    /// (`MainWindowView.mountedDetailDestinations`). Nothing may declare a
-    /// toolbar after this host.
-    ///
-    /// WHY IT IS ALSO THE PLATFORM GATE: the control renders exactly when a
-    /// shell put a router in the environment. The wide iPad shell injects one
-    /// into both mounted layers; the iPhone `TabView` injects none, so the phone
-    /// draws no wide control; compact navigation is owned by its shell. The
-    /// destination read lives inside `WorkbenchSectionControl`'s own body (the
-    /// binding is rebuilt in `WorkbenchSectionToolbarItem`'s body), which is what
-    /// keeps it observation-tracked — an `@Observable` property read directly in
-    /// a `.toolbar {}` closure is not.
-    @ViewBuilder
-    private var sectionControlHost: some View {
-        if workbenchDestinationIsActive, let model = personalWorkbenchModel {
-            Color.clear
-                .frame(width: 0, height: 0)
-                .toolbar { WorkbenchSectionToolbarItem(model: model) }
         }
     }
 
@@ -593,7 +517,6 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
                 sendCurrentDraft()
             } label: { EmptyView() }
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!workbenchDestinationIsActive)
             .frame(width: 0, height: 0)
             .opacity(0)
             .accessibilityHidden(true)
@@ -603,7 +526,6 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
                 pasteFromClipboard()
             } label: { EmptyView() }
             .keyboardShortcut("v", modifiers: .command)
-            .disabled(!workbenchDestinationIsActive)
             .frame(width: 0, height: 0)
             .opacity(0)
             .accessibilityHidden(true)
@@ -613,7 +535,7 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
             startNewConversation()
         } label: { EmptyView() }
         .keyboardShortcut("n", modifiers: .command)
-        .disabled(!workbenchDestinationIsActive || coordinatorNavigation.isLocked)
+        .disabled(coordinatorNavigation.isLocked)
         .frame(width: 0, height: 0)
         .opacity(0)
         .accessibilityHidden(true)
@@ -632,7 +554,7 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
     private func pasteFromClipboard() {
         // No gateway → the composer is the locked CTA, not a live field. Don't let
         // a hardware ⌘V stage attachments into a composer the user can't send from.
-        guard workbenchDestinationIsActive, isRemoteAgentConfigured, !coordinatorNavigation.isOpen else { return }
+        guard isRemoteAgentConfigured, !coordinatorNavigation.isOpen else { return }
         #if canImport(UIKit)
         let pb = UIPasteboard.general
         if pb.hasImages, let image = pb.image, let data = image.jpegData(compressionQuality: 0.95) {
@@ -655,32 +577,11 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
     /// send: trim, guard non-empty + not in-flight, clear, forward to the host.
     /// A nil `detailVM` is allowed — the host mints a fresh conversation on the
     /// first send.
-    // MARK: - Work project routes
-
-    private func showInWorkAction(for conversationID: UUID?) -> (() -> Void)? {
-        guard let conversationID, let router = personalWorkbenchModel?.router, router.canShowInWork else { return nil }
-        return { router.showConversationInWork(conversationID) }
-    }
-
-    private func showWorkForRefusalAction(_ refusal: WorkProjectAccessError) -> (() -> Void)? {
-        guard let router = personalWorkbenchModel?.router, router.canShowInWork,
-              let project = projectContext.liveProject(for: selectedConversationID) else { return nil }
-        return { router.showWorkForRefusal(project.id, refusal) }
-    }
-
     private func sendCurrentDraft() {
         // No gateway → the composer is the locked CTA, not a live field. A
         // hardware ⌘Return must NOT hit the `remoteAgentNotConfigured` send path;
         // the user reaches setup via the locked bar / empty-state CTA instead.
-        guard workbenchDestinationIsActive, isRemoteAgentConfigured, !coordinatorNavigation.isOpen else { return }
-        // Same for a project thread that cannot take a new turn: ⌘Return is
-        // not a way around the locked bar. The host's send path refuses too;
-        // this keeps the draft where it is without a notice for a key press
-        // on a field the person can see is locked.
-        if let refusal = projectContext.refusal(for: selectedConversationID) {
-            detailVM?.setSendNotice(ProjectActivityRefusalCopy(refusal).sentence)
-            return
-        }
+        guard isRemoteAgentConfigured, !coordinatorNavigation.isOpen else { return }
         let text = composerDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         // An attachment-only turn is valid; block only when nothing is staged
         // and there's no text, or a turn/load is in flight. Also block while a
@@ -763,7 +664,6 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
     /// uses on first send). Reuses the existing minting flow rather than adding
     /// a new store call.
     private func startNewConversation() {
-        guard workbenchDestinationIsActive else { return }
         if coordinatorNavigation.isOpen {
             if !coordinatorNavigation.isLocked { coordinatorNavigation.newChat() }
             return
@@ -855,8 +755,7 @@ struct ConversationLibraryView<GatewayTitle: View>: View {
             // Cap + center bubbles on the same 720pt axis as the composer card.
             ConversationThreadView(
                 viewModel: vm, settingsVM: settingsVM, contentMaxWidth: Constants.Layout.chatContentWidth,
-                emptyMascot: hostMascot,
-                allowsNewAttempts: projectContext.allowsNewTurns(for: vm.conversationID)
+                emptyMascot: hostMascot
             )
                 .id(vm.conversationID)
         } else {

@@ -62,7 +62,6 @@ final class ThreadSpeaker {
         // reset the bubble's speak state, which an engine-level cancel can't
         // (it never fires the guarded completion). iOS registers too because
         // the audio session arbitrates between APPS and not within this one: a
-        // read-aloud and a desk voice note on one session overlap, and a
         // starting mic silences a reply at the OS level while the bubble goes
         // on showing `.playing`. watchOS has one speaker and nothing to
         // arbitrate against; CarPlay's speaker is a different `ReplyVoice`
@@ -188,7 +187,7 @@ final class ThreadSpeaker {
                 // Resume from the paused position — no re-fetch, no restart.
                 #if os(macOS) || os(iOS)
                 // Resuming is audio starting again — silence every other party
-                // (an arrival speak or a desk voice note that began while this
+                // (an arrival announcement that began while this
                 // reply was paused).
                 SpeechExclusivity.shared.claim(self)
                 #endif
@@ -277,7 +276,7 @@ final class ThreadSpeaker {
         fallbackVoiceMessageIDs.remove(messageID)
         #if os(macOS) || os(iOS)
         // Silence every OTHER party (the shared arrival/preview voice, another
-        // window's or column's ThreadSpeaker, a playing desk voice note) —
+        // window's or column's ThreadSpeaker) —
         // `engine.cancel()` above only covers our own engine instance.
         SpeechExclusivity.shared.claim(self)
         #endif
@@ -550,8 +549,8 @@ final class ThreadSpeaker {
 
 #if os(macOS) || os(iOS)
 extension ThreadSpeaker: SpeechExclusivityParty {
-    /// Preempted by another party (a different speaker starting, a desk voice
-    /// note taking output, or the mic). No-op when IDLE — every claim
+    /// Preempted by another party (a different speaker starting
+    /// or the mic). No-op when IDLE — every claim
     /// broadcasts to all registered speakers, and an idle one has nothing to
     /// stop; without the guard each
     /// mic start / bubble tap / arrival speak would make every idle speaker

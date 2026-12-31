@@ -152,7 +152,6 @@ struct ConversationListView: View {
     @State private var expandedTopics: Set<UUID> = []
 
     @State private var viewModel = ConversationListViewModel()
-    @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
     #if os(iOS)
     @Environment(\.dismiss) private var dismiss
     #endif
@@ -246,20 +245,13 @@ struct ConversationListView: View {
         // suppresses BOTH: an empty inline title (so no wasted large-title band
         // above the pinned header) and the native search (which iOS forces into
         // the nav-bar area, ABOVE any pinned header).
-        .workbenchNavigationTitle(
-            externalSearchText == nil ? Text("Conversations") : Text(""),
-            isActive: workbenchDestinationIsActive
-        )
+        .navigationTitle(externalSearchText == nil ? Text("Conversations") : Text(""))
         .navigationBarTitleDisplayMode(externalSearchText == nil ? .large : .inline)
         .modifier(NativeSearchableModifier(text: $internalSearch, isEnabled: externalSearchText == nil))
         #else
-        .workbenchNavigationTitle(
-            Text("Conversations"),
-            isActive: workbenchDestinationIsActive
-        )
+        .navigationTitle(Text("Conversations"))
         #endif
         .toolbar {
-            if workbenchDestinationIsActive {
             #if os(iOS)
             if let onOpenSettings, settingsInToolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -338,7 +330,6 @@ struct ConversationListView: View {
             // mid-pair), and `.navigation` leaves the sidebar region entirely,
             // docking at the DETAIL region's leading edge past the tracking
             // separator (screenshot-measured, macOS 26.5, 2026-08-24).
-            }
         }
         .safeAreaInset(edge: .top) {
             if syncMonitor.showsBanner, let reason = syncMonitor.unavailableReason {
@@ -370,9 +361,6 @@ struct ConversationListView: View {
                 enabled: ContentSyncPresentationSnapshot.shared.isEnabled
             ))
         }
-        .onChange(of: workbenchDestinationIsActive) { _, isActive in
-            if !isActive { activeDeleteAllConfirmation.wrappedValue = false }
-        }
         .task { await viewModel.reload() }
         .task(id: searchKey) { await runContentSearch() }
         .onChange(of: selectedTaskTopic, initial: true) { _, topic in
@@ -388,8 +376,7 @@ struct ConversationListView: View {
     }
 
     private var activeDeleteAllConfirmation: Binding<Bool> {
-        (externalDeleteAllConfirmation ?? $showDeleteAllConfirmation)
-            .gated(by: workbenchDestinationIsActive)
+        externalDeleteAllConfirmation ?? $showDeleteAllConfirmation
     }
 
     // MARK: - Content search (Tier 2)
@@ -422,7 +409,7 @@ struct ConversationListView: View {
 
     // MARK: - Settings footer
 
-    /// Bottom-pinned Settings entry shared with the Work sidebar. Hosts that
+    /// Bottom-pinned Settings entry. Hosts that
     /// provide their own footer or toolbar entry suppress this inset.
     @ViewBuilder
     private var settingsFooterRow: some View {
@@ -455,10 +442,7 @@ struct ConversationListView: View {
         // un-scrolled conversations match too).
         return viewModel.conversations.filter { convo in
             ConversationSearchFilter.titleMatches(
-                query: query, title: convo.title, titleSnippet: convo.titleSnippet,
-                // The project name the row DISPLAYS is searchable too — what a
-                // person can read beside a row, they can type to find it.
-                projectName: viewModel.projectMarks.resolve(convo.projectID).liveMark?.title
+                query: query, title: convo.title, titleSnippet: convo.titleSnippet
             ) || contentMatchIDs.contains(convo.id)
         }
     }
@@ -741,18 +725,6 @@ struct ConversationListView: View {
         } else {
             spokenTitle = title
         }
-        // Work project membership — the same folder the Work sidebar draws for
-        // the project, tinted its colour; a neutral folder for a project whose
-        // row has not synced; nothing at all (no reserved slot) for an unfiled
-        // chat, so ordinary rows keep their exact title geometry.
-        let projectMark = viewModel.projectMarks.resolve(convo.projectID)
-        let projectName = projectMark.liveMark.map { MessageRowFormatters.projectDisplayName($0.title) }
-        let projectIsArchived = projectMark.liveMark?.isArchived ?? false
-        let projectSpeech: MessageRowFormatters.ProjectMembershipSpeech? = switch projectMark {
-        case .none: nil
-        case .unsynced: .unsynced
-        case .live(let mark): .named(mark.title, isArchived: mark.isArchived)
-        }
 
         return HStack(spacing: 12) {
             // Leading gateway badge — only when the list spans two gateway
@@ -789,17 +761,6 @@ struct ConversationListView: View {
                     // `.center`, not `.firstTextBaseline`: the mark has no text
                     // baseline and would float low against the headline.
                     HStack(alignment: .center, spacing: 8) {
-                        if let symbol = projectMark.symbolName {
-                            // Decorative: the composed row label speaks the
-                            // membership (`projectMembership`), in every state.
-                            // `.subheadline` keeps it no taller than the
-                            // headline beside it, so a project row is exactly
-                            // as tall as any other.
-                            Image(systemName: symbol)
-                                .font(.subheadline)
-                                .foregroundStyle(projectMark.liveMark?.color.tint ?? AppColors.textSecondary)
-                                .accessibilityHidden(true)
-                        }
                         if convo.coordinatorID != nil && topicTitle == nil && (onOpenCoordinator == nil || !trimmedSearchQuery.isEmpty) {
                             Image(systemName: "arrow.triangle.branch")
                                 .font(.subheadline)
@@ -834,7 +795,7 @@ struct ConversationListView: View {
 
                     Group {
                         if let coordinatorName, let topicCount, let topicDate,
-                           MessageRowFormatters.showsProjectName(for: resolved.activity) {
+                           MessageRowFormatters.showsTopicMetadata(for: resolved.activity) {
                             topicMetadata(name: coordinatorName, count: topicCount, date: topicDate)
                         } else {
                             ConversationActivityLine(
@@ -842,9 +803,7 @@ struct ConversationListView: View {
                                 now: tick,
                                 gatewayName: gatewayName,
                                 lastActivityAt: topicDate ?? convo.lastActivityAt,
-                                conversationID: convo.id,
-                                projectName: projectName,
-                                projectIsArchived: projectIsArchived
+                                conversationID: convo.id
                             )
                         }
                     }
@@ -872,8 +831,7 @@ struct ConversationListView: View {
             // must not name the gateway. Resolved OUTSIDE the row's clock, like
             // the rest of this label — a label that rewrites on a timer produces
             // repeated announcements.
-            phase: ConversationRowActivity.livePhase(convo.id)?.phase ?? .answering,
-            projectMembership: projectSpeech
+            phase: ConversationRowActivity.livePhase(convo.id)?.phase ?? .answering
         )))
         // Keyed on the PAIR, not the id: the tail changes only when a message is
         // appended, and that bumps `lastActivityAt`. Keying on the id alone froze
@@ -1088,40 +1046,14 @@ private struct NativeSearchableModifier: ViewModifier {
 }
 #endif
 
-/// Shared sidebar search field (magnifier + plain field + clear button) used by
-/// Chats and Work on iPad/macOS and Work's compact project picker. Reproduces
-/// the iPhone's native dark-mode search
+/// Sidebar search on iPad and Mac reproduces the iPhone's native dark-mode search
 /// chrome — cool translucent system-gray fill, capsule shape, body-size glyph —
 /// inline at the TOP of the sidebar column, which the native `.searchable`
 /// cannot do (iOS forces it into the nav-bar area instead). Drives the list's
 /// filter via the host's `externalSearchText` binding.
 struct SidebarSearchField: View {
     @Binding var text: String
-    @Binding private var isFocused: Bool
-    let prompt: LocalizedStringResource
-    let accessibilityLabel: LocalizedStringResource
-    let onSubmit: () -> Void
-    let accessibilityIdentifier: String
-    @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
-
-    init(
-        text: Binding<String>,
-        prompt: LocalizedStringResource = LocalizedStringResource("Search conversations", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle),
-        accessibilityLabel: LocalizedStringResource? = nil,
-        isFocused: Binding<Bool> = .constant(false),
-        onSubmit: @escaping () -> Void = {},
-        accessibilityIdentifier: String = "sidebar.search"
-    ) {
-        _text = text
-        _isFocused = isFocused
-        self.prompt = prompt
-        self.accessibilityLabel = accessibilityLabel ?? prompt
-        self.onSubmit = onSubmit
-        self.accessibilityIdentifier = accessibilityIdentifier
-    }
-
-    /// Native focus stays local; the optional binding lets the host focus a
-    /// newly revealed sidebar and dismiss its keyboard when search submits.
+    private let prompt = LocalizedStringResource("Search conversations", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
@@ -1144,7 +1076,7 @@ struct SidebarSearchField: View {
                 // that square, so a rounded one would halo its corners.
                 .pointerIconButton(size: 22, shape: .circle)
                 .accessibilityLabel(Text(LocalizedStringResource(
-                    "workdesk.search.clear", defaultValue: "Clear search",
+                    "conversations.search.clear", defaultValue: "Clear search",
                     locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle
                 )))
             }
@@ -1174,44 +1106,12 @@ struct SidebarSearchField: View {
             Color.clear
                 .contentShape(Capsule(style: .continuous))
                 .onTapGesture {
-                    guard workbenchDestinationIsActive else { return }
                     fieldFocused = true
                 }
                 .accessibilityHidden(true)
         )
         #endif
-        .disabled(!workbenchDestinationIsActive)
-        .onAppear { synchronizeRequestedFocus() }
-        .onChange(of: isFocused) { _, _ in synchronizeRequestedFocus() }
-        .onChange(of: fieldFocused) { _, focused in
-            guard workbenchDestinationIsActive else {
-                clearFocus()
-                return
-            }
-            if isFocused != focused { isFocused = focused }
-        }
-        .onChange(of: workbenchDestinationIsActive) { _, isActive in
-            if isActive {
-                synchronizeRequestedFocus()
-            } else {
-                clearFocus()
-            }
-        }
-        .onDisappear { clearFocus() }
-        .accessibilityIdentifier(accessibilityIdentifier)
-    }
-
-    private func synchronizeRequestedFocus() {
-        guard workbenchDestinationIsActive else {
-            clearFocus()
-            return
-        }
-        fieldFocused = isFocused
-    }
-
-    private func clearFocus() {
-        fieldFocused = false
-        if isFocused { isFocused = false }
+        .accessibilityIdentifier("sidebar.search")
     }
 
     /// Reproduces the iPhone's native dark-mode search bar: a very subtle
@@ -1227,15 +1127,13 @@ struct SidebarSearchField: View {
             .textFieldStyle(.plain)
             .font(.body)
             .focused($fieldFocused)
-            .onSubmit {
-                guard workbenchDestinationIsActive else { return }
-                onSubmit()
-            }
-            .accessibilityLabel(Text(accessibilityLabel))
+            .accessibilityLabel(Text(prompt))
         #if os(iOS)
         base
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            .submitLabel(.search)
+            .onSubmit { fieldFocused = false }
         #else
         base
         #endif

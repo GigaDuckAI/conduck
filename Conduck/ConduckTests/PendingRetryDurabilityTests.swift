@@ -46,26 +46,18 @@ final class PendingRetryDurabilityTests: XCTestCase {
 
     // MARK: - An interrupted ARM keeps the whole record
 
-    /// The defect: a recording landed before the index row, so a process death
-    /// in between left an entry the reader could only rebuild from the
-    /// FILENAME — id and destination and nothing else. A refused Work
-    /// publication came back with no verdict, no words and no language, which
-    /// is the state a recovery cannot act on: nil publication state means
-    /// UNKNOWN, so it republishes nothing and re-buys the transcript it was
-    /// already given.
+    /// Reconstructing from the filename would lose the language hint and
+    /// retry count after a crash between committing the audio and the index.
     func testAnArmInterruptedBeforeTheIndexCommitsKeepsEveryFieldOfItsRecord() async throws {
         let armed = Self.metadata(
-            destination: .work,
+            destination: .chat,
             preferredLanguage: "et",
             attemptCount: 3,
-            lastErrorCode: AppError.workDeskWriteFailed.errorCode,
-            transcript: "the ferry leaves at seven",
-            publicationState: .phaseOneFailed
+            lastErrorCode: 75
         )
         try await store.save(
             audioData: Data("the recording".utf8),
-            metadata: armed,
-            workImageData: nil
+            metadata: armed
         )
 
         // The process died between the bytes and the index row.
@@ -75,29 +67,18 @@ final class PendingRetryDurabilityTests: XCTestCase {
         let claim = try XCTUnwrap(adopted, "the arm is adopted, not lost")
         XCTAssertEqual(claim.entry.metadata.id, armed.id)
         XCTAssertEqual(claim.entry.audioData, Data("the recording".utf8))
-        XCTAssertEqual(
-            claim.entry.metadata.publicationState, .phaseOneFailed,
-            """
-            The verdict is the field a recovery branches on: without it the \
-            desk never gets the recording back, because nil means UNKNOWN and \
-            a recovery must not republish on an unknown.
-            """
-        )
-        XCTAssertEqual(claim.entry.metadata.transcript, "the ferry leaves at seven")
         XCTAssertEqual(claim.entry.metadata.preferredLanguage, "et")
         XCTAssertEqual(claim.entry.metadata.attemptCount, 3)
-        XCTAssertEqual(
-            claim.entry.metadata.lastErrorCode, AppError.workDeskWriteFailed.errorCode
-        )
+        XCTAssertEqual(claim.entry.metadata.lastErrorCode, 75)
     }
 
     /// A record with no recording beside it is an arm that never landed its
     /// bytes. There is nothing to protect and no retry that could succeed.
     func testAnArmWhoseBytesNeverLandedLeavesNoWaitingCapture() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("bytes".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("bytes".utf8), metadata: armed)
         defaults.removeObject(forKey: PendingRetryDefaultsKeys.queue)
-        try FileManager.default.removeItem(at: audioURL(armed.id, .work))
+        try FileManager.default.removeItem(at: audioURL(armed.id, .chat))
 
         let count = await store.pendingCount()
 
@@ -113,15 +94,15 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// resurrected a capture the person had already finished, and its
     /// notification and its retry card came back with it.
     func testAClearInterruptedBeforeTheFilesGoDoesNotBringTheCaptureBack() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("finished".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("finished".utf8), metadata: armed)
 
         // The process died after the tombstone and the index row, before the
         // payloads: exactly the state `clear` passes through.
         try Data(armed.id.uuidString.utf8).write(to: tombstoneURL(armed.id))
         persistIndex([])
         XCTAssertTrue(FileManager.default.fileExists(atPath: sidecarURL(armed.id).path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(armed.id, .work).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(armed.id, .chat).path))
 
         let count = await store.pendingCount()
         let claim = await store.claimNext()
@@ -129,7 +110,7 @@ final class PendingRetryDurabilityTests: XCTestCase {
         XCTAssertEqual(count, 0, "a finished capture does not come back")
         XCTAssertNil(claim)
         XCTAssertFalse(FileManager.default.fileExists(atPath: sidecarURL(armed.id).path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(armed.id, .work).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(armed.id, .chat).path))
         XCTAssertFalse(
             FileManager.default.fileExists(atPath: tombstoneURL(armed.id).path),
             "the tombstone is the last file to go, and it goes"
@@ -145,12 +126,12 @@ final class PendingRetryDurabilityTests: XCTestCase {
         _ = await store.pendingCount()
 
         let stray = UUID()
-        try Data("residue".utf8).write(to: audioURL(stray, .work))
+        try Data("residue".utf8).write(to: audioURL(stray, .chat))
 
         let count = await store.pendingCount()
 
         XCTAssertEqual(count, 0)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(stray, .work).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(stray, .chat).path))
     }
 
     // MARK: - The pre-id-scoped recording belongs to one capture
@@ -164,8 +145,8 @@ final class PendingRetryDurabilityTests: XCTestCase {
         try Data("what was said before the upgrade".utf8).write(to: legacyAudioURL())
         defaults.set(try JSONEncoder().encode(parked), forKey: PendingRetryDefaultsKeys.legacySlot)
 
-        let newer = Self.metadata(destination: .chat)
-        try await store.save(audioData: Data("newer".utf8), metadata: newer, workImageData: nil)
+        let newer = Self.metadata()
+        try await store.save(audioData: Data("newer".utf8), metadata: newer)
 
         let waiting = await store.pendingCount()
         XCTAssertEqual(waiting, 2, "the parked capture is folded in beside the new one")
@@ -191,7 +172,7 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// The fold retires both halves of the old shape once the queue carrying
     /// them is committed, and nothing reads the fixed name afterwards.
     func testTheFoldRetiresThePointerAndTheFixedNameOnceTheQueueCommits() async throws {
-        let parked = Self.metadata(destination: .chat)
+        let parked = Self.metadata()
         try Data("parked".utf8).write(to: legacyAudioURL())
         defaults.set(try JSONEncoder().encode(parked), forKey: PendingRetryDefaultsKeys.legacySlot)
 
@@ -207,7 +188,7 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// the fixed name and owns nothing. Its recording is claimed for it once,
     /// on the first read of the new layout.
     func testACaptureFoldedInWithoutItsBytesGetsThemOnTheFirstReadOfTheNewLayout() async throws {
-        let folded = Self.metadata(destination: .chat)
+        let folded = Self.metadata()
         persistIndex([folded])
         try Data("still at the fixed name".utf8).write(to: legacyAudioURL())
 
@@ -222,15 +203,14 @@ final class PendingRetryDurabilityTests: XCTestCase {
     // MARK: - A claim reads one recording
 
     /// The defect: both retry surfaces read the whole queue to consume its
-    /// first entry, so a queue of expiry-exempt Work captures materialised
+    /// first entry, so a queue of captures materialised
     /// every one of their recordings — up to `Constants.maxAudioSize` each — to
     /// offer one.
     func testClaimingTheNextCaptureReadsExactlyOneRecording() async throws {
         for _ in 0..<3 {
             try await store.save(
                 audioData: Data("recording".utf8),
-                metadata: Self.metadata(destination: .work, publicationState: .phaseOneFailed),
-                workImageData: nil
+                metadata: Self.metadata()
             )
         }
 
@@ -256,8 +236,7 @@ final class PendingRetryDurabilityTests: XCTestCase {
         for _ in 0..<3 {
             try await store.save(
                 audioData: Data("recording".utf8),
-                metadata: Self.metadata(destination: .work, publicationState: .phaseOneFailed),
-                workImageData: nil
+                metadata: Self.metadata()
             )
         }
 
@@ -271,13 +250,10 @@ final class PendingRetryDurabilityTests: XCTestCase {
 
     // MARK: - A capture is held by one surface at a time
 
-    /// The defect: the menu bar and the desk's voice sheet both read the queue
-    /// and both took its first entry, so one capture was transcribed twice and
-    /// finished twice — the second completion clearing an entry the first had
-    /// already replaced.
+    /// Two surfaces must never transcribe and finish the same retry.
     func testACaptureAnotherSurfaceIsHoldingIsNotOfferedAgain() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
 
         let offered = await store.claimNext()
         let first = try XCTUnwrap(offered)
@@ -290,8 +266,8 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// A reservation is a horizon, not a lock: a process killed while holding
     /// one must give the capture back rather than strand it until reinstall.
     func testAReservationNobodyFinishedIsOfferedAgainOnceItLapses() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
         let offered = await store.claimNext()
         let first = try XCTUnwrap(offered)
         let whileHeld = await store.claimNext()
@@ -309,8 +285,8 @@ final class PendingRetryDurabilityTests: XCTestCase {
     }
 
     func testReleasingACaptureOffersItAgainAndFinishesNothing() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
         let offered = await store.claimNext()
         let first = try XCTUnwrap(offered)
 
@@ -322,17 +298,17 @@ final class PendingRetryDurabilityTests: XCTestCase {
         XCTAssertNotEqual(second.token, first.token)
         let waiting = await store.pendingCount()
         XCTAssertEqual(waiting, 1, "a release gives a capture back; it does not finish it")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(armed.id, .work).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(armed.id, .chat).path))
     }
 
     /// The reason every operation takes the claim rather than a bare id: a
     /// holder that was overtaken must not be able to finish, or restate, a
     /// capture somebody else is now working on.
-    func testAStaleReservationNeitherRecordsAVerdictNorFinishesTheCapture() async throws {
+    func testAStaleReservationNeitherUpdatesNorFinishesTheCapture() async throws {
         let armed = Self.metadata(
-            destination: .work, attemptCount: 1, publicationState: .phaseOneFailed
+            destination: .chat, attemptCount: 1
         )
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
         let offered = await store.claimNext()
         let overtaken = try XCTUnwrap(offered)
         await store.release(overtaken)
@@ -340,13 +316,9 @@ final class PendingRetryDurabilityTests: XCTestCase {
         let holder = try XCTUnwrap(reoffered)
         XCTAssertNotEqual(holder.token, overtaken.token)
 
-        let recorded = await store.recordPublicationState(
-            overtaken, transcript: "not this holder's words", publicationState: .published
-        )
         let attempted = await store.updateAttempt(overtaken, lastErrorCode: 99)
         let cleared = await store.clear(overtaken)
 
-        XCTAssertFalse(recorded)
         XCTAssertFalse(attempted)
         XCTAssertFalse(cleared)
 
@@ -354,34 +326,27 @@ final class PendingRetryDurabilityTests: XCTestCase {
         XCTAssertEqual(waiting, 1, "nothing was finished")
         let queued = await store.load()
         let still = try XCTUnwrap(queued.first)
-        XCTAssertNil(still.metadata.transcript, "and nothing was written")
         XCTAssertEqual(still.metadata.attemptCount, 1)
-        XCTAssertEqual(still.metadata.publicationState, .phaseOneFailed)
     }
 
-    func testTheHolderRecordsItsVerdictAndFinishesItsOwnCapture() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("one copy".utf8), metadata: armed, workImageData: nil)
+    func testTheHolderRecordsItsAttemptAndFinishesItsOwnCapture() async throws {
+        let armed = Self.metadata()
+        try await store.save(audioData: Data("one copy".utf8), metadata: armed)
         let offered = await store.claimNext()
         let holder = try XCTUnwrap(offered)
 
-        let recorded = await store.recordPublicationState(
-            holder, transcript: nil, publicationState: .published
-        )
+        let recorded = await store.updateAttempt(holder, lastErrorCode: 75)
         XCTAssertTrue(recorded)
         let queued = await store.load()
         let restated = try XCTUnwrap(queued.first)
-        XCTAssertEqual(restated.metadata.publicationState, .published)
-        XCTAssertEqual(
-            restated.metadata.transcript, nil,
-            "a nil field keeps what the record already carried"
-        )
+        XCTAssertEqual(restated.metadata.lastErrorCode, 75)
+        XCTAssertEqual(restated.metadata.attemptCount, armed.attemptCount + 1)
 
         let cleared = await store.clear(holder)
         XCTAssertTrue(cleared)
         let waiting = await store.pendingCount()
         XCTAssertEqual(waiting, 0)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(armed.id, .work).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(armed.id, .chat).path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: sidecarURL(armed.id).path))
     }
 
@@ -389,12 +354,11 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// the one already being finished.
     func testTwoWaitingCapturesAreOfferedOneAtATimeAndNeverTheSameOne() async throws {
         let older = Self.metadata(
-            at: Date().addingTimeInterval(-30), destination: .work,
-            publicationState: .phaseOneFailed
+            at: Date().addingTimeInterval(-30), destination: .chat
         )
-        let newer = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("older".utf8), metadata: older, workImageData: nil)
-        try await store.save(audioData: Data("newer".utf8), metadata: newer, workImageData: nil)
+        let newer = Self.metadata()
+        try await store.save(audioData: Data("older".utf8), metadata: older)
+        try await store.save(audioData: Data("newer".utf8), metadata: newer)
 
         let offered = await store.claimNext()
         let first = try XCTUnwrap(offered)
@@ -407,37 +371,19 @@ final class PendingRetryDurabilityTests: XCTestCase {
         XCTAssertEqual(second.entry.audioData, Data("older".utf8))
     }
 
-    /// A surface can only be handed a capture it is able to finish: a Work
-    /// recording belongs on the desk and a Chat recording in a conversation.
-    func testASurfaceIsOfferedOnlyTheCapturesItCanFinish() async throws {
-        let chat = Self.metadata(destination: .chat)
-        let work = Self.metadata(
-            at: Date().addingTimeInterval(-30), destination: .work,
-            publicationState: .phaseOneFailed
-        )
-        try await store.save(audioData: Data("chat".utf8), metadata: chat, workImageData: nil)
-        try await store.save(audioData: Data("work".utf8), metadata: work, workImageData: nil)
-
-        let offered = await store.claimNext(surface: .work)
-        let claimed = try XCTUnwrap(offered)
-
-        XCTAssertEqual(claimed.id, work.id, "the newer Chat capture is not this surface's to finish")
-    }
-
     // MARK: - Arming displaces nothing, through the real files
 
     func testASecondArmLeavesTheFirstRecordingExactlyWhereItIs() async throws {
         let first = Self.metadata(
-            at: Date().addingTimeInterval(-30), destination: .work,
-            publicationState: .phaseOneFailed
+            at: Date().addingTimeInterval(-30), destination: .chat
         )
-        let second = Self.metadata(destination: .chat)
-        try await store.save(audioData: Data("the first".utf8), metadata: first, workImageData: nil)
+        let second = Self.metadata()
+        try await store.save(audioData: Data("the first".utf8), metadata: first)
 
-        try await store.save(audioData: Data("the second".utf8), metadata: second, workImageData: nil)
+        try await store.save(audioData: Data("the second".utf8), metadata: second)
 
         XCTAssertEqual(
-            try Data(contentsOf: audioURL(first.id, .work)), Data("the first".utf8),
+            try Data(contentsOf: audioURL(first.id, .chat)), Data("the first".utf8),
             "an arming save deletes no other capture's bytes"
         )
         let waiting = await store.pendingCount()
@@ -450,20 +396,16 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// records at all. Nothing of it is deleted, and every entry gains the
     /// record the new reconciliation needs.
     func testAContainerWrittenByThePreviousLayoutKeepsEveryRecording() async throws {
-        let parked = Self.metadata(
-            destination: .work,
-            transcript: "already recognised",
-            publicationState: .phaseOneFailed
-        )
+        let parked = Self.metadata(preferredLanguage: "et")
         persistIndex([parked])
-        try Data("previous layout".utf8).write(to: audioURL(parked.id, .work))
+        try Data("previous layout".utf8).write(to: audioURL(parked.id, .chat))
 
         let offered = await store.claimNext()
         let claim = try XCTUnwrap(offered)
 
         XCTAssertEqual(claim.id, parked.id)
         XCTAssertEqual(claim.entry.audioData, Data("previous layout".utf8))
-        XCTAssertEqual(claim.entry.metadata.transcript, "already recognised")
+        XCTAssertEqual(claim.entry.metadata.preferredLanguage, "et")
         XCTAssertTrue(
             FileManager.default.fileExists(atPath: sidecarURL(parked.id).path),
             "the record is backfilled, so the NEXT crash is describable"
@@ -475,34 +417,27 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// rather than reclaimed.
     func testARecordingThePreviousLayoutCouldNotDescribeIsAdoptedOnce() async throws {
         let stranded = UUID()
-        try Data("stranded".utf8).write(to: audioURL(stranded, .work))
+        try Data("stranded".utf8).write(to: audioURL(stranded, .chat))
 
         let offered = await store.claimNext()
         let claim = try XCTUnwrap(offered)
 
         XCTAssertEqual(claim.id, stranded)
         XCTAssertEqual(claim.entry.audioData, Data("stranded".utf8))
-        XCTAssertEqual(claim.entry.metadata.resolvedDestination, .work, "the filename says so")
+        XCTAssertEqual(claim.entry.metadata.resolvedDestination, .chat, "the filename says so")
     }
 
     // MARK: - The record outranks its index row
 
-    /// The defect: a restatement writes the record and then the index row, and
-    /// the reconciliation read a record only for a capture the index did not
-    /// name. So a process that died between the two writes left the OLD row in
-    /// charge for ever — a Work capture whose recording had just reached the
-    /// desk came back saying `.phaseOneFailed`, which is a licence to republish
-    /// a card that already exists, and its words were thrown away with it.
+    /// Retry attempts are written to the sidecar before the index.
     func testARecordRestatedBeforeTheCrashOutranksItsStaleIndexRow() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
+        let armed = Self.metadata()
         try await store.save(
-            audioData: Data("the recording".utf8), metadata: armed, workImageData: nil
+            audioData: Data("the recording".utf8), metadata: armed
         )
         let offered = await store.claimNext()
         let holder = try XCTUnwrap(offered)
-        let recorded = await store.recordPublicationState(
-            holder, transcript: "the ferry leaves at seven", publicationState: .published
-        )
+        let recorded = await store.updateAttempt(holder, lastErrorCode: 75)
         XCTAssertTrue(recorded)
 
         // The process died between the two writes the restatement makes: the
@@ -513,33 +448,27 @@ final class PendingRetryDurabilityTests: XCTestCase {
         let entry = try XCTUnwrap(queued.first)
 
         XCTAssertEqual(
-            entry.metadata.publicationState, .published,
+            entry.metadata.lastErrorCode, 75,
             "the record is the newer half of a write that could not be one"
         )
-        XCTAssertEqual(entry.metadata.transcript, "the ferry leaves at seven")
+        XCTAssertEqual(entry.metadata.attemptCount, armed.attemptCount + 1)
         let index = try XCTUnwrap(defaults.data(forKey: PendingRetryDefaultsKeys.queue))
         let rows = try JSONDecoder().decode([PendingRetryMetadata].self, from: index)
         XCTAssertEqual(
-            rows.first?.publicationState, .published,
+            rows.first?.lastErrorCode, 75,
             "and the stale row is repaired, not merely overridden for this read"
         )
     }
 
-    /// The other half: a record that cannot be READ is evidence of nothing. It
-    /// used to be replaced by a reconstruction from the filename — no verdict,
-    /// no words, no language, attempt count 1 — and because a capture the index
-    /// names is never re-read from its record, that lossy row then blocked the
-    /// real one for ever, even once the file became readable.
+    /// Recover the full record after an unreadable sidecar becomes available.
     func testAnUnreadableRecordDefersItsCaptureRatherThanRebuildingItBadly() async throws {
         let armed = Self.metadata(
-            destination: .work,
+            destination: .chat,
             preferredLanguage: "et",
-            attemptCount: 3,
-            transcript: "the ferry leaves at seven",
-            publicationState: .phaseOneFailed
+            attemptCount: 3
         )
         try await store.save(
-            audioData: Data("the recording".utf8), metadata: armed, workImageData: nil
+            audioData: Data("the recording".utf8), metadata: armed
         )
         let record = try Data(contentsOf: sidecarURL(armed.id))
 
@@ -556,7 +485,7 @@ final class PendingRetryDurabilityTests: XCTestCase {
         XCTAssertEqual(deferredCount, 0, "a capture nothing can describe is not offered")
         XCTAssertNil(deferredClaim)
         XCTAssertTrue(
-            FileManager.default.fileExists(atPath: audioURL(armed.id, .work).path),
+            FileManager.default.fileExists(atPath: audioURL(armed.id, .chat).path),
             "and its recording is kept — deferring costs nothing, guessing costs the recording"
         )
         XCTAssertNil(
@@ -569,8 +498,6 @@ final class PendingRetryDurabilityTests: XCTestCase {
         let reoffered = await store.claimNext()
         let claim = try XCTUnwrap(reoffered)
 
-        XCTAssertEqual(claim.entry.metadata.publicationState, .phaseOneFailed)
-        XCTAssertEqual(claim.entry.metadata.transcript, "the ferry leaves at seven")
         XCTAssertEqual(claim.entry.metadata.preferredLanguage, "et")
         XCTAssertEqual(claim.entry.metadata.attemptCount, 3)
     }
@@ -584,7 +511,7 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// last thing that could name the file — and left the recording in the
     /// container for ever.
     func testACrashBetweenTheQueueAndTheFixedNameStillRetiresTheOldRecording() async throws {
-        let parked = Self.metadata(destination: .chat)
+        let parked = Self.metadata()
         try Data("parked".utf8).write(to: legacyAudioURL())
         try Data("parked".utf8).write(to: audioURL(parked.id, .chat))
         persistIndex([parked])
@@ -611,7 +538,7 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// names the recording any more. It is reclaimed only on proof — a queued
     /// capture's own recording is byte-for-byte this file — never on inference.
     func testACrashAfterThePointerWasRetiredStillReclaimsTheDuplicateRecording() async throws {
-        let parked = Self.metadata(destination: .chat)
+        let parked = Self.metadata()
         try Data("parked".utf8).write(to: legacyAudioURL())
         try Data("parked".utf8).write(to: audioURL(parked.id, .chat))
         persistIndex([parked])
@@ -630,8 +557,8 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// fixed-name recording whose bytes no queued capture holds is a recording
     /// that may exist nowhere else, and it is left exactly where it is.
     func testAFixedNameRecordingNoQueuedCaptureDuplicatesIsLeftWhereItIs() async throws {
-        let waiting = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try Data("a work recording".utf8).write(to: audioURL(waiting.id, .work))
+        let waiting = Self.metadata()
+        try Data("a chat recording".utf8).write(to: audioURL(waiting.id, .chat))
         persistIndex([waiting])
         try Data("something nobody else has".utf8).write(to: legacyAudioURL())
 
@@ -646,58 +573,32 @@ final class PendingRetryDurabilityTests: XCTestCase {
 
     // MARK: - Reclamation
 
-    func testLaunchSweepRecoversUnindexedWorkPictureAfterAudioRetirement() async throws {
-        let armed = Self.metadata(destination: .work, transcript: "words", publicationState: .phaseOneFailed)
-        let image = Data("the only picture".utf8)
-        try await store.save(audioData: Data("audio".utf8), metadata: armed, workImageData: image)
-        let first = await store.claimNext()
-        let claim = try XCTUnwrap(first)
-        _ = await store.retireRecording(claim)
-        await store.release(claim)
-        defaults.removeObject(forKey: PendingRetryDefaultsKeys.queue)
-
-        await store.cleanupExpired()
-        let recovered = await store.claimNext(surface: .work)
-        XCTAssertEqual(recovered?.id, armed.id)
-        XCTAssertEqual(recovered?.entry.audioData, Data())
-        XCTAssertEqual(recovered?.entry.workImageData, image)
-        XCTAssertEqual(recovered?.entry.metadata.transcript, "words")
-    }
-
-    func testUnindexedUnreadableChatStillExpiresAndExplicitClearRemovesDeferredWork() async throws {
-        let chat = Self.metadata(destination: .chat)
-        let work = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        for capture in [chat, work] {
-            try await store.save(audioData: Data("audio".utf8), metadata: capture)
-            try Data("damaged".utf8).write(to: sidecarURL(capture.id), options: [.atomic])
-        }
+    func testUnindexedUnreadableChatStillExpires() async throws {
+        let chat = Self.metadata()
+        try await store.save(audioData: Data("audio".utf8), metadata: chat)
+        try Data("damaged".utf8).write(to: sidecarURL(chat.id), options: [.atomic])
         defaults.removeObject(forKey: PendingRetryDefaultsKeys.queue)
         await store.cleanupExpired()
         XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(chat.id, .chat).path))
 
         let old = Date().addingTimeInterval(-PendingRetryMetadata.transcriptionRetryTTL - 60)
-        for file in [audioURL(chat.id, .chat), sidecarURL(chat.id), audioURL(work.id, .work), sidecarURL(work.id)] {
+        for file in [audioURL(chat.id, .chat), sidecarURL(chat.id)] {
             try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
         }
         await store.cleanupExpired()
         XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(chat.id, .chat).path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: sidecarURL(chat.id).path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(work.id, .work).path))
-
-        await store.clear()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(work.id, .work).path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: sidecarURL(work.id).path))
     }
 
     func testTheLaunchSweepReclaimsOnlyWhatNoWaitingCaptureNames() async throws {
-        let waiting = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("waiting".utf8), metadata: waiting, workImageData: nil)
+        let waiting = Self.metadata()
+        try await store.save(audioData: Data("waiting".utf8), metadata: waiting)
         let stray = UUID()
         try Data("stray".utf8).write(to: audioURL(stray, .chat))
 
         await store.cleanupExpired()
 
-        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(waiting.id, .work).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL(waiting.id, .chat).path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: sidecarURL(waiting.id).path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(stray, .chat).path))
         XCTAssertTrue(
@@ -712,155 +613,17 @@ final class PendingRetryDurabilityTests: XCTestCase {
     /// pre-id-scoped recording, because it is the one operation a person asked
     /// for.
     func testDiscardingEverythingLeavesNoRecordingBehind() async throws {
-        let waiting = Self.metadata(destination: .work, publicationState: .phaseOneFailed)
-        try await store.save(audioData: Data("waiting".utf8), metadata: waiting, workImageData: nil)
+        let waiting = Self.metadata()
+        try await store.save(audioData: Data("waiting".utf8), metadata: waiting)
         try Data("pre-id".utf8).write(to: legacyAudioURL())
 
         await store.clear()
 
         let count = await store.pendingCount()
         XCTAssertEqual(count, 0)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(waiting.id, .work).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL(waiting.id, .chat).path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: sidecarURL(waiting.id).path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: legacyAudioURL().path))
-    }
-
-    // MARK: - The picture a recording belongs to
-
-    /// The link survives the whole durable round trip — sidecar, index row and
-    /// the decode on the far side of a process death — and it survives the loss
-    /// of the picture's BYTES, which is the state it exists for.
-    ///
-    /// `discardWorkImage` runs the moment the queue has taken the picture, and
-    /// from then on the entry shelters no image at all. A recovery that
-    /// reconstructed the association from the remaining bytes would find
-    /// nothing exactly when the picture is safest.
-    func testTheLinkOutlivesThePictureBytesItWasArmedBeside() async throws {
-        let pictureID = UUID()
-        let armed = Self.metadata(
-            destination: .work,
-            publicationState: .published,
-            workAttachedToMaterialID: pictureID
-        )
-        try await store.save(
-            audioData: Data("the recording".utf8),
-            metadata: armed,
-            workImageData: Data("the picture".utf8)
-        )
-
-        let firstClaim = await store.claimNext()
-        let claimed = try XCTUnwrap(firstClaim, "the arm must be claimable")
-        XCTAssertEqual(
-            claimed.entry.metadata.workAttachedToMaterialID, pictureID,
-            "the link is on the record the surface reads back"
-        )
-        XCTAssertNotNil(claimed.entry.workImageData, "the premise: bytes are still parked")
-
-        let discarded = await store.discardWorkImage(claimed)
-        XCTAssertTrue(discarded, "the retirement must actually run")
-        await store.release(claimed)
-
-        // …and again from disk, the way another process would see it.
-        let reclaimed = await store.claimNext()
-        let afterDiscard = try XCTUnwrap(reclaimed)
-        XCTAssertNil(
-            afterDiscard.entry.workImageData,
-            "the premise: the parked picture is gone"
-        )
-        XCTAssertEqual(
-            afterDiscard.entry.metadata.workAttachedToMaterialID, pictureID,
-            """
-            MEASURED: the link is stored independently of the bytes and is still there when \
-            they are not. This is the only fact left in the entry that knows the recording \
-            belongs to a picture.
-            """
-        )
-    }
-
-    /// The control: the same round trip with no picture at all. Nothing names
-    /// anything, so the case above is about the link rather than about a value
-    /// the decoder always produces.
-    func testARecordArmedWithNoPictureCarriesNoLink() async throws {
-        let armed = Self.metadata(destination: .work, publicationState: .published)
-        try await store.save(
-            audioData: Data("the recording".utf8), metadata: armed, workImageData: nil
-        )
-
-        let onlyClaim = await store.claimNext()
-        let claimed = try XCTUnwrap(onlyClaim)
-        XCTAssertNil(
-            claimed.entry.metadata.workAttachedToMaterialID,
-            "NEGATIVE CONTROL: no picture was taken, so the record names none"
-        )
-    }
-
-    /// A record written before this field existed decodes to nil rather than
-    /// failing to decode at all. The queue's index is JSON in a defaults
-    /// domain, and a device updating into this build reads rows an older one
-    /// wrote — a decode that threw would silently empty the whole queue.
-    func testARecordEncodedWithoutTheLinkStillDecodesAndNamesNothing() async throws {
-        let legacy: [String: Any] = [
-            "id": UUID().uuidString,
-            "createdAt": 0,
-            "audioFileURL": "file:///dev/null",
-            "attemptCount": 1,
-            "destination": "work",
-            "publicationState": "published"
-        ]
-        let bytes = try JSONSerialization.data(withJSONObject: [legacy])
-
-        let decoded = try XCTUnwrap(
-            try? JSONDecoder().decode([PendingRetryMetadata].self, from: bytes),
-            """
-            MEASURED: a nine-field record still decodes. A non-optional link would throw here, \
-            and the queue reader answers a throw with an empty array — every parked recording \
-            on the device would vanish on first launch.
-            """
-        )
-        XCTAssertEqual(decoded.count, 1)
-        XCTAssertNil(decoded[0].workAttachedToMaterialID, "unknown, which is nil")
-        XCTAssertEqual(
-            decoded[0].publicationState, .published,
-            "the control: the fields that WERE encoded are still read"
-        )
-    }
-
-    /// The link is not picture debt. A published Work capture whose picture has
-    /// already landed waits the day it has always waited and is then retired —
-    /// the exemption reads the parked FILE, and a link is a fact about identity
-    /// that shelters no bytes.
-    func testALinkedRecordWithNoParkedPictureStillExpiresOnTheDayBudget() async throws {
-        let linked = Self.metadata(
-            at: Date().addingTimeInterval(-(PendingRetryMetadata.publishedWorkRetryTTL + 3_600)),
-            destination: .work,
-            publicationState: .published,
-            workAttachedToMaterialID: UUID()
-        )
-        try await store.save(
-            audioData: Data("the recording".utf8), metadata: linked, workImageData: nil
-        )
-        // The control that says the clock is running rather than stopped: the
-        // same age, the same lane, INSIDE the budget.
-        let young = Self.metadata(
-            at: Date(),
-            destination: .work,
-            publicationState: .published,
-            workAttachedToMaterialID: UUID()
-        )
-        try await store.save(
-            audioData: Data("the recording".utf8), metadata: young, workImageData: nil
-        )
-
-        let surviving = Set(await store.load().map(\.metadata.id))
-
-        XCTAssertEqual(
-            surviving, [young.id],
-            """
-            MEASURED: the day-old linked record was swept and the fresh one kept. A link that \
-            counted as unpublished-picture debt would exempt every folded capture from the \
-            clock for ever, and the queue would only ever grow.
-            """
-        )
     }
 
     // MARK: - Fixtures
@@ -870,10 +633,7 @@ final class PendingRetryDurabilityTests: XCTestCase {
         destination: PendingRetryDestination = .chat,
         preferredLanguage: String? = nil,
         attemptCount: Int = 1,
-        lastErrorCode: Int? = nil,
-        transcript: String? = nil,
-        publicationState: PendingRetryPublicationState? = nil,
-        workAttachedToMaterialID: UUID? = nil
+        lastErrorCode: Int? = nil
     ) -> PendingRetryMetadata {
         PendingRetryMetadata(
             id: UUID(),
@@ -882,10 +642,7 @@ final class PendingRetryDurabilityTests: XCTestCase {
             preferredLanguage: preferredLanguage,
             attemptCount: attemptCount,
             lastErrorCode: lastErrorCode,
-            destination: destination,
-            transcript: transcript,
-            publicationState: publicationState,
-            workAttachedToMaterialID: workAttachedToMaterialID
+            destination: destination
         )
     }
 

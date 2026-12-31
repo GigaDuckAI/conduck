@@ -12,7 +12,7 @@
 //   - The two lanes (`quickViewModel` / `windowViewModel`) bound to the same
 //     id share that ONE instance (one spinner, one in-flight guard).
 //   - The sweep drops orphans (no lane references them, not mid-turn) but
-//     RETAINS lane-referenced, Work-leased and `isAwaitingReply` VMs.
+//     RETAINS lane-referenced, Coordinator-leased and `isAwaitingReply` VMs.
 //
 // …plus the status item's two dots, which are DERIVED from stored conversation
 // rows rather than accumulated from local turn-completion events. That is why
@@ -320,15 +320,15 @@ final class MenuBarCoordinatorRegistryTests: XCTestCase {
 
     func testSameConversationModeSwitchIgnoresOutgoingOwnerClear() {
         let coordinator = MenuBarCoordinator()
-        let id = UUID(), chats = UUID(), work = UUID()
+        let id = UUID(), chats = UUID(), taskOwner = UUID()
         coordinator.setWindowVisibleConversation(id, ownerID: chats)
-        coordinator.setWindowVisibleConversation(id, ownerID: work)
+        coordinator.setWindowVisibleConversation(id, ownerID: taskOwner)
         coordinator.clearWindowVisibleConversation(ifCurrent: id, ownerID: chats)
         XCTAssertEqual(coordinator.windowVisibleConversationID, id)
-        coordinator.clearWindowVisibleConversation(ifCurrent: id, ownerID: work)
+        coordinator.clearWindowVisibleConversation(ifCurrent: id, ownerID: taskOwner)
         XCTAssertNil(coordinator.windowVisibleConversationID)
         coordinator.setWindowVisibleConversation(id, ownerID: chats)
-        coordinator.clearWindowVisibleConversation(ifCurrent: id, ownerID: work)
+        coordinator.clearWindowVisibleConversation(ifCurrent: id, ownerID: taskOwner)
         XCTAssertEqual(coordinator.windowVisibleConversationID, id)
     }
 
@@ -452,98 +452,98 @@ final class MenuBarCoordinatorRegistryTests: XCTestCase {
                       "A mid-turn VM must survive losing its lane — re-minting would orphan the in-flight Task's UI.")
     }
 
-    // MARK: - Work leases retain identity without claiming a display lane
+    // MARK: - Coordinator leases retain identity without claiming a display lane
 
-    func testWorkLeaseSurvivesQuickLaneSweepWithoutChangingEitherLane() {
+    func testCoordinatorLeaseSurvivesQuickLaneSweepWithoutChangingEitherLane() {
         let coordinator = MenuBarCoordinator()
         let quickID = UUID()
         let windowID = UUID()
         coordinator.bindQuickViewModel(to: quickID)
         coordinator.bindWindowViewModel(to: windowID)
-        let workID = UUID()
+        let taskID = UUID()
         let owner = UUID()
-        let work = coordinator.retainWorkViewModel(for: workID, ownerID: owner)
+        let taskOwner = coordinator.retainCoordinatorViewModel(for: taskID, ownerID: owner)
         XCTAssertEqual(coordinator.quickViewModel?.conversationID, quickID)
         XCTAssertEqual(coordinator.windowViewModel?.conversationID, windowID)
         XCTAssertNil(coordinator.windowVisibleConversationID)
 
         coordinator.bindQuickViewModel(to: UUID())
-        XCTAssertTrue(coordinator.viewModel(for: workID) === work,
-                      "An idle project thread must keep its VM when an unrelated quick capture sweeps the registry.")
-        coordinator.releaseWorkViewModel(ownerID: owner)
+        XCTAssertTrue(coordinator.viewModel(for: taskID) === taskOwner,
+                      "An idle Coordinator thread must keep its VM when an unrelated quick capture sweeps the registry.")
+        coordinator.releaseCoordinatorViewModel(ownerID: owner)
     }
 
-    func testWorkLeaseSurvivesFocusLoss() {
+    func testCoordinatorLeaseSurvivesFocusLoss() {
         let coordinator = MenuBarCoordinator()
-        let workID = UUID()
+        let taskID = UUID()
         let owner = UUID()
-        let work = coordinator.retainWorkViewModel(for: workID, ownerID: owner)
-        coordinator.setWindowVisibleConversation(workID)
-        coordinator.clearWindowVisibleConversation(ifCurrent: workID)
+        let taskOwner = coordinator.retainCoordinatorViewModel(for: taskID, ownerID: owner)
+        coordinator.setWindowVisibleConversation(taskID)
+        coordinator.clearWindowVisibleConversation(ifCurrent: taskID)
         coordinator.bindQuickViewModel(to: UUID())
         XCTAssertNil(coordinator.windowVisibleConversationID)
-        XCTAssertTrue(coordinator.viewModel(for: workID) === work,
+        XCTAssertTrue(coordinator.viewModel(for: taskID) === taskOwner,
                       "Window attention must not be used as the registry's lifetime gate.")
-        coordinator.releaseWorkViewModel(ownerID: owner)
+        coordinator.releaseCoordinatorViewModel(ownerID: owner)
     }
 
-    func testWorkOwnersReleaseIndependentlyAndLastReleaseSweepsIdleVM() {
+    func testCoordinatorOwnersReleaseIndependentlyAndLastReleaseSweepsIdleVM() {
         let coordinator = MenuBarCoordinator()
-        let workID = UUID()
+        let taskID = UUID()
         let firstOwner = UUID()
         let secondOwner = UUID()
-        let work = coordinator.retainWorkViewModel(for: workID, ownerID: firstOwner)
-        XCTAssertTrue(coordinator.retainWorkViewModel(for: workID, ownerID: secondOwner) === work)
+        let taskOwner = coordinator.retainCoordinatorViewModel(for: taskID, ownerID: firstOwner)
+        XCTAssertTrue(coordinator.retainCoordinatorViewModel(for: taskID, ownerID: secondOwner) === taskOwner)
 
-        coordinator.releaseWorkViewModel(ownerID: firstOwner)
-        coordinator.releaseWorkViewModel(ownerID: firstOwner)
+        coordinator.releaseCoordinatorViewModel(ownerID: firstOwner)
+        coordinator.releaseCoordinatorViewModel(ownerID: firstOwner)
         coordinator.bindQuickViewModel(to: UUID())
-        XCTAssertTrue(coordinator.viewModel(for: workID) === work,
+        XCTAssertTrue(coordinator.viewModel(for: taskID) === taskOwner,
                       "A repeated release must not spend another host's lease.")
-        coordinator.releaseWorkViewModel(ownerID: secondOwner)
-        XCTAssertFalse(coordinator.viewModel(for: workID) === work,
-                       "The last released idle Work VM must be swept instead of accumulating forever.")
+        coordinator.releaseCoordinatorViewModel(ownerID: secondOwner)
+        XCTAssertFalse(coordinator.viewModel(for: taskID) === taskOwner,
+                       "The last released idle Coordinator VM must be swept instead of accumulating forever.")
     }
 
-    func testReusingWorkOwnerTransfersItsLeaseWithoutRetainingOldThread() {
+    func testReusingCoordinatorOwnerTransfersItsLeaseWithoutRetainingOldThread() {
         let coordinator = MenuBarCoordinator()
         let owner = UUID()
         let firstID = UUID()
-        let first = coordinator.retainWorkViewModel(for: firstID, ownerID: owner)
+        let first = coordinator.retainCoordinatorViewModel(for: firstID, ownerID: owner)
         let secondID = UUID()
-        let second = coordinator.retainWorkViewModel(for: secondID, ownerID: owner)
+        let second = coordinator.retainCoordinatorViewModel(for: secondID, ownerID: owner)
         coordinator.bindQuickViewModel(to: UUID())
         XCTAssertFalse(coordinator.viewModel(for: firstID) === first)
         XCTAssertTrue(coordinator.viewModel(for: secondID) === second)
-        coordinator.releaseWorkViewModel(ownerID: owner)
+        coordinator.releaseCoordinatorViewModel(ownerID: owner)
     }
 
-    func testReleasedWorkLeaseStillRetainsAnAcceptedSendUntilItSettles() {
+    func testReleasedCoordinatorLeaseStillRetainsAnAcceptedSendUntilItSettles() {
         let coordinator = MenuBarCoordinator()
-        let workID = UUID()
+        let taskID = UUID()
         let owner = UUID()
-        let work = coordinator.retainWorkViewModel(for: workID, ownerID: owner)
-        work.isAwaitingReply = true
-        coordinator.releaseWorkViewModel(ownerID: owner)
+        let taskOwner = coordinator.retainCoordinatorViewModel(for: taskID, ownerID: owner)
+        taskOwner.isAwaitingReply = true
+        coordinator.releaseCoordinatorViewModel(ownerID: owner)
         coordinator.bindQuickViewModel(to: UUID())
-        XCTAssertTrue(coordinator.viewModel(for: workID) === work)
+        XCTAssertTrue(coordinator.viewModel(for: taskID) === taskOwner)
 
-        work.isAwaitingReply = false
+        taskOwner.isAwaitingReply = false
         coordinator.bindQuickViewModel(to: UUID())
-        XCTAssertFalse(coordinator.viewModel(for: workID) === work)
+        XCTAssertFalse(coordinator.viewModel(for: taskID) === taskOwner)
     }
 
-    func testWorkLeaseAndChatLaneShareExactlyOneVM() {
+    func testCoordinatorLeaseAndChatLaneShareExactlyOneVM() {
         let coordinator = MenuBarCoordinator()
         let id = UUID()
         coordinator.bindWindowViewModel(to: id)
         let owner = UUID()
-        let work = coordinator.retainWorkViewModel(for: id, ownerID: owner)
-        XCTAssertTrue(work === coordinator.windowViewModel)
-        coordinator.releaseWorkViewModel(ownerID: owner)
+        let taskOwner = coordinator.retainCoordinatorViewModel(for: id, ownerID: owner)
+        XCTAssertTrue(taskOwner === coordinator.windowViewModel)
+        coordinator.releaseCoordinatorViewModel(ownerID: owner)
         coordinator.bindQuickViewModel(to: UUID())
-        XCTAssertTrue(work === coordinator.viewModel(for: id),
-                      "Releasing Work must not disturb the same thread's Chat lane.")
+        XCTAssertTrue(taskOwner === coordinator.viewModel(for: id),
+                      "Releasing Coordinator must not disturb the same thread's Chat lane.")
     }
 
     // MARK: - startNewWindowConversation clears the window lane ONLY

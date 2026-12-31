@@ -14,18 +14,6 @@
 // list refreshes on `.conversationsDidChange` and is disabled while a session
 // is active. No-gateway state = the "Set up your AI on iPhone first." row.
 //
-// The desk is a DESTINATION the driver picks from one place: the nav-bar
-// switcher (shown whenever a gateway is configured, one included) opens a
-// chooser of every gateway with "Add to Work" as its last row — a ONE-SHOT
-// spoken note that lands on the driver's own desk and reaches no gateway.
-// There it is an ACTION — it starts the note and is over — while every row
-// above it is a drive-long gateway pick. Work is never a mode: no state
-// outlives the tap, so the next "New voice chat" still goes to the gateway.
-// Only the no-gateway state, which has no switcher, draws that row on the root
-// itself — day one's only working row. Work CARDS are never listed here:
-// content on a car screen is what the voice-based-conversation entitlement
-// forbids, and the row only records.
-//
 // NAV MODEL: the list picker is the permanent root (set ONCE in `didConnect`,
 // never removed); the `CPVoiceControlTemplate` is a modal-only template (SDK
 // `presentTemplate` supports exactly {action-sheet, alert, voice-control}; it is
@@ -117,22 +105,9 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     /// nor release the claim the new connection is holding.
     private var startClaimSerial: UInt64 = 0
 
-    /// The ONE session start allowed to be in flight, from the row tap until the
-    /// service's `begin…` has run or the start was refused.
-    ///
-    /// `startSession` suspends on the gateway pre-flight between its own idle
-    /// test and `beginSession`; without a synchronous claim a tap on "Add to
-    /// Work" during that suspension passes the same test, presents the modal,
-    /// and the resumed chat start then wins `beginSession` underneath it — a
-    /// private note becomes an AI chat, which is the boundary this whole lane
-    /// exists to hold.
-    private var pendingStart: (serial: UInt64, destination: CarPlayCaptureDestination)?
-
-    /// The destination of the most recent start attempt. Read only by the
-    /// one-shot mic-couldn't-start hint, so a failed Work start is told to tap
-    /// the row it actually tapped rather than routing the repeated private
-    /// thought to an AI.
-    private var lastStartDestination: CarPlayCaptureDestination = .chat
+    /// Claim the start before the first async gateway lookup. A second tap must
+    /// never replace the driver's selected thread during that lookup.
+    private var pendingStart: UInt64?
 
     nonisolated private static let log = Logger(subsystem: Constants.identityNamespace, category: "CarPlayScene")
 
@@ -323,7 +298,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
         // A start suspended in its pre-flight when the cable dropped must not
         // begin, and must not hold the next connection's claim hostage.
         self.pendingStart = nil
-        self.lastStartDestination = .chat
     }
 
     // MARK: - One start at a time
@@ -333,13 +307,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     ///
     /// Returns the serial the caller must carry to `startIsLive` /
     /// `releaseStart`, or nil when a start is already claimed or the service
-    /// cannot start one. Consuming the one-shot hint here (rather than in each
-    /// starter) is deliberate: the driver is acting again, and the row that
-    /// disappears is the row whose failure the flag recorded.
-    private func claimStart(
-        _ destination: CarPlayCaptureDestination,
-        service: CarPlayRecordingService
-    ) -> UInt64? {
+    /// cannot start one. The next accepted tap consumes the one-shot hint.
+    private func claimStart(service: CarPlayRecordingService) -> UInt64? {
         guard service === recordingService else { return nil }
         var isIdle = false
         if case .idle = service.state { isIdle = true }
@@ -349,8 +318,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
             claimHeld: pendingStart != nil
         ) else { return nil }
         startClaimSerial &+= 1
-        pendingStart = (startClaimSerial, destination)
-        lastStartDestination = destination
+        pendingStart = startClaimSerial
         oneShotStartFailureHint = false
         return startClaimSerial
     }
@@ -365,7 +333,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
         var isIdle = false
         if case .idle = service.state { isIdle = true }
         return CarPlayStartGate.isLive(
-            claimSerial: pendingStart?.serial,
+            claimSerial: pendingStart,
             serial: serial,
             serviceIsCurrent: service === recordingService,
             controllerAttached: interfaceController != nil,
@@ -381,7 +349,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     /// dropped, and this is where it drains: a start that never began still has
     /// to leave a correctly painted picker behind.
     private func releaseStart(_ serial: UInt64) {
-        guard pendingStart?.serial == serial else { return }
+        guard pendingStart == serial else { return }
         pendingStart = nil
         if pickerRefreshPending, recordingService?.sessionActive != true {
             refreshPicker()
@@ -400,8 +368,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     /// Routed through `releaseStart` (by serial) so a picker refresh retained
     /// under the claim still drains, exactly as on every other refusal path.
     private func cancelPendingStart(for service: CarPlayRecordingService) {
-        guard service === recordingService, let claim = pendingStart else { return }
-        releaseStart(claim.serial)
+        guard service === recordingService, let serial = pendingStart else { return }
+        releaseStart(serial)
     }
 
     /// Run the `.idle` transition for an end the state observer cannot deliver.
@@ -409,7 +377,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     /// `endSession` reaches this scene through ONE signal — `state = .idle` —
     /// and a session whose listen has not committed the microphone yet is
     /// ALREADY `.idle`: the cold-route settle and the VAD model load both sit
-    /// above the commit, and `beginWorkNote`/`beginSession` flip `sessionActive`
+    /// above the commit, and `beginSession` flips `sessionActive`
     /// without touching `state`. So "End" during that window ends a real session
     /// and closes it with an EQUAL assignment, which `@Observable` publishes
     /// nothing for. Left to it the driver keeps a Listening modal over a session
@@ -529,11 +497,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     /// the test suite can drive without a CarPlay scene; this body only performs
     /// what that plan decided.
     private func startSession(service: CarPlayRecordingService, conversationID: UUID?) {
-        // The claim is taken SYNCHRONOUSLY, before the first suspension below:
-        // the idle test alone cannot hold the boundary, because "Add to Work"
-        // passes it too while this body is parked in the pre-flight. It also
-        // consumes the one-shot hint — the driver is acting again.
-        guard let serial = claimStart(.chat, service: service) else { return }
+        guard let serial = claimStart(service: service) else { return }
         Task { @MainActor in
             // Every early return below — a missing token, a chooser repair, a
             // phone with nothing set up — releases the claim through this.
@@ -556,18 +520,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
                 // and REFUSE on failure — never reroute, never re-point. The
                 // driver's exit is a new chat, which the picker already offers.
                 let bound = try? await ConversationStore.shared.fetchConversation(id: conversationID)
-                // An archived project refuses new turns. Tell the driver
-                // before presenting the recorder or capturing any audio.
-                // The same await → re-validation contract as every other hop in
-                // this pre-flight: the very next statement re-checks the claim.
-                if let projectID = bound?.projectID {
-                    let refusal = await ConversationStore.shared.workProjectActivityRefusal(projectID: projectID)
-                    guard self.startIsLive(serial, service: service) else { return }
-                    if let refusal {
-                        CarPlaySpeechService.shared.speak(CarPlayProjectRefusalCopy.phrase(refusal)) { }
-                        return
-                    }
-                }
+                guard self.startIsLive(serial, service: service) else { return }
                 let snapshot = await SettingsManager.shared
                     .remoteAgentSnapshot(forConversationBackend: bound?.backend ?? "")
                 guard self.startIsLive(serial, service: service) else { return }
@@ -678,55 +631,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
                 service.beginSession(conversationID: conversationID, defaultRef: sessionRef)
                 self.releaseStart(serial)
             }
-        }
-    }
-
-    /// Start a ONE-SHOT Work note: the driver says something, it lands on their
-    /// own desk, and the session ends. `startSession` minus the gateway
-    /// pre-flight, and the omission is the point — nothing on this lane is
-    /// dispatched anywhere, so there is no default to resolve, no conversation
-    /// to bind, no snapshot to read and nothing that can refuse the driver for
-    /// a reason about an AI they have not set up. That is also why the row is
-    /// offered before any gateway exists: the car is useful on day one.
-    ///
-    /// The g1 audio-race contract is preserved verbatim: the engine starts
-    /// INSIDE the `presentTemplate` completion. This body has no suspension
-    /// before that call, so — unlike `startSession` — it needs no `Task` hop.
-    ///
-    /// Split in two because the note has TWO doors — the day-one root row (no
-    /// gateway configured, one tap) and the destination chooser's action row
-    /// (which has to claim before it pops, then present on the far side of the
-    /// pop animation). The claim is taken here, once, and `presentWorkNote`
-    /// carries it; a second door that claimed twice would hold its own claim
-    /// shut.
-    private func startWorkNote(service: CarPlayRecordingService) {
-        // Same synchronous claim the chat starter takes, and for the same
-        // reason from the other side: a chat start suspended in its pre-flight
-        // must not begin under this tap.
-        guard let serial = claimStart(.work, service: service) else { return }
-        presentWorkNote(serial: serial, service: service)
-    }
-
-    /// The presentation half of a Work note, entered with the claim ALREADY
-    /// held: `serial` is the caller's, never a fresh one.
-    ///
-    /// A Work note shows END ONLY. `mute()` tears capture down and DELETES the
-    /// partial recording, and Unmute starts a fresh listen — call-style mute on
-    /// a multi-turn chat, silent data loss on a one-shot note. The button is
-    /// cleared on the not-yet-presented template, the same "install before
-    /// present" timing `setMuteButton` relies on; `startSession` repaints it
-    /// before the next chat.
-    private func presentWorkNote(serial: UInt64, service: CarPlayRecordingService) {
-        service.voiceControlTemplate.trailingNavigationBarButtons = []
-        self.ensureVoicePresented(service: service, voiceState: "listening", animated: false) { [weak self, weak service] presented in
-            guard let self, let service else { return }
-            guard presented, self.startIsLive(serial, service: service) else {
-                self.releaseStart(serial)
-                self.dismissModalLeftOverBy(refusedStart: service)
-                return
-            }
-            service.beginWorkNote()
-            self.releaseStart(serial)
         }
     }
 
@@ -905,10 +809,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     ///   • row 0, "New voice chat" — `CarPlayConversationLabel.recentCap`
     ///   • the one-shot mic-couldn't-start hint, only while it is shown
     ///
-    /// "Add to Work" costs nothing here: where a gateway exists it lives in the
-    /// chooser the nav-bar switcher opens, not in this list, and the no-gateway
-    /// state that does draw it on the root draws no recents at all.
-    ///
     /// Pure arithmetic, extracted so the budget is unit-tested without a
     /// CarPlay scene (and `recentCap` itself is left untouched — it answers the
     /// narrower question of what row 0 costs, and other callers ask it).
@@ -916,37 +816,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
         CarPlayConversationLabel.recentCap(
             maximumItemCount: maximumItemCount - (showsStartFailureHint ? 1 : 0)
         )
-    }
-
-    /// The day-one "Add to Work" row: one tap, one spoken note, straight onto
-    /// the driver's own desk.
-    ///
-    /// Drawn on the ROOT only while no gateway is configured — the one state
-    /// with no switcher to open the destination chooser from, and the one where
-    /// this is the only row that does anything at all. Everywhere else the
-    /// desk is the last row of the "Choose AI" list, beside the gateways, so the
-    /// driver picks a destination from one place. Kept as a builder rather than
-    /// inline so its label and handler cannot drift from what that chooser row
-    /// starts. It carries no detail text for the same reason row 0 does not: a
-    /// head unit's row is read at a glance from the driver's seat.
-    ///
-    /// The desk is NEVER browsed here. Cards are content, and content on a car
-    /// screen is what the voice-based-conversation entitlement forbids; this row
-    /// only records.
-    private func makeWorkNoteItem(service: CarPlayRecordingService) -> CPListItem {
-        let item = CPListItem(
-            // xcstrings
-            text: String(localized: "carplay.picker.addToWork.title", defaultValue: "Add to Work", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-            detailText: nil
-        )
-        item.setImage(UIImage(systemName: "tray.and.arrow.down.fill"))
-        item.handler = { [weak self, weak service] _, completion in
-            defer { completion() }
-            guard let self, let service else { return }
-            guard !service.sessionActive else { return }  // disabled mid-session
-            self.startWorkNote(service: service)
-        }
-        return item
     }
 
     /// Single-flight state for `refreshPicker()`. The picker's async half reads
@@ -1041,26 +910,15 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
             // meant a refusal landing between two mutations — the switcher
             // button of this pass over the rows of the last one.
             //
-            // No-gateway → the setup-hint row (no New voice chat: there's
-            // nothing to talk to yet) PLUS "Add to Work", which needs no
-            // gateway at all: a note goes to the driver's own desk, so the car
-            // is useful before any AI is set up and this is the one state where
-            // it is the only working row. Any gateway: the gate is "is ANY
-            // gateway configured?" so CarPlay offers a new chat as soon as ≥1
-            // backend is set up; the per-conversation send routing already
-            // binds each chat to its own backend. Once one exists the root
-            // draws no Work row — the desk is reached through the switcher's
-            // chooser, beside the gateways, which is why the switcher is drawn
-            // for a single gateway too.
+            // The picker offers new chats once a connection is configured.
+            // Every recent conversation stays bound to its own gateway.
             let configuredRefs = await SettingsManager.shared.configuredRemoteAgentRefs()
             // Custom roster (for labeling built-in vs custom refs in the
             // switcher + chooser). Fetched once per refresh.
             var customs: [CustomGateway] = []
             // Effective CarPlay ref = session-local override (this drive) ?? the
             // iPhone's device-local default. NEVER reads the global default
-            // directly so a CarPlay switch can't leak to the phone. Read only
-            // when there is a switcher to title with it — any configured
-            // gateway, since the chooser it opens is where "Add to Work" lives.
+            // directly so a CarPlay switch cannot leak to the phone.
             var current: RemoteAgentRef?
             var recents: [ConversationStore.RecentConversation] = []
             // Badge visibility spans the WHOLE store, not `recents` — that slice
@@ -1103,43 +961,13 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
                     detailText: nil
                 )
                 item.setImage(UIImage(systemName: "iphone"))
-                // The WORKING row first. This state's setup row is not a
-                // prerequisite for the note below it — reading as one is exactly
-                // what putting it on top did — and on day one "Add to Work" is
-                // the only row here that does anything at all.
-                var firstSectionItems: [CPListItem] = [self.makeWorkNoteItem(service: service), item]
-                // The one-shot mic-couldn't-start hint belongs in THIS state
-                // too, and only became reachable here when "Add to Work" made
-                // the state startable at all: a start failure ends the session
-                // silently (no TTS over a wedged session, no CPAlertTemplate),
-                // so without the row the modal simply vanishes and the picker
-                // looks untouched. Its retry sentence names the row this state
-                // actually draws — "New voice chat" is not offered here.
-                if self.oneShotStartFailureHint {
-                    let hint = CPListItem(
-                        text: String(localized: "carplay.hint.captureStartFailed.title", defaultValue: "Mic couldn't start", bundle: AppLocalization.bundle, locale: AppLocalization.locale),  // xcstrings
-                        detailText: String(localized: "carplay.hint.captureStartFailed.detail.work", defaultValue: "Tap Add to Work to try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings
-                    )
-                    hint.setImage(UIImage(systemName: "mic.slash.fill"))
-                    hint.handler = { _, completion in completion() }
-                    firstSectionItems.insert(hint, at: 0)
-                }
-                // Three rows at most (hint + Work + setup), so this state cannot
-                // reach `CPListTemplate.maximumItemCount`; it draws no recents,
-                // which is what the hint's row is priced out of in the branch
-                // below.
                 template.leadingNavigationBarButtons = []
-                template.updateSections([CPListSection(items: firstSectionItems)])
+                template.updateSections([CPListSection(items: [item])])
                 return
             }
 
-            // Default-gateway switcher (idle list ONLY — the picker is the root
-            // and no voice modal is up while idle). Shown whenever a gateway is
-            // configured, one included: the list it opens is the destination
-            // chooser — every gateway, then "Add to Work" — so with a single
-            // gateway it is still the only door to the desk from this state.
-            // Titled with the current default's display name; tapping pushes
-            // that chooser. List templates render nav-bar buttons reliably.
+            // Show which gateway answers new chats, even with one configured
+            // connection. An unavailable default can still be changed here.
             if let current {
                 // The SHORT form: this is a nav-bar button on a head unit, read
                 // at a glance from the driver's seat, and a custom gateway's name
@@ -1172,15 +1000,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
             // only feedback a silent start-failure end gets (no TTS over a
             // wedged session; no CPAlertTemplate, which races the voice-modal
             // dismiss animation). Informational: tapping it does nothing.
-            //
-            // The sentence names the row that FAILED. A Work note can start
-            // from this state too (the chooser's last row), so a failed Work
-            // start told to "Tap New voice chat" would route the repeated
-            // private thought to an AI.
             if oneShotStartFailureHint {
-                let detail = self.lastStartDestination == .work
-                    ? String(localized: "carplay.hint.captureStartFailed.detail.work", defaultValue: "Tap Add to Work to try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings
-                    : String(localized: "carplay.hint.captureStartFailed.detail", defaultValue: "Tap New voice chat to try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings
+                let detail = String(localized: "carplay.hint.captureStartFailed.detail", defaultValue: "Tap New voice chat to try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)  // xcstrings
                 let hint = CPListItem(
                     text: String(localized: "carplay.hint.captureStartFailed.title", defaultValue: "Mic couldn't start", bundle: AppLocalization.bundle, locale: AppLocalization.locale),  // xcstrings
                     detailText: detail
@@ -1190,10 +1011,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
                 firstSectionItems.insert(hint, at: 0)
             }
 
-            // No "Add to Work" row here: with a gateway configured the desk is
-            // the last row of the chooser the switcher above opens, beside the
-            // gateways, so the root stays the conversation list the driver came
-            // for — and `recentRowBudget` prices no Work row for the same reason.
             let newSection = CPListSection(items: firstSectionItems)
 
             // "Recent" section — conversations to continue (label + date only).
@@ -1206,14 +1023,9 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
                     customs: customs
                 )
                 let recentItems: [CPListItem] = recents.map { recent in
-                    // A Work project's thread names its project after the
-                    // date — the detail line is the row's only second text
-                    // slot; the date leads so a clip only ever takes the name.
                     let item = CPListItem(
                         text: recent.label,
-                        detailText: CarPlayConversationLabel.detailLine(
-                            projectTitle: recent.projectTitle, lastActivityAt: recent.lastActivityAt, now: now
-                        )
+                        detailText: CarPlayConversationLabel.relativeDate(recent.lastActivityAt, now: now)
                     )
                     // Leading gateway badge (multi-gateway only) — color-codes
                     // which agent a thread belongs to where the thread text
@@ -1222,14 +1034,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
                     if showGatewayBadge, let ref = RemoteAgentRef(rawString: recent.backend),
                        let badge = GatewayBadge.image(for: ref, customs: customs) {
                         item.setImage(badge)
-                    }
-                    // …and wears a trailing folder on that same line — the
-                    // TRAILING slot, so the leading gateway badge keeps its
-                    // meaning; no colour crosses to the car, and the tap still
-                    // resumes the thread. Live projects only; a deleted
-                    // project's ghost membership draws and names nothing.
-                    if recent.inLiveProject {
-                        item.setAccessoryImage(UIImage(systemName: "folder"))
                     }
                     item.handler = { [weak self, weak service] _, completion in
                         defer { completion() }
@@ -1368,22 +1172,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
     /// their active-conversation pointers) and NEVER touches any active-conversation
     /// pointer. New chats mint on the effective CarPlay ref; existing recents keep
     /// their bound `Conversation.backend` — no routing change.
-    ///
-    /// The list ends with the desk: one **ACTION** row, "Add to Work", after
-    /// every gateway row. Wherever a gateway exists this is THE door to the
-    /// note — the root draws the same row only while no gateway is configured
-    /// and there is no switcher to open this list from — so the destination
-    /// picker the driver is looking at names every destination, including the
-    /// one that is not an AI. That is also why the switcher is drawn for a
-    /// single gateway: without it the desk would be unreachable from the car.
-    /// It is an action precisely because the rows above it are not: a gateway
-    /// row stores this drive's target, and a Work row that did the same would be
-    /// a drive-long mode that survives the note, resets silently on the next
-    /// reconnect, and one day answers a private thought with an AI. So it never
-    /// carries a checkmark, never writes `sessionDefaultRefOverride`, and starts
-    /// the note immediately: claim, pop, present. Nothing about the tap survives
-    /// it, and the next "New voice chat" goes to the gateway exactly as it would
-    /// have if this row had never been tapped.
     private func presentGatewayChooser(
         configured: [RemoteAgentRef],
         current: RemoteAgentRef,
@@ -1392,7 +1180,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
         // The service this chooser was pushed over. A pick that lands after a
         // reconnect belongs to a connection that no longer exists.
         let service = recordingService
-        var items: [CPListItem] = configured.map { ref in
+        let items: [CPListItem] = configured.map { ref in
             let item = CPListItem(
                 // Short form, same reason as the switcher button that opens this
                 // list: a row the driver cannot read to the end is a row they
@@ -1418,52 +1206,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
             }
             return item
         }
-        // LAST, after every gateway row: the list is read top-down at the wheel
-        // and the AIs are what the driver opened it for. Same words as the root
-        // row — one action has one name — and the same symbol, so the two doors
-        // read as the one thing they are.
-        let workItem = CPListItem(
-            // xcstrings
-            text: String(localized: "carplay.picker.addToWork.title", defaultValue: "Add to Work", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
-            detailText: nil
-        )
-        workItem.setImage(UIImage(systemName: "tray.and.arrow.down.fill"))
-        workItem.handler = { [weak self, weak service] _, completion in
-            defer { completion() }
-            guard let self, let service else { return }
-            guard service === self.recordingService, !service.sessionActive else { return }
-            // CLAIMED BEFORE THE POP, synchronously, exactly as the day-one root
-            // row claims before its present: the pop is a suspension, and "New voice
-            // chat" is one tap away on the list underneath this one. A claim
-            // taken on the far side would let that tap's chat start win the
-            // guard and answer this note with an AI.
-            guard let serial = self.claimStart(.work, service: service) else { return }
-            // No controller, no pop and no note — and the claim must not be left
-            // holding the next tap's door shut.
-            guard let controller = self.interfaceController else {
-                self.releaseStart(serial)
-                return
-            }
-            // Present on the FAR SIDE of the pop: the voice modal goes up over
-            // the picker root, which is where every other session presents from,
-            // and never over a chooser that is still animating away.
-            controller.popTemplate(animated: true) { [weak self, weak service] success, _ in
-                // Same off-main delivery caveat as `presentTemplate`
-                // (`CPInterfaceController` is not `NS_SWIFT_UI_ACTOR`).
-                Task { @MainActor in
-                    guard let self else { return }
-                    // The claim carried through, never re-taken: a start refused
-                    // here releases the serial it was given, and the picker
-                    // refresh retained under it drains with it.
-                    guard let service, success, self.startIsLive(serial, service: service) else {
-                        self.releaseStart(serial)
-                        return
-                    }
-                    self.presentWorkNote(serial: serial, service: service)
-                }
-            }
-        }
-        items.append(workItem)
         let chooser = CPListTemplate(
             title: String(localized: "chat.chooseAI.label", defaultValue: "Choose AI", bundle: AppLocalization.bundle, locale: AppLocalization.locale),
             sections: [CPListSection(items: items)]
@@ -1599,13 +1341,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPI
 
 /// The one-start-at-a-time rule, as two pure answers.
 ///
-/// Extracted for the same reason `newChatPlan` and `sessionOverrideRef` are:
-/// the authoritative suite runs on the iOS Simulator with no CarPlay scene, so
-/// a rule written inside `CarPlaySceneDelegate`'s private starters — which need
-/// a `CPInterfaceController` and an audio engine to reach — is never exercised
-/// by a test. What is at stake is the boundary itself: the driver who tapped
-/// "Add to Work" must not end up in an AI chat because a chat start was parked
-/// in its gateway pre-flight under their tap.
+/// The claim keeps a second start from overtaking a suspended gateway check.
+/// These predicates are testable without a live controller and audio engine.
 enum CarPlayStartGate {
 
     /// Whether a row tap may claim the single in-flight start. Every condition

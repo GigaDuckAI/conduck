@@ -17,22 +17,6 @@
 // `splitView`, giving the dense setup screens the whole resizable window. Evolved
 // from the retired `ConversationsWindowView` — the VM-binding invariant below is
 // copied VERBATIM and is load-bearing.
-// Settings, guided setup and live window operations block the retained Work
-// tour too, so its first-visit presentation cannot cover another task.
-//
-// WORK / CHATS: one persistent split view owns the window, and the two
-// sections swap pixels inside its columns rather than swapping the split
-// itself. Chats is the shell described above. In Work the native Chat sidebar
-// collapses (`splitColumnVisibility`) and the desk's project rail owns its own
-// visibility. Once visited, Work stays mounted so returning keeps its scroll
-// views and cached content. Section changes suppress split layout motion; only
-// the destination layers dissolve. The sidebar-region toolbar controls the rail and
-// hides Chat's compose action; switching back restores the native Chat toggle
-// and its remembered visibility. The window retains a principal
-// item whose flexible spaces are the only thing pinning the
-// Work/Chats section control to the trailing edge (see
-// `gatewayToolbarContent`), and that control declared LAST on the detail side
-// so nothing Chat draws can move it.
 //
 // FILE DROP (window-owned): the drop target spans the whole configured
 // conversation pane — transcript included — because that is the target users
@@ -76,13 +60,7 @@ import UniformTypeIdentifiers
 struct MainWindowView: View {
     let coordinator: MenuBarCoordinator
 
-    @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
-    @Environment(\.personalWorkbenchModel) private var personalWorkbenchModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// The window's open thread and its Work project standing — ONE instance,
-    /// outside the thread's `.id` boundary (see `ConversationProjectContext`).
-    @State private var projectContext = ConversationProjectContext()
+    @State private var reviewAnchor = SharePresentationAnchor()
 
     @State private var selectedConversationID: UUID?
     @State private var coordinatorNavigation = CoordinatorNavigation()
@@ -134,13 +112,6 @@ struct MainWindowView: View {
     /// `.onAppear`, which SwiftUI re-fires) so it stays stable across re-render.
     @State private var hostMascot = MascotShuffleBag.next()
 
-    /// The sidebar footer's Retina app icon, resolved once at `@State` creation.
-    /// `highResAppIcon` copies an `NSImage` and resizes the copy on every call,
-    /// and this view's body is the WHOLE window: it re-runs on every sidebar
-    /// collapse/expand frame-starting state write, every search keystroke and
-    /// every section switch. `NSApp.applicationIconImage` is never reassigned at
-    /// runtime, so there is nothing to invalidate the cached copy.
-
     /// Whether this window is the active one. macOS has no `scenePhase`
     /// transition for "the window came forward", so this is what the presence
     /// dot's foreground arm rides — the Mac twin of the iOS
@@ -164,26 +135,9 @@ struct MainWindowView: View {
     /// applies, needed up here because the trash is a column-level item.
     @State private var sidebarHasConversations = false
 
-    /// CHAT's split-view column visibility, bound so the toolbar can OBSERVE
-    /// the sidebar state: a column-level item survives collapse on macOS (that
-    /// is why compose lives at column level), so hiding the Delete-All trash in
-    /// the collapsed bar needs an explicit gate, not the platform's unmount.
-    /// `.automatic` = the system's own default, sidebar shown.
-    ///
-    /// Chat's alone: Work's project rail lives inside its own workspace.
-    /// `splitColumnVisibility` forces the native column collapsed the whole time
-    /// Work is active, and this holds what Chat is restored to on the way back,
-    /// so a column the user collapsed BY HAND survives a round trip through Work.
+    /// The trash button belongs to the list. A column-level toolbar item can
+    /// outlive its collapsed column, so explicitly track the sidebar here.
     @State private var chatColumnVisibility: NavigationSplitViewVisibility = .automatic
-
-    /// Mount lazily on the first visit, then retain the desk for this window.
-    /// The first activation waits one update before dissolving in; later visits
-    /// reuse its scroll views, thumbnails and conversation composer immediately.
-    /// Never reset this latch on departure: timed teardown makes every return
-    /// repeat first-appearance work and loses view-owned scroll state.
-    @State private var workLayerIsReady = false
-    @State private var workVisibilityOwnerID = UUID()
-    private static let workLayerIdentity = "workbench.destination.work"
 
     /// The Settings modal. Triggered by the footer menu, ⌘,, the
     /// `.openSettingsWindow` bus, and the menu-bar "Settings…" item (via the
@@ -319,7 +273,7 @@ struct MainWindowView: View {
     /// a send still settling in the conversation you just left says nothing
     /// about whether the one you are looking at can take a file.
     private var canAcceptDropNow: Bool {
-        chatDestinationIsActive && !showingSettings && !coordinatorNavigation.isOpen && ComposerDropRouting.canAcceptDrop(
+        !showingSettings && !coordinatorNavigation.isOpen && ComposerDropRouting.canAcceptDrop(
             hasActiveSession: dropSession != nil,
             hasParkedBatch: pendingDropBatch != nil,
             isDispatching: composerDispatching == currentMountIdentity
@@ -336,31 +290,8 @@ struct MainWindowView: View {
 
     /// The two-column shell, split from `body`'s event-modifier chain so the
     /// column builders type-check independently (keeps SourceKit within budget).
-    @ViewBuilder
     private var splitView: some View {
-        if let personalWorkbenchModel {
-            persistentSplitView
-                .modifier(workboardExperience(for: personalWorkbenchModel).presentationModifier)
-                // AFTER the presentation chain, never before it: an environment
-                // value reaches descendants only, and the tour blocker inside
-                // that modifier must see the flag or it tours over the
-                // connect-your-AI state on an unconfigured Mac.
-                .environment(\.workDeskCanSendAnywhere, coordinator.hasAnyConfiguredGateway)
-        } else {
-            persistentSplitView
-        }
-    }
-
-    /// One native split-view instance owns the window for its entire lifetime.
-    /// Work and Chat swap pixels inside its two columns, never the split view,
-    /// so the divider, system sidebar toggle, and measured Chat toolbar slots do
-    /// not acquire a new AppKit identity when the section picker changes.
-    private var persistentSplitView: some View {
-        // The native split still owns column sizing and the user's sidebar
-        // toggle. Only a section change suppresses its layout animation: Work
-        // should dissolve at the final width when the two destinations have
-        // different remembered sidebar visibility.
-        NavigationSplitView(columnVisibility: splitColumnVisibility) {
+        NavigationSplitView(columnVisibility: $chatColumnVisibility) {
             // WHY a width floor on the column CONTENT as well as the column
             // width: each `NavigationSplitView` column is hosted in its OWN
             // `NSHostingView`, which measures the column's minimum size by
@@ -389,82 +320,81 @@ struct MainWindowView: View {
             // under that frame rather than in a column — never sees this, and
             // `MacSettingsView` needs no floor of its own (a plain `HStack`,
             // every detail category scroll-contained).
-            mountedSidebarDestinations
-                .frame(minWidth: Self.columnMinWidth)
-                .navigationSplitViewColumnWidth(
-                    min: Self.columnMinWidth,
-                    ideal: Self.sidebarIdealWidth,
-                    max: Self.sidebarMaxWidth
-                )
-                // Compose is declared on the SIDEBAR COLUMN, not on the split
-                // view: that is the only way it enters the toolbar's sidebar
-                // region — the half bounded by the tracking separator at the
-                // column divider — so it renders INSIDE the sidebar, flush
-                // beside the toggle, instead of stranded past the divider.
-                // Being a toolbar item rather than a sidebar row is also what
-                // keeps it alive when the column collapses, where the two merge
-                // into one glass capsule. `LeadingToolbarChrome` owns the
-                // placement (it differs by platform) and is shared with the
-                // iPad split view, which attaches it to BOTH of its columns —
-                // one per sidebar state — because an iPadOS sidebar bar does not
-                // outlive its column the way this one does. Three call sites in
-                // all, each correct only where it stands; moving any of them
-                // breaks the surface it serves. The measurements are in that
-                // file's header.
-                .toolbar {
-                    if chatDestinationIsActive {
-                        // Delete-All ahead of compose: within the sidebar region a
-                        // column-level item renders in declaration order, so this
-                        // is the one attachment that puts the destructive control
-                        // LEFT of the compose→toggle pair (a content-declared item
-                        // lands between them, and `.navigation` leaves the region
-                        // entirely for the detail side — both screenshot-measured,
-                        // macOS 26.5, 2026-08-24). The flexible spacer pushes
-                        // compose+toggle back against the divider and opens the gap
-                        // that keeps trash from reading as one cluster with them —
-                        // the iPad sidebar bar's leading-trash arrangement. The
-                        // trigger and the empty-gate state both live in
-                        // `ConversationListView` (it owns the list view model), fed
-                        // through `externalDeleteAllConfirmation` /
-                        // `onConversationsEmptyChanged` at the `sidebar` call site.
-                        //
-                        // The visibility gate is EXPLICIT because a column-level
-                        // item outlives the collapsed column on macOS (compose
-                        // relies on exactly that): founder-decided, the collapsed
-                        // bar shows no Delete-All at all — a destructive bulk
-                        // action stays with the list it destroys, like the iPad
-                        // sidebar bar, while compose+toggle keep their two
-                        // collapsed capsules. Work supplies project navigation
-                        // in this column, so Chat actions stay gated to Chats.
-                        if sidebarHasConversations && effectiveColumnVisibility != .detailOnly {
-                            ToolbarItem(placement: .primaryAction) {
-                                Button(role: .destructive) {
-                                    guard chatDestinationIsActive, !coordinatorNavigation.isLocked else { return }
-                                    showDeleteAllConfirmation = true
-                                } label: {
-                                    Label(String(localized: "Delete All", bundle: AppLocalization.bundle, locale: AppLocalization.locale), systemImage: "trash")
-                                }
-                                .disabled(coordinatorNavigation.isLocked)
-                                .help(String(localized: LocalizedStringResource(
-                                    "conversations.deleteAll.help",
-                                    defaultValue: "Delete all conversations"
-                                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
-                                .accessibilityIdentifier("toolbar.deleteAll")  // stable QA target (non-localized)
-                            }
-                            ToolbarSpacer(.flexible, placement: .primaryAction)
+            VStack(spacing: 0) {
+                sidebar
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                identityFooter
+            }
+            .frame(minWidth: Self.columnMinWidth)
+            .navigationSplitViewColumnWidth(
+                min: Self.columnMinWidth,
+                ideal: Self.sidebarIdealWidth,
+                max: Self.sidebarMaxWidth
+            )
+            // Compose is declared on the SIDEBAR COLUMN, not on the split
+            // view: that is the only way it enters the toolbar's sidebar
+            // region — the half bounded by the tracking separator at the
+            // column divider — so it renders INSIDE the sidebar, flush
+            // beside the toggle, instead of stranded past the divider.
+            // Being a toolbar item rather than a sidebar row is also what
+            // keeps it alive when the column collapses, where the two merge
+            // into one glass capsule. `LeadingToolbarChrome` owns the
+            // placement (it differs by platform) and is shared with the
+            // iPad split view, which attaches it to BOTH of its columns —
+            // one per sidebar state — because an iPadOS sidebar bar does not
+            // outlive its column the way this one does. Three call sites in
+            // all, each correct only where it stands; moving any of them
+            // breaks the surface it serves. The measurements are in that
+            // file's header.
+            .toolbar {
+                // Delete-All ahead of compose: within the sidebar region a
+                // column-level item renders in declaration order, so this
+                // is the one attachment that puts the destructive control
+                // LEFT of the compose→toggle pair (a content-declared item
+                // lands between them, and `.navigation` leaves the region
+                // entirely for the detail side — both screenshot-measured,
+                // macOS 26.5, 2026-08-24). The flexible spacer pushes
+                // compose+toggle back against the divider and opens the gap
+                // that keeps trash from reading as one cluster with them —
+                // the iPad sidebar bar's leading-trash arrangement. The
+                // trigger and the empty-gate state both live in
+                // `ConversationListView` (it owns the list view model), fed
+                // through `externalDeleteAllConfirmation` /
+                // `onConversationsEmptyChanged` at the `sidebar` call site.
+                //
+                // The visibility gate is EXPLICIT because a column-level
+                // item outlives the collapsed column on macOS (compose
+                // relies on exactly that): founder-decided, the collapsed
+                // bar shows no Delete-All at all — a destructive bulk
+                // action stays with the list it destroys, like the iPad
+                // sidebar bar, while compose+toggle keep their two
+                // collapsed capsules.
+                if sidebarHasConversations && chatColumnVisibility != .detailOnly {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(role: .destructive) {
+                            guard !coordinatorNavigation.isLocked else { return }
+                            showDeleteAllConfirmation = true
+                        } label: {
+                            Label(String(localized: "Delete All", bundle: AppLocalization.bundle, locale: AppLocalization.locale), systemImage: "trash")
                         }
-                        LeadingToolbarChrome(column: .sidebar) {
-                            guard chatDestinationIsActive else { return }
-                            startNewConversation()
-                        }
+                        .disabled(coordinatorNavigation.isLocked)
+                        .help(String(localized: LocalizedStringResource(
+                            "conversations.deleteAll.help",
+                            defaultValue: "Delete all conversations"
+                        , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
+                        .accessibilityIdentifier("toolbar.deleteAll")  // stable QA target (non-localized)
                     }
+                    ToolbarSpacer(.flexible, placement: .primaryAction)
                 }
+                LeadingToolbarChrome(column: .sidebar) {
+                    startNewConversation()
+                }
+            }
         } detail: {
-            mountedDetailDestinations
+            detailColumn
                 .frame(minWidth: Self.columnMinWidth)
         }
         .toolbar {
-            // One centered identity slot shared by Chat's gateway and Work's title.
             ToolbarItem(placement: .principal) {
                 gatewayToolbarContent
             }
@@ -476,177 +406,6 @@ struct MainWindowView: View {
             // isn't double-wrapped.
             .sharedBackgroundVisibility(.hidden)
         }
-        .transaction(value: workDestinationIsActive) { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
-        .task(id: workDestinationIsActive) {
-            guard workDestinationIsActive else { return }
-            workLayerIsReady = true
-        }
-    }
-
-    private func workbenchSectionPicker(
-        for model: PersonalWorkbenchModel
-    ) -> some View {
-        WorkbenchSectionControl(
-            selection: Binding(
-                get: { model.router.destination },
-                set: { model.router.selectDestination($0) }
-            )
-        )
-    }
-
-    private var workDestinationIsActive: Bool {
-        personalWorkbenchModel?.router.destination == .work
-    }
-
-    /// Both destinations use the same native sidebar and resize handle, with
-    /// independently remembered visibility. Work's state also lets Cmd+F reveal
-    /// the real column before its shared search field takes focus.
-    private var effectiveColumnVisibility: NavigationSplitViewVisibility {
-        if workDestinationIsActive, let personalWorkbenchModel {
-            return personalWorkbenchModel.workboardViewModel.deskWorkspace.showsSidebar ? .all : .detailOnly
-        }
-        return chatColumnVisibility
-    }
-
-    private var splitColumnVisibility: Binding<NavigationSplitViewVisibility> {
-        Binding(
-            get: { effectiveColumnVisibility },
-            set: { newValue in
-                if workDestinationIsActive, let personalWorkbenchModel {
-                    personalWorkbenchModel.workboardViewModel.deskWorkspace.showsSidebar = newValue != .detailOnly
-                } else {
-                    chatColumnVisibility = newValue
-                }
-            }
-        )
-    }
-
-    /// The first visit mounts at zero opacity before the task opens the fade.
-    /// Thereafter the retained layer follows the destination in the same update
-    /// as Chat, including rapid reversals. Interaction always follows the live
-    /// destination, never the first-mount latch.
-    private var workLayerIsShowing: Bool {
-        workDestinationIsActive && workLayerIsReady
-    }
-
-    private var chatLayerIsShowing: Bool {
-        !workLayerIsShowing
-    }
-
-    private var chatDestinationIsActive: Bool {
-        !workDestinationIsActive
-    }
-
-    private var mountsWorkLayer: Bool {
-        workDestinationIsActive || workLayerIsReady
-    }
-
-    private func workboardExperience(
-        for model: PersonalWorkbenchModel
-    ) -> WorkboardExperience {
-        WorkboardExperience(
-            viewModel: model.workboardViewModel,
-            isActive: workDestinationIsActive,
-            reduceMotion: reduceMotion
-        )
-    }
-
-    /// One full-height native sidebar and one Settings footer serve both
-    /// destinations. Retain each navigation layer's search and scroll position,
-    /// and silence the hidden layer exactly as the detail side does.
-    private var mountedSidebarDestinations: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                sidebar
-                    .environment(\.workbenchDestinationIsActive, chatDestinationIsActive)
-                    .workbenchDestinationLayer(
-                        isActive: chatDestinationIsActive,
-                        isVisible: chatLayerIsShowing,
-                        reduceMotion: reduceMotion
-                    )
-                if let personalWorkbenchModel, mountsWorkLayer {
-                    WorkDeskSidebarView(viewModel: personalWorkbenchModel.workboardViewModel)
-                        .environment(\.workbenchDestinationIsActive, workDestinationIsActive)
-                        .workbenchDestinationLayer(
-                            isActive: workDestinationIsActive,
-                            isVisible: workLayerIsShowing,
-                            reduceMotion: reduceMotion
-                        )
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            identityFooter
-        }
-    }
-
-    @ViewBuilder
-    private var mountedDetailDestinations: some View {
-        ZStack {
-            detailColumn
-                .environment(\.workbenchDestinationIsActive, chatDestinationIsActive)
-                .workbenchDestinationLayer(
-                    isActive: chatDestinationIsActive,
-                    isVisible: chatLayerIsShowing,
-                    reduceMotion: reduceMotion
-                )
-
-            if let personalWorkbenchModel {
-                if mountsWorkLayer {
-                    workboardExperience(for: personalWorkbenchModel).detailColumn
-                        // Same flag and same door as this window's Chats empty
-                        // state: Work with no gateway is the identical situation.
-                        .environment(\.workDeskCanSendAnywhere, coordinator.hasAnyConfiguredGateway)
-                        .environment(\.workDeskConnectAI, openGuidedSetupFromEmptyState)
-                        .environment(\.workDeskConversationResolver, workConversationResolver)
-                        .environment(\.workDeskSidebarIsHosted, true)
-                        .environment(\.workDeskNavigationIsExternal, true)
-                        .environment(\.workbenchDestinationIsActive, workDestinationIsActive)
-                        .workbenchDestinationLayer(
-                            isActive: workDestinationIsActive,
-                            isVisible: workLayerIsShowing,
-                            reduceMotion: reduceMotion
-                        )
-                        .id(Self.workLayerIdentity)
-                }
-
-                // The section switch belongs to this persistent split rather
-                // than the outer workbench host: it stays mounted in exactly one
-                // detail-side slot while Work / Chats change, and disappears
-                // with the split when full-window Settings replaces it.
-                //
-                // WHY a zero-size host declared LAST rather than a
-                // `ToolbarItem` on the split view itself: toolbar items are
-                // collected in view-tree order, and an item declared on the
-                // split view lands BEFORE anything Chat's own tree declares —
-                // which puts Chat's conditional Copy-conversation button to the
-                // RIGHT of this control and drags it 45pt sideways every time
-                // that button comes or goes. Declared here, after the Chat
-                // layer, this is the trailing-most item in the content region
-                // and nothing Chat does can move it. Measured, macOS 26.5,
-                // 900pt window: x 732–892 in BOTH sections, one item identity
-                // across the switch.
-                Color.clear
-                    .frame(width: 0, height: 0)
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
-                            workbenchSectionPicker(for: personalWorkbenchModel)
-                        }
-                        // The control draws one continuous filled container
-                        // itself. Suppress AppKit's extra glass capsule around
-                        // that container.
-                        .sharedBackgroundVisibility(.hidden)
-                    }
-            }
-        }
-    }
-
-    /// Explicit conversation requests (deep links and the app's New command)
-    /// reveal Chats. Work's toolbar has no conversation action of its own.
-    private func activateChatsForToolbarAction() {
-        personalWorkbenchModel?.router.destination = .chats
     }
 
     /// The window's visual and lifecycle stack is intentionally separated from
@@ -786,17 +545,6 @@ struct MainWindowView: View {
         .onChange(of: currentMountIdentity) { _, _ in
             cancelDropWork()
         }
-        .onChange(of: workbenchDestinationIsActive) { _, isActive in
-            guard !isActive else { return }
-            // Work replaces the visible pixels without unmounting this Chat
-            // root. Stop only transient work that could complete into a hidden
-            // composer; the draft and already-staged attachments deliberately
-            // remain intact for the return to Chats.
-            cancelWindowCapture()
-            windowRecorder.dismissError()
-            voiceRecovery = nil
-            cancelDropWork()
-        }
         // Presence dot lifecycle. On the host body, NOT inside the `ToolbarItem`
         // — a `.task` attached to toolbar content is not reliably run. `id:`
         // re-fires whenever the reported ref changes (sidebar switch, picker
@@ -840,25 +588,11 @@ struct MainWindowView: View {
 
     var body: some View {
         windowLifecycleContent
-        .projectContextRefresh(
-            projectContext,
-            conversationID: coordinator.windowViewModel?.conversationID,
-            sendError: coordinator.windowViewModel?.sendError
-        )
         .appReviewBusy(showingSettings || guidedHost.presentation != nil || coordinatorScreenshot != nil
-            || showDeleteAllConfirmation || !sidebarSearch.isEmpty
+            || showDeleteAllConfirmation || !sidebarSearch.isEmpty || isDropResolving || isDropTargeted
             || coordinator.dictationService.state == .recording
             || coordinator.dictationService.state == .processing)
-        .workboardTutorialBusy(
-            session: personalWorkbenchModel?.workboardViewModel.tutorialSession,
-            isBlocking: showingSettings || guidedHost.presentation != nil
-                || showDeleteAllConfirmation || isDropResolving || isDropTargeted
-                || coordinator.dictationService.state == .recording
-                || coordinator.dictationService.state == .processing,
-            blocksAutomatic: !sidebarSearch.isEmpty
-        )
         .onReceive(NotificationCenter.default.publisher(for: .openConversationDeepLink)) { note in
-            activateChatsForToolbarAction()
             consumeConversationDeepLink(note)
         }
         // The landing half of the headless one-tap fix. `ConduckApp` opens this
@@ -873,7 +607,6 @@ struct MainWindowView: View {
             presentRequestedSettings()
         }
         .onReceive(NotificationCenter.default.publisher(for: .newConversation)) { _ in
-            activateChatsForToolbarAction()
             beginRequestedConversation()
         }
         .onReceive(NotificationCenter.default.publisher(for: .settingsDidChangeRemotely)) { _ in
@@ -889,11 +622,12 @@ struct MainWindowView: View {
             mayOpenCoordinatorOnLaunch = false
             coordinatorScreenshot = coordinator.pendingComposerImage
             coordinator.pendingComposerImage = nil
-            activateChatsForToolbarAction()
         }
         .onChange(of: coordinatorNavigation.isOpen) { _, open in
             if !open { coordinatorScreenshot = nil }
         }
+        .sharePresentationAnchor(reviewAnchor)
+        .requestAppReviewAfterActiveDays(anchor: reviewAnchor)
     }
 
     /// An external conversation action (deep-link / New) arrived while Settings
@@ -924,9 +658,8 @@ struct MainWindowView: View {
     }
 
     private func presentRequestedSettings() {
-        // Clear the deferred-present flag too: it is otherwise consumed only in
-        // `onAppear` (the window-was-closed case). The public notification or
-        // the Workbench-private relay owns this one-shot category exactly once.
+        // A live request consumes the same one-shot category and focus as
+        // the window's cold-launch path.
         settingsInitialCategory = coordinator.pendingSettingsCategory
         settingsInitialFocus = coordinator.pendingDiagnosticsFocus
         coordinator.pendingSettingsCategory = nil
@@ -991,32 +724,17 @@ struct MainWindowView: View {
 
     // MARK: - Gateway picker
 
-    /// Both the toolbar and detail resolve through this window's registry.
-    /// The toolbar is a sibling of the detail, so it cannot inherit its environment.
-    private var workConversationResolver: WorkDeskConversationResolver {
-        WorkDeskConversationResolver(
-            resolve: { [coordinator] in coordinator.viewModel(for: $0) },
-            reportVisible: { [coordinator, workVisibilityOwnerID] id, visible in
-                if visible { coordinator.setWindowVisibleConversation(id, ownerID: workVisibilityOwnerID) }
-                else { coordinator.clearWindowVisibleConversation(ifCurrent: id, ownerID: workVisibilityOwnerID) }
-            },
-            retain: { [coordinator] id, owner in coordinator.retainWorkViewModel(for: id, ownerID: owner) },
-            release: { [coordinator] owner in coordinator.releaseWorkViewModel(ownerID: owner) })
-    }
-
-    /// Work and Coordinator can both show the same underlying conversation.
-    /// A delayed disappearance in one section must not clear the other
-    /// section's visible-thread marker, even when the IDs match.
-    private var coordinatorConversationResolver: WorkDeskConversationResolver {
-        let registry = workConversationResolver
-        return WorkDeskConversationResolver(
-            resolve: registry.resolve,
+    /// A delayed disappearance in Coordinator must not clear the visible
+    /// marker in a direct chat, even when both show the same task.
+    private var coordinatorConversationResolver: ConversationResolver {
+        ConversationResolver(
             reportVisible: { [coordinator, coordinatorVisibilityOwnerID] id, visible in
                 if visible { coordinator.setWindowVisibleConversation(id, ownerID: coordinatorVisibilityOwnerID) }
                 else { coordinator.clearWindowVisibleConversation(ifCurrent: id, ownerID: coordinatorVisibilityOwnerID) }
             },
-            retain: registry.retain,
-            release: registry.release)
+            retain: { [coordinator] id, owner in coordinator.retainCoordinatorViewModel(for: id, ownerID: owner) },
+            release: { [coordinator] owner in coordinator.releaseCoordinatorViewModel(ownerID: owner) }
+        )
     }
 
     private var gatewayOptions: [GatewayPicker.Option] {
@@ -1026,7 +744,7 @@ struct MainWindowView: View {
     }
 
     private var canChangeChatMode: Bool {
-        guard chatDestinationIsActive, !showingSettings,
+        guard !showingSettings,
               coordinator.pendingComposerImage == nil else { return false }
         if coordinatorNavigation.isOpen { return !coordinatorNavigation.isLocked }
         guard !windowRecorder.isActivelyRecording, !gatewaySelectionLocked,
@@ -1046,7 +764,7 @@ struct MainWindowView: View {
     }
 
     private func openDirectConversation(_ id: UUID) {
-        guard chatDestinationIsActive, !coordinatorNavigation.isLocked else { return }
+        guard !coordinatorNavigation.isLocked else { return }
         mayOpenCoordinatorOnLaunch = false
         if coordinatorNavigation.isOpen { coordinatorNavigation.leave() }
         selectedConversationID = id
@@ -1123,22 +841,6 @@ struct MainWindowView: View {
     /// picker below seeds itself to a gateway that can actually send, so the
     /// stored default not being one of them is no reason to blank the title bar.
     ///
-    /// Work supplies its workspace identity in this same slot. The desk sends
-    /// nothing to a gateway, so its pill names the collection or project.
-    /// The gate is on the CONTENT rather than on the `ToolbarItem` in
-    /// `persistentSplitView` — declaring and undeclaring the principal item
-    /// re-lays out the bar, and this window's whole arrangement rests on the
-    /// toolbar keeping one identity across the section switch.
-    ///
-    /// WHY the content must never resolve to `EmptyView`: a principal item whose
-    /// content is empty produces no `NSToolbarItem` at all, and the pair of
-    /// flexible spaces AppKit puts around a principal item is the ONLY thing
-    /// holding the `.primaryAction` group — the Chats/Work control — against the
-    /// window's trailing edge. Drop the item and that group falls back to the
-    /// leading edge of the content region, so the section control jumps to the
-    /// left of the divider the moment Work is shown or no gateway is configured.
-    /// Work's title and the no-gateway placeholder both keep that item alive.
-    ///
     /// The presence dot sits BESIDE the control, not inside its label: only
     /// one of the three controls is a pill it could live inside, so parked
     /// outside it holds the SAME position whichever branch renders, and it
@@ -1146,10 +848,7 @@ struct MainWindowView: View {
     /// control's label where that control's own label would replace it.
     @ViewBuilder
     private var gatewayToolbarContent: some View {
-        if workDestinationIsActive, let personalWorkbenchModel {
-            WorkDeskToolbarTitle(workspace: personalWorkbenchModel.workboardViewModel.deskWorkspace)
-                .environment(\.workDeskConversationResolver, workConversationResolver)
-        } else if coordinatorNavigation.isOpen || coordinatorNavigation.available {
+        if coordinatorNavigation.isOpen || coordinatorNavigation.available {
             HStack(spacing: 6) {
                 GatewayPresenceDot(ref: presenceRef, diameter: 6)
                 CoordinatorGatewayMenu(
@@ -1510,30 +1209,9 @@ struct MainWindowView: View {
     /// Shared mint-on-first-turn send path. Both composer instances (active +
     /// new-chat branch) use the SAME closure so behavior is identical.
     private func sendTypedText(_ dispatch: ComposerTurnDispatch) async -> Bool {
-        guard chatDestinationIsActive, !coordinatorNavigation.isOpen else { return false }
+        guard !coordinatorNavigation.isOpen else { return false }
         mayOpenCoordinatorOnLaunch = false
-        // A project thread that cannot take a new turn refuses here, with the
-        // lock notice's own sentence and the draft + staging untouched — the
-        // composer stays live so an unsent file survives an archive arriving
-        // through sync. A new-chat mint has no project and passes.
-        if let target = dispatch.conversationID, let refusal = projectContext.refusal(for: target) {
-            coordinator.windowViewModel?.setSendNotice(ProjectActivityRefusalCopy(refusal).sentence)
-            return false
-        }
         return await coordinator.handleTypedText(dispatch)
-    }
-
-    // MARK: - Work project routes
-
-    private func showInWorkAction(for conversationID: UUID) -> (() -> Void)? {
-        guard let router = personalWorkbenchModel?.router, router.canShowInWork else { return nil }
-        return { router.showConversationInWork(conversationID) }
-    }
-
-    private func showWorkForRefusalAction(_ refusal: WorkProjectAccessError, conversationID: UUID) -> (() -> Void)? {
-        guard let router = personalWorkbenchModel?.router, router.canShowInWork,
-              let project = projectContext.liveProject(for: conversationID) else { return nil }
-        return { router.showWorkForRefusal(project.id, refusal) }
     }
 
     /// Route an STT result from the window mic — the mic-tap path (via the
@@ -1553,7 +1231,7 @@ struct MainWindowView: View {
                 defaultValue: "Transcript added"
             , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))
         case .failure(let error):
-            // Voice hard failure (Workstream A): the missing-model case self-heals
+            // Voice hard failure: the missing-model case self-heals
             // upstream in `InAppAudioRecorder`; what remains is a GENUINE hard
             // failure (unsupported language, or a model self-heal that couldn't
             // complete). Keep the composer's inline `.error` banner and add ONE
@@ -1629,7 +1307,7 @@ struct MainWindowView: View {
     /// `presenting` holds the image across the dialog's dismissal.
     private var coordinatorDetail: some View {
         CoordinatorChatView(navigation: coordinatorNavigation, onOpenTask: openDirectConversation)
-            .environment(\.workDeskConversationResolver, coordinatorConversationResolver)
+            .environment(\.conversationResolver, coordinatorConversationResolver)
             .confirmationDialog(
                 Text(LocalizedStringResource(
                     "coordinator.chat.screenshotTitle", defaultValue: "Choose a gateway for your screenshot",
@@ -1718,17 +1396,6 @@ struct MainWindowView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            // A project conversation says whose it is, under the bar and above
-            // the thread — capped to the transcript column like the banner.
-            if let vm = coordinator.windowViewModel,
-               let mark = projectContext.liveProject(for: vm.conversationID) {
-                ConversationProjectHeaderLine(
-                    mark: mark,
-                    onShowInWork: showInWorkAction(for: vm.conversationID)
-                )
-                .transition(.opacity)
             }
 
             Group {
@@ -1939,8 +1606,7 @@ struct MainWindowView: View {
             // message column is capped + centered internally via contentMaxWidth.
             ConversationThreadView(
                 viewModel: vm, settingsVM: settingsVM, contentMaxWidth: Constants.Layout.chatContentWidth,
-                emptyMascot: hostMascot,
-                allowsNewAttempts: projectContext.allowsNewTurns(for: vm.conversationID)
+                emptyMascot: hostMascot
             )
                 // INSIDE the `.id` boundary so a sidebar switch tears the
                 // reporter down/re-mounts it with the thread (clean
@@ -1956,19 +1622,6 @@ struct MainWindowView: View {
             voiceRecoveryRow
                 .frame(maxWidth: Constants.Layout.chatContentWidth)
                 .frame(maxWidth: .infinity)
-            // A project thread that cannot take a new turn says so ABOVE the
-            // composer, which stays mounted: its staged attachments are view
-            // state and would be torn down by a swap. `sendTypedText` refuses
-            // with the same sentence, so the draft and the staging survive.
-            if let refusal = projectContext.refusal(for: vm.conversationID) {
-                ProjectActivityLockNotice(
-                    refusal: refusal,
-                    onShowInWork: showWorkForRefusalAction(refusal, conversationID: vm.conversationID)
-                )
-                .frame(maxWidth: Constants.Layout.chatContentWidth)
-                .frame(maxWidth: .infinity)
-                .transition(.opacity)
-            }
             // Composer sits on the same readable column as the thread, centered.
             MessageComposerBar(
                 viewModel: vm,
@@ -2000,7 +1653,6 @@ struct MainWindowView: View {
             .id(ComposerMountIdentity.conversation(vm.conversationID))
             // The cap wraps the WHOLE bar, so the bar's own 16/12 inset is spent
             // inside the column and the card lands one bar-inset narrower than it.
-            // Work's pinned bar reproduces this chain position exactly.
             .composerReadableWidth()
         }
     }
@@ -2160,9 +1812,7 @@ struct MainWindowView: View {
         UnconfiguredEmptyState(mascot: hostMascot, mascotHeight: 140, action: openGuidedSetupFromEmptyState)
     }
 
-    /// The one door from an unconfigured empty state — Chats' and Work's —
-    /// into guided setup. Deep-links straight into it, opening Settings on
-    /// Personal AI so the address option can open its editor in the same stack.
+    /// Keep the address editor and guided setup in the same Settings stack.
     private func openGuidedSetupFromEmptyState() {
         settingsInitialCategory = .personalAI
         showingSettings = true
@@ -2188,33 +1838,23 @@ struct MainWindowView: View {
 /// Feeds `MenuBarCoordinator.windowVisibleConversationID` — the "user is
 /// looking at this thread in the main window" pin that suppresses AND clears
 /// the menu-bar dots (yellow unread / red failure) for the visible thread.
-/// Both `\.appearsActive` and the selected Workbench destination gate every
-/// report: a thread mounted behind Work or in a backgrounded/miniaturized window
-/// reports nothing, so a reply landing there still raises the dot. Becoming the
-/// visible Chat again re-reports and clears any cue the person can now see.
+/// Background and minimized windows leave the unread cue in place. Returning
+/// to the active chat reports its identity and clears that cue.
 private struct WindowThreadVisibilityReporter: ViewModifier {
     let coordinator: MenuBarCoordinator
     let conversationID: UUID
     @State private var visibilityOwnerID = UUID()
     @Environment(\.appearsActive) private var appearsActive
-    @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
-
-    private var isVisible: Bool {
-        appearsActive && workbenchDestinationIsActive
-    }
 
     func body(content: Content) -> some View {
         content
             .onAppear {
                 // Inactive at mount → no-op (never report nil here: the OLD
                 // thread's guarded `.onDisappear` clear owns that hand-off).
-                updateVisibility(isVisible)
+                updateVisibility(appearsActive)
             }
             .onChange(of: appearsActive) { _, _ in
-                updateVisibility(isVisible)
-            }
-            .onChange(of: workbenchDestinationIsActive) { _, _ in
-                updateVisibility(isVisible)
+                updateVisibility(appearsActive)
             }
             .onDisappear {
                 coordinator.clearWindowVisibleConversation(ifCurrent: conversationID, ownerID: visibilityOwnerID)

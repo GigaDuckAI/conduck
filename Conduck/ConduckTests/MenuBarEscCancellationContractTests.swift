@@ -507,40 +507,6 @@ final class MenuBarEscCancellationContractTests: XCTestCase {
             "The re-check sits below the send it is supposed to stop: \(attempt.suffix(900))"
         )
 
-        // A Work retry writes its surface after three more suspensions —
-        // ownership, the screenshot publication, the desk recovery — so it
-        // carries the same identity and routes every sentence through one gate.
-        let work = try Self.serviceFunction("finishWorkRetry")
-        XCTAssertTrue(
-            source.contains(Self.squeezed("""
-            private func finishWorkRetry(
-                _ claim: PendingRetryClaim,
-                transcript: String,
-                generation: Int
-            ) async -> Bool
-            """)),
-            "The Work retry no longer takes the run's identity: \(work.prefix(500))"
-        )
-        XCTAssertNil(
-            work.range(of: Self.squeezed("state = .error(")),
-            "A Work retry writes `state` directly again, so a cancelled one draws its banner over "
-            + "whatever the person started next — every sentence goes through "
-            + "`presentRetryOutcome`, which reads the token: \(work.prefix(700))"
-        )
-        // `RefusalLaneSource.body` returns through the function's own closing
-        // brace, so the expected shape is compared against the body without it.
-        let gate = String(try Self.serviceFunction("presentRetryOutcome").dropLast())
-        XCTAssertEqual(
-            gate,
-            Self.squeezed("""
-            guard stillCurrent(generation) else { return }
-            lastError = nil
-            state = .error(message: message, isRetryable: isRetryable)
-            """),
-            "The outcome gate is no longer exactly a staleness check followed by the write it "
-            + "guards: \(gate)"
-        )
-
         // NEGATIVE CONTROL: the un-tokened settlement this replaced writes both
         // states with nothing to stop it.
         let untokened = Self.squeezed("""
@@ -870,24 +836,11 @@ final class MenuBarEscCancellationContractTests: XCTestCase {
             "The commit check sits above the mint it is supposed to cover: \(coordinator.prefix(900))"
         )
 
-        // The bail moves it, and only on the arm that owns the Ask surface: a
-        // press the Work HUD answered returns before this line, because an Ask
-        // send suspended underneath is not what that press was aimed at.
+        // Esc must invalidate a send suspended behind the destination lookup.
         let bail = try Self.coordinatorFunction("cancelActiveCapture")
-        let hudReturn = try XCTUnwrap(
-            bail.range(of: Self.squeezed("if owner == .workCapture { cancelWorkVoiceCapture() return }")),
-            "The Work-HUD arm is gone or no longer returns; anchor needs updating."
-        )
-        let bump = try XCTUnwrap(
+        _ = try XCTUnwrap(
             bail.range(of: Self.squeezed("quickSendGeneration &+= 1")),
             "The bail no longer invalidates a suspended hand-off: \(bail.prefix(600))"
-        )
-        // Adjacent after squeezing; `LessThanOrEqual` is the strictest form that
-        // can hold, and a bump above the return still fails it.
-        XCTAssertLessThanOrEqual(
-            hudReturn.upperBound, bump.lowerBound,
-            "The send generation moves ABOVE the Work-HUD return, so an Esc typed over the Work HUD "
-            + "cancels an Ask hand-off the person cannot see: \(bail.prefix(600))"
         )
     }
 
@@ -903,6 +856,53 @@ final class MenuBarEscCancellationContractTests: XCTestCase {
             "The capture guide no longer teaches Esc as the way out of a capture. If the promise is "
             + "gone the guard above is homeless; if only the wording changed, re-point this assertion."
         )
+    }
+
+    func testRightClickOpensTheMenuBeforeItCanStopAndSend() throws {
+        let body = try Self.controllerFunction("statusBarButtonClicked")
+        let menu = try XCTUnwrap(body.range(of: Self.squeezed("if isSecondaryClick() { return showContextMenu() }")))
+        let recording = try XCTUnwrap(body.range(of: Self.squeezed("switch dictationService.state")))
+        XCTAssertLessThanOrEqual(menu.upperBound, recording.lowerBound)
+        let classifier = try Self.controllerFunction("isSecondaryClick")
+        XCTAssertTrue(classifier.contains(Self.squeezed("ev?.type == .rightMouseUp || (ev?.modifierFlags.contains(.control) ?? false)")))
+    }
+
+    func testStartRecordingMenuCannotRearmAnActiveCapture() throws {
+        let body = try Self.controllerFunction("startRecordingFromMenu")
+        XCTAssertFalse(body.contains("armQuickCapture("))
+        XCTAssertFalse(body.contains("toggleRecording("))
+        let typing = try XCTUnwrap(body.range(of: "openPopoverForTyping()"))
+        let voice = try XCTUnwrap(body.range(of: "handleShortcutPress()"))
+        XCTAssertLessThan(typing.upperBound, voice.lowerBound)
+    }
+
+    func testEscapeDuringARegionSelectionReachesThePicker() throws {
+        let monitor = try Self.controllerFunction("installEscMonitor")
+        let scope = try XCTUnwrap(monitor.range(of: Self.squeezed("event.window === popoverWindow else { return event }")))
+        let cancel = try XCTUnwrap(monitor.range(of: "self.handleEscape()"))
+        XCTAssertLessThanOrEqual(scope.upperBound, cancel.lowerBound)
+    }
+
+    func testRetryCannotTakeANewerQuestionsScreenshot() throws {
+        let recovered = try Self.coordinatorFunction("handleRecoveredTranscript")
+        XCTAssertTrue(recovered.contains("carriesComposition:false"))
+        let replay = try Self.coordinatorFunction("retryPendingFailedTurn")
+        for (words, modality) in [("transcript", "voice"), ("text", "text")] {
+            XCTAssertTrue(replay.contains(Self.squeezed(
+                "await self?.handleQuickSend(\(words), modality: .\(modality), carriesComposition: false, sendGeneration: generation)"
+            )))
+        }
+        let send = try Self.coordinatorFunction("handleQuickSend")
+        XCTAssertTrue(send.contains(Self.squeezed("if carriesComposition { clearPendingCaptureImage() }")))
+        XCTAssertTrue(send.contains(Self.squeezed(
+            "let attachments: [PendingAttachment] = carriesComposition ? (pendingCaptureImage.map { [.image($0)] } ?? []) : []"
+        )))
+    }
+
+    private static func controllerFunction(_ name: String) throws -> String {
+        let path = "Conduck/MenuBar/MenuBarController.swift"
+        let source = try RefusalLaneSource.source(at: path)
+        return squeezed(try RefusalLaneSource.body(ofFunction: name, in: source, path: path))
     }
 
     // MARK: - Helpers

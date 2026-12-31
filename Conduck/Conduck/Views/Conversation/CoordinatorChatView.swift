@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// A Chat detail surface, sharing navigation and Work controls with ordinary
+// A Chat detail surface, sharing navigation with ordinary
 // conversations. Suggestions stay next to the editable draft. The full chooser
 // only appears for a question or when the user asks to change the destination.
 
@@ -22,15 +22,14 @@ private struct CoordinatorDetail: View {
     @Bindable var chat: CoordinatorChat
     let navigation: CoordinatorNavigation
     let onOpenTask: (UUID) -> Void
-    @Environment(\.workbenchDestinationIsActive) private var isActive
-    @Environment(\.workDeskConversationResolver) private var resolver
+    @Environment(\.conversationResolver) private var resolver
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.scenePhase) private var scenePhase
     @State private var pose = MascotShuffleBag.next()
     @State private var refreshID = 0
 
     private var visibleTask: UUID? {
-        guard isActive, appearsActive, scenePhase == .active else { return nil }
+        guard appearsActive, scenePhase == .active else { return nil }
         return chat.sendingVM?.conversationID
     }
 
@@ -63,7 +62,7 @@ private struct CoordinatorDetail: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) { input }
         // Setup errors and the routing decision replace the composer.
-        .appReviewBusy(isActive && (navigation.issue != nil || chat.lockedForSend || chat.showsChoices))
+        .appReviewBusy(navigation.issue != nil || chat.lockedForSend || chat.showsChoices)
         .sheet(isPresented: $chat.showsChoices, onDismiss: {
             if case .manual = chat.review?.phase { chat.dismissReview() }
         }) {
@@ -73,13 +72,10 @@ private struct CoordinatorDetail: View {
                 }
             }
         }
-        .onAppear { if isActive { chat.resume() } }
+        .onAppear { chat.resume() }
         .onDisappear {
             if let visibleTask { resolver.reportVisible(visibleTask, false) }
             chat.suspend()
-        }
-        .onChange(of: isActive) { _, active in
-            if active { chat.resume(); refreshID += 1 } else { chat.suspend() }
         }
         .onChange(of: visibleTask, initial: true) { previous, current in
             if let previous { resolver.reportVisible(previous, false) }
@@ -88,7 +84,6 @@ private struct CoordinatorDetail: View {
         .onReceive(NotificationCenter.default.publisher(for: .conversationsDidChange)) { _ in refreshID += 1 }
         .onReceive(NotificationCenter.default.publisher(for: .conversationsNeedLocalRefresh)) { _ in refreshID += 1 }
         .task(id: refreshID) {
-            guard isActive else { return }
             if chat.loaded { try? await Task.sleep(for: .milliseconds(65)) }
             guard !Task.isCancelled else { return }
             await chat.reload()
@@ -142,7 +137,7 @@ private struct CoordinatorDetail: View {
                 if let review = chat.review, review.phase == .ready,
                    let chosen = review.selected, let target = review.selection {
                     confirmation(review, target: target, chosen: chosen)
-                        .disabled(!isActive || chat.showsChoices)
+                        .disabled(chat.showsChoices)
                 } else {
                     accessories
                         .frame(maxWidth: Constants.Layout.chatContentWidth)
@@ -251,7 +246,7 @@ private struct CoordinatorDetail: View {
                 .help(Text(LocalizedStringResource("coordinator.chat.choose", defaultValue: "Choose a destination", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
                 .accessibilityHint(Text(LocalizedStringResource("coordinator.chat.choose", defaultValue: "Choose a destination", locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
                 Button {
-                    guard isActive, !chat.showsChoices else { return }
+                    guard !chat.showsChoices else { return }
                     Task { await chat.confirm(target, for: review, resolver: resolver) }
                 } label: {
                     HStack(spacing: 6) {

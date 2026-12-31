@@ -37,7 +37,7 @@ final class AppReviewActivityTests: XCTestCase {
         }, request: { XCTFail() })
         XCTAssertNil(session.pending)
 
-        session.completed(.workSave, owner: owner)
+        session.completed(.playback, owner: owner)
         let saved = try XCTUnwrap(session.pending)
         XCTAssertEqual(saved.milestone.quietPeriod, .seconds(8))
         var count = 0
@@ -80,7 +80,7 @@ final class AppReviewActivityTests: XCTestCase {
         let next = try XCTUnwrap(session.pending)
         await session.requestIfQuiet(next, canPresent: { true }, isProduction: { false },
                                      request: { XCTFail() })
-        session.completed(.workSave, owner: owner)
+        session.completed(.playback, owner: owner)
         XCTAssertNil(session.pending)
     }
 
@@ -96,19 +96,5 @@ final class AppReviewActivityTests: XCTestCase {
         XCTAssertFalse(tracker.observe(active: true, live: hidden, delivered: nil))
         XCTAssertFalse(tracker.observe(active: false, live: nil, delivered: hidden))
         XCTAssertFalse(tracker.observe(active: true, live: nil, delivered: hidden))
-    }
-
-    func testSaveToWorkExcludesDuplicatesAndIncompleteCaptures() {
-        func notice(failed: Int = 0, refused: Int = 0, linked: Int = 0, duplicate: Bool = false) -> MessageWorkCaptureNotice {
-            MessageWorkCaptureNotice(receipt: WorkMessageCaptureReceipt(
-                itemID: UUID(), addedMaterialCount: 1, referencedOnlyMaterialCount: linked,
-                failedMaterialCount: failed, refusedMaterialCount: refused, wasAlreadyCaptured: duplicate
-            ))
-        }
-        XCTAssertNotNil(notice().completedSaveID)
-        XCTAssertNil(notice(duplicate: true).completedSaveID)
-        XCTAssertNil(notice(failed: 1).completedSaveID)
-        XCTAssertNil(notice(refused: 1).completedSaveID)
-        XCTAssertNil(notice(linked: 1).completedSaveID)
     }
 }

@@ -37,9 +37,6 @@ nonisolated struct ShareTargetsSnapshot: Codable, Sendable {
     /// Existing conversations the user can APPEND a share to, most-recent-first.
     /// May be empty (a fresh install with no conversations).
     let recentConversations: [RecentConversation]
-    /// Open Work items the user can append an inert capture to, most-recent-first.
-    /// May be empty; readers of the original schema default this field to `[]`.
-    let recentWorkItems: [RecentWorkItem]
     /// The ref string (same form as `Gateway.ref`) of the gateway the app has as
     /// its default for new chats, published ONLY when that gateway is in
     /// `gateways`; `nil` otherwise. The extension highlights the matching row on
@@ -140,40 +137,10 @@ nonisolated struct ShareTargetsSnapshot: Codable, Sendable {
         }
     }
 
-    /// One open Work destination offered by the inert-capture picker. The main
-    /// app publishes only bounded, non-Done items; the drainer independently
-    /// revalidates that state because a snapshot can become stale while the
-    /// share sheet is open.
-    nonisolated struct RecentWorkItem: Codable, Sendable {
-        let id: UUID
-        let title: String
-        let modifiedAt: Date
-
-        private enum CodingKeys: String, CodingKey {
-            case id, title, modifiedAt
-        }
-
-        nonisolated init(id: UUID, title: String, modifiedAt: Date) {
-            self.id = id
-            self.title = title
-            self.modifiedAt = modifiedAt
-        }
-
-        /// `id` is the only routing field. Render metadata defaults so a partial
-        /// or newer snapshot cannot make the entire destination picker disappear.
-        nonisolated init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            self.id = try c.decode(UUID.self, forKey: .id)
-            self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
-            self.modifiedAt = try c.decodeIfPresent(Date.self, forKey: .modifiedAt)
-                ?? Date(timeIntervalSince1970: 0)
-        }
-    }
-
     // MARK: - Tolerant decode
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, generatedAt, gateways, recentConversations, recentWorkItems
+        case schemaVersion, generatedAt, gateways, recentConversations
         case defaultGatewayRef, appLanguage
     }
 
@@ -182,7 +149,6 @@ nonisolated struct ShareTargetsSnapshot: Codable, Sendable {
         generatedAt: Date,
         gateways: [Gateway],
         recentConversations: [RecentConversation],
-        recentWorkItems: [RecentWorkItem] = [],
         defaultGatewayRef: String? = nil,
         appLanguage: String? = nil
     ) {
@@ -190,7 +156,6 @@ nonisolated struct ShareTargetsSnapshot: Codable, Sendable {
         self.generatedAt = generatedAt
         self.gateways = gateways
         self.recentConversations = recentConversations
-        self.recentWorkItems = recentWorkItems
         self.defaultGatewayRef = defaultGatewayRef
         self.appLanguage = appLanguage
     }
@@ -209,7 +174,6 @@ nonisolated struct ShareTargetsSnapshot: Codable, Sendable {
         self.generatedAt = try c.decodeIfPresent(Date.self, forKey: .generatedAt) ?? Date(timeIntervalSince1970: 0)
         self.gateways = try c.decodeIfPresent([Gateway].self, forKey: .gateways) ?? []
         self.recentConversations = try c.decodeIfPresent([RecentConversation].self, forKey: .recentConversations) ?? []
-        self.recentWorkItems = try c.decodeIfPresent([RecentWorkItem].self, forKey: .recentWorkItems) ?? []
         self.defaultGatewayRef = try c.decodeIfPresent(String.self, forKey: .defaultGatewayRef)
         self.appLanguage = try c.decodeIfPresent(String.self, forKey: .appLanguage)
     }

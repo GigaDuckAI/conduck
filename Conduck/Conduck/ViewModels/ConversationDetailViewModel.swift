@@ -931,7 +931,7 @@ final class ConversationDetailViewModel {
     }
 
     /// A popover and the main window can share a model. Only a turn
-    /// submitted by Chat or Work should request an incremental response.
+    /// submitted by Chat should request an incremental response.
     static func streamsReply(
         enabled: Bool, fromPopover: Bool, active: Bool, retrying message: MessageRecord? = nil
     ) -> Bool {
@@ -4135,9 +4135,6 @@ final class ConversationDetailViewModel {
         // A routed send must still belong to the same topic, conversation
         // and observed tail, even when two windows share a gateway.
         coordinatorReview: CoordinatorDispatch.Review? = nil,
-        // Non-nil only for a reviewed Work handoff. Provenance is committed
-        // with this exact user turn and refuses any omitted reviewed attachment.
-        workMaterialInputs: [WorkDeskMaterialInput]? = nil,
         // Called exactly once when supplied: true only after the user turn and
         // all attachment drafts have been durably appended; false on any
         // pre-acceptance rejection/write failure. This lets the composer retain
@@ -4262,14 +4259,6 @@ final class ConversationDetailViewModel {
         // file-transfer route now sends originals, so only the inline copy is
         // capped, at the de-facto vision sweet spot).
         let processed = await Self.processAttachments(attachments)
-        if workMaterialInputs != nil && !processed.preservesReviewedAttachments {
-            #if os(macOS)
-            isAwaitingReply = false
-            #endif
-            reportComposerDispatchRejection()
-            onLocalAcceptance?(false)
-            return
-        }
         let handsOffStoredKeys =
             !processed.serverFileRefs.isEmpty
             || !processed.imageFileRefs.isEmpty
@@ -4301,7 +4290,7 @@ final class ConversationDetailViewModel {
         // until the reply lands (→ `sent`) or it fails (→ `failed`).
         let userSourceDevice = "\(SourceDevice.current)-\(modality.rawValue)"
         if let coordinatorReview {
-            guard attachments.isEmpty, workMaterialInputs == nil, !stampsQuickPointer,
+            guard attachments.isEmpty, !stampsQuickPointer,
                   await coordinatorReview.canAppend(text, in: conversationID, to: expectedGatewaySnapshot) else {
                 #if os(macOS)
                 isAwaitingReply = false
@@ -4323,15 +4312,9 @@ final class ConversationDetailViewModel {
                     ? dispatchFileLane?.durableLaneID
                     : nil,
                 attachments: processed.drafts,
-                workMaterialInputs: workMaterialInputs,
                 coordinatorGuard: coordinatorReview?.appendGuard
             )
             await reload()
-        } catch let refusal as WorkDeskStoreError where refusal == .projectArchived {
-            // A project can be archived between the last refresh and the tap.
-            // Keep the draft and refresh the composer lock with the same reason.
-            setSendNotice(refusal.localizedDescription)
-            userRecord = nil
         } catch {
             loadError = String(localized: "Couldn't send that message. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale)
             userRecord = nil
@@ -4803,8 +4786,7 @@ final class ConversationDetailViewModel {
         expectedRef: RemoteAgentRef,
         expectedFileLaneID: String?,
         expectedGatewaySnapshot: SettingsManager.RemoteAgentSnapshot? = nil,
-        coordinatorReview: CoordinatorDispatch.Review? = nil,
-        workMaterialInputs: [WorkDeskMaterialInput]? = nil
+        coordinatorReview: CoordinatorDispatch.Review? = nil
     ) async -> Bool {
         await withCheckedContinuation { continuation in
             Task { @MainActor [weak self] in
@@ -4820,7 +4802,6 @@ final class ConversationDetailViewModel {
                     expectedFileLaneID: expectedFileLaneID,
                     expectedGatewaySnapshot: expectedGatewaySnapshot,
                     coordinatorReview: coordinatorReview,
-                    workMaterialInputs: workMaterialInputs,
                     onLocalAcceptance: { accepted in
                         continuation.resume(returning: accepted)
                     }
@@ -4876,17 +4857,7 @@ final class ConversationDetailViewModel {
         /// surfaces an honest notice instead of silently dropping a chip the
         /// user saw in the strip.
         var droppedCount = 0
-        var preservesReviewedAttachments: Bool { droppedCount == 0 }
     }
-
-    #if CONDUCK_TESTING
-    /// Exercises the real decoding/drop decision without dispatching or opening
-    /// settings. The Work boundary consumes this same processed-result verdict.
-    nonisolated static func _preservesReviewedAttachmentsForTesting(_ attachments: [PendingAttachment]) async -> Bool {
-        let processed = await processAttachments(attachments)
-        return processed.preservesReviewedAttachments
-    }
-    #endif
 
     /// Run images through `ImageProcessor` (downsize + EXIF/GPS strip → JPEG +
     /// thumbnail) and text files through `TextFileExtractor`, building drafts +
@@ -5192,9 +5163,7 @@ final class ConversationDetailViewModel {
             #if os(macOS)
             isAwaitingReply = false
             #endif
-            do { try await store.validateConversationProjectActivity(conversationID: conversationID) }
-            catch let error as WorkDeskStoreError { setSendNotice(error.localizedDescription) }
-            catch { reportComposerDispatchRejection() }
+            reportComposerDispatchRejection()
             return false
         }
         beginInFlight(userMessageID: message.id, fromPopover: fromPopover)

@@ -79,13 +79,11 @@ struct PendingRetryChatTarget: Equatable {
 }
 
 struct ContentView: View {
-    @Environment(\.workbenchDestinationIsActive) private var workbenchDestinationIsActive
-
     /// FACTS ONLY. The one thing this surface logs is whether a store write it
     /// deliberately does not fail on succeeded — never a transcript, never an
     /// id, never a file name.
     private static let log = Logger(
-        subsystem: Constants.identityNamespace, category: "WorkVoiceRetry"
+        subsystem: Constants.identityNamespace, category: "ChatVoiceRetry"
     )
 
     @State private var currentConversationID: UUID?
@@ -136,14 +134,9 @@ struct ContentView: View {
     @State private var pendingRetryDiscard: PendingRetryClaim? = nil
     /// Raised only once `pendingRetryDiscard` holds a reservation.
     @State private var confirmingPendingRetryDiscard: Bool = false
-    /// A queue change that arrived while this surface owned the queue.
-    ///
-    /// `handlePendingRetryQueueChange` steps aside for two states, and the
-    /// announcement is a one-shot: nothing re-posts it when the state that
-    /// skipped it ends. So the change is REMEMBERED here and consumed on the way
-    /// out — otherwise a recording CarPlay parked while a discard confirmation
-    /// stood was invisible until the next lifecycle hop, which is the exact
-    /// blindness the observer was added to close.
+    /// Changes during retry or discard confirmation are announced only once.
+    /// Consume the missed change once this surface releases its claim so the
+    /// next pending recording is visible immediately.
     @State private var pendingRetryQueueChangeMissed: Bool = false
 
     /// True when minting the first conversation failed at send time (rare
@@ -152,7 +145,6 @@ struct ContentView: View {
     @State private var showSendFailedAlert = false
     @State private var isRetrying: Bool = false
     @State private var retryErrorMessage: String? = nil
-    @State private var retryShowsStandaloneNotice = false
     @State private var retryRestoreFailed = false
     @State private var recorder = InAppAudioRecorder()
     @State private var composerDraft: String = ""
@@ -267,21 +259,6 @@ struct ContentView: View {
     @State private var dismissedGatewayNoticeKey: DefaultGatewayNotice.DismissalKey?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #if os(iOS)
-    @Environment(\.phoneWorkbenchRouter) private var phoneWorkbenchRouter
-    /// Work's copy of the configured flag. This host is its canonical writer
-    /// (`refreshConfiguredFlag()`); the read-back below covers a gateway saved
-    /// through Work's OWN Settings presenter, which never dismisses through
-    /// `handleSettingsDismiss()`.
-    @Environment(\.workbenchGatewayAvailability) private var workbenchGatewayAvailability
-    #endif
-    /// The wide shell's model (iPad); the phone reaches the same router
-    /// through `phoneWorkbenchRouter`. Read only for "Show in Work".
-    @Environment(\.personalWorkbenchModel) private var personalWorkbenchModel
-    /// The open thread's Work project standing — ONE instance for this host,
-    /// outside the thread's `.id` boundary (see `ConversationProjectContext`).
-    /// The iPad library borrows it rather than minting a second one.
-    @State private var projectContext = ConversationProjectContext()
 
     var body: some View {
         #if os(iOS)
@@ -306,7 +283,6 @@ struct ContentView: View {
                 composerDraft: $composerDraft,
                 attachmentCoordinator: attachmentCoordinator,
                 recorder: recorder,
-                projectContext: projectContext,
                 onSendTurn: { dispatch, modality in
                     await sendTurn(
                         dispatch.text,
@@ -363,7 +339,6 @@ struct ContentView: View {
                 .id(route.id)   // fresh auto-open latch per presentation
             }
             .task { await initialLoad() }
-            .projectContextRefresh(projectContext, conversationID: currentConversationID, sendError: detailVM?.sendError)
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     Task { await refreshOnForeground() }
@@ -404,13 +379,6 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .coordinatorSettingsDidChange)) { _ in
                 Task { await coordinatorNavigation.refresh() }
             }
-            #if os(iOS)
-            .onChange(of: workbenchGatewayAvailability?.canSendAnywhere) { _, canSend in
-                // Cannot loop: the refresh writes the value it just read back.
-                guard let canSend, canSend != isRemoteAgentConfigured else { return }
-                Task { await refreshConfiguredFlag() }
-            }
-            #endif
             .onReceive(NotificationCenter.default.publisher(for: .openGatewayFixRoute)) { _ in
                 consumeGatewayFixRoute()
             }
@@ -475,14 +443,14 @@ struct ContentView: View {
     }
 
     private func openCoordinator(_ id: UUID) {
-        guard workbenchDestinationIsActive, coordinatorNavigation.available, canSwitchDestination else { return }
+        guard coordinatorNavigation.available, canSwitchDestination else { return }
         didResolveInitialConversation = true
         clearComposerFeedback()
         coordinatorNavigation.open(id)
     }
 
     private func chooseDirectGateway(_ ref: RemoteAgentRef) {
-        guard workbenchDestinationIsActive, canSwitchDestination, configuredRefs.contains(ref) else { return }
+        guard canSwitchDestination, configuredRefs.contains(ref) else { return }
         // Returning through the top menu must not erase a direct reply
         // typed before detouring through Coordinator.
         if coordinatorNavigation.isOpen, !composerDraft.isEmpty,
@@ -571,7 +539,7 @@ struct ContentView: View {
                 onOpen: openCoordinator,
                 onDirect: chooseDirectGateway,
                 onClone: canClone && !coordinatorNavigation.isOpen ? {
-                    guard workbenchDestinationIsActive, canSwitchDestination, !coordinatorNavigation.isOpen,
+                    guard canSwitchDestination, !coordinatorNavigation.isOpen,
                           let vm, vm.conversationID == currentConversationID,
                           vm.canSwitchGateway, vm.hasTurns, vm.boundGatewayAvailable else { return }
                     vm.showingGatewaySheet = true
@@ -637,7 +605,7 @@ struct ContentView: View {
             // Retry belongs to the ordinary capture path. Reveal its real
             // destination first, with no attempt to interpret or send audio.
             Button {
-                guard workbenchDestinationIsActive, !coordinatorNavigation.isLocked else { return }
+                guard !coordinatorNavigation.isLocked else { return }
                 coordinatorNavigation.leave()
             } label: {
                 Label(LocalizedStringResource(
@@ -662,20 +630,12 @@ struct ContentView: View {
                 pendingCount: pendingRetryCount,
                 onDiscard: discardButtonTapped,
                 confirmingDiscard: $confirmingPendingRetryDiscard,
-                discardKeepsRecordingInWork: pendingRetryDiscardKeepsRecording,
                 onDiscardConfirmed: discardConfirmed,
                 onDiscardCancelled: discardCancelled
             )
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .transition(.opacity.combined(with: .move(edge: .top)))
-        } else if retryShowsStandaloneNotice, let retryErrorMessage {
-            // Retiring the last retry must not hide a Work location notice.
-            Text(verbatim: retryErrorMessage)
-                .font(.subheadline)
-                .foregroundStyle(AppColors.textSecondary)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
         }
     }
 
@@ -692,19 +652,6 @@ struct ContentView: View {
                     openGuidedSetupFromEmptyState()
                 }
             } else {
-                // A project thread that cannot take a new turn says so
-                // ABOVE the composer, which stays mounted: a swap would
-                // drop a recording's Stop button mid-capture and reset
-                // the attachment container's resolved route under
-                // preserved staging. Voice lands in the draft, and
-                // `sendTurn` refuses with this same sentence.
-                if let refusal = projectContext.refusal(for: currentConversationID) {
-                    ProjectActivityLockNotice(
-                        refusal: refusal,
-                        onShowInWork: showWorkForRefusalAction(refusal, conversationID: currentConversationID)
-                    )
-                    .transition(.opacity)
-                }
                 // Contextual voice hard-failure recovery — sits just above the
                 // composer (whose inline `.error` banner names the failure), a
                 // single user-tapped button. Never an automatic teleport.
@@ -779,18 +726,6 @@ struct ContentView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                // A project conversation says whose it is, under the bar
-                // and above the thread — the row's mark scrolled away with
-                // the list. Inside Work the workspace frames the thread
-                // instead; this host never mounts there.
-                if !coordinatorNavigation.isOpen, let mark = projectContext.liveProject(for: currentConversationID) {
-                    ConversationProjectHeaderLine(
-                        mark: mark,
-                        onShowInWork: showInWorkAction(for: currentConversationID)
-                    )
-                    .transition(.opacity)
-                }
-
                 threadContent
             }
         }
@@ -853,7 +788,6 @@ struct ContentView: View {
     private var phoneChat: some View {
         phoneChatContent
             .task { await initialLoad() }
-            .projectContextRefresh(projectContext, conversationID: currentConversationID, sendError: detailVM?.sendError)
             // Presence dot lifecycle. On the host body, NOT inside the
             // `ToolbarItem` — a `.task` attached to toolbar content is not
             // reliably run. `id:` re-fires whenever the reported ref changes
@@ -905,13 +839,6 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .coordinatorSettingsDidChange)) { _ in
                 Task { await coordinatorNavigation.refresh() }
             }
-            #if os(iOS)
-            .onChange(of: workbenchGatewayAvailability?.canSendAnywhere) { _, canSend in
-                // Cannot loop: the refresh writes the value it just read back.
-                guard let canSend, canSend != isRemoteAgentConfigured else { return }
-                Task { await refreshConfiguredFlag() }
-            }
-            #endif
             .onReceive(NotificationCenter.default.publisher(for: .openGatewayFixRoute)) { _ in
                 consumeGatewayFixRoute()
             }
@@ -938,57 +865,31 @@ struct ContentView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if workbenchDestinationIsActive {
-                    ToolbarItem(placement: .principal) {
-                        gatewayTitleControl(detailVM)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                ToolbarItem(placement: .principal) {
+                    gatewayTitleControl(detailVM)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                // The compact layout opens the conversation list as a sheet.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingList = true
+                    } label: {
+                        Image(systemName: "sidebar.leading")
                     }
-                    // Conversations. The glyph is `sidebar.leading` for family
-                    // resemblance with the system sidebar toggle the iPad split view
-                    // and the macOS window both pin leading-most in their bars — one
-                    // app, one leading affordance across all three shells.
-                    //
-                    // It is a RESEMBLANCE, not the same control: this button toggles
-                    // no sidebar, it presents the conversation list as a sheet
-                    // (`showingList`), because the phone has no second column to
-                    // reveal. That is why the label stays "Conversations" — the
-                    // spoken name describes what the button opens, not the glyph.
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            guard workbenchDestinationIsActive else { return }
-                            showingList = true
-                        } label: {
-                            Image(systemName: "sidebar.leading")
-                        }
-                        .accessibilityLabel("Conversations")  // xcstrings
-                        .accessibilityIdentifier("toolbar.conversations")  // stable QA target (non-localized)
-                        .disabled(coordinatorNavigation.isLocked)
+                    .accessibilityLabel("Conversations")  // xcstrings
+                    .accessibilityIdentifier("toolbar.conversations")  // stable QA target (non-localized)
+                    .disabled(coordinatorNavigation.isLocked)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        startNewConversation()
+                    } label: {
+                        Image(systemName: "square.and.pencil")
                     }
-                    // New conversation groups beside Conversations on the iPhone
-                    // (leading, declared right after it so that is the order).
-                    // Compact iPad keeps it trailing beside its native tab bar.
-                    ToolbarItem(placement: phoneWorkbenchRouter == nil ? .topBarTrailing : .topBarLeading) {
-                        Button {
-                            guard workbenchDestinationIsActive else { return }
-                            startNewConversation()
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                        }
-                        .accessibilityLabel("New conversation")  // xcstrings: chat-ui
-                        .accessibilityIdentifier("toolbar.newConversation")  // stable QA target (non-localized)
-                        .disabled(coordinatorNavigation.isLocked)
-                    }
-                    // Open Work — iPhone only; compact iPad routes through its
-                    // native tab bar and receives no router. The lone trailing
-                    // item on the phone bar, which keeps exactly ONE dropdown —
-                    // the gateway title. The thread's own Copy item stays off
-                    // the phone bar for the same budget.
-                    if let router = phoneWorkbenchRouter {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            PhoneWorkbenchFlipButton(router: router, from: .chats)
-                        }
-                    }
+                    .accessibilityLabel("New conversation")  // xcstrings: chat-ui
+                    .accessibilityIdentifier("toolbar.newConversation")  // stable QA target (non-localized)
+                    .disabled(coordinatorNavigation.isLocked)
                 }
             }
             .sheet(item: $settingsRoute, onDismiss: {
@@ -1127,9 +1028,8 @@ struct ContentView: View {
         } else if let vm = detailVM {
             ConversationThreadView(
                 viewModel: vm, settingsVM: settingsVM, emptyMascot: hostMascot,
-                // A refused project thread offers no Retry chip either — an
-                // explicit retry is a new turn the store would refuse the same.
-                allowsNewAttempts: projectContext.allowsNewTurns(for: vm.conversationID)
+                // On iPhone, Copy conversation is in the message menu.
+                showsCopyToolbarItem: DeviceCapabilities.isiPad
             )
                 .id(vm.conversationID)
         } else {
@@ -1447,14 +1347,8 @@ struct ContentView: View {
         pendingRetryCount = await PendingRetryStore.shared.waitingCount()
         hasPendingRetry = pendingRetryCount > 0
         pendingRetryErrorCode = await PendingRetryStore.shared.pendingErrorCode()
-        // Deriving this from the code above withheld Retry from every recording
-        // BEHIND a newest one whose stored verdict was terminal — and the relay
-        // parks exactly that entry, a published Work recording whose words a
-        // missing key refused, over a Chat capture that a reconnect would have
-        // sent. It never gave the button back either, because the same persisted
-        // code reads terminal again however the key was restored. The menu bar's
-        // popover has always gated its Retry on the count alone; this is the
-        // same rule on the phone.
+        // A terminal code describes only the latest item. A refresh also
+        // covers a key restored since that failure, so let the user retry.
         pendingRetryIsRetryable = true
         // A sticky terminal line belongs to the verdict that withdrew the
         // button, so it goes when the button comes back. Left standing it would
@@ -1467,13 +1361,8 @@ struct ContentView: View {
     /// Every other refresh above hangs off a lifecycle hop — launch, foreground,
     /// Settings dismissal — and the phone root gets none of them while it sits
     /// foregrounded. A capture parked by another surface in that window is
-    /// therefore invisible here until the next background/foreground round trip:
-    /// CarPlay queues a failed transcription and speaks "Add the words on your
-    /// iPhone", the Watch relay parks a published Work recording and its wrist
-    /// receipt says the same, and the phone this sentence names shows no card at
-    /// all. `PendingRetryStore` announces both the arm and the retirement for
-    /// exactly this reason; the menu bar's `DictationService` was its only
-    /// listener.
+    /// therefore invisible here until the next lifecycle refresh unless the
+    /// store announces both new and completed captures.
     ///
     /// SKIPPED while this surface owns the queue, on two states it can read for
     /// itself. A retry in flight writes the card's verdict on every exit of its
@@ -1532,9 +1421,6 @@ struct ContentView: View {
         // are provably the same question — they drifted once, and the macOS half
         // is in a file the suite never compiles.
         isRemoteAgentConfigured = GatewayGate.canSendAnywhere(configured: refs)
-        #if os(iOS)
-        workbenchGatewayAvailability?.update(canSendAnywhere: isRemoteAgentConfigured)
-        #endif
 
         // Cross-device "set up later, then it synced" path: a gateway just
         // appeared where there was none. Gate on the FIRST load (an
@@ -1639,7 +1525,7 @@ struct ContentView: View {
     // MARK: - Notification deep-link
 
     private func showDirectConversation(_ id: UUID) {
-        guard workbenchDestinationIsActive, !coordinatorNavigation.isLocked else { return }
+        guard !coordinatorNavigation.isLocked else { return }
         didResolveInitialConversation = true
         if coordinatorNavigation.isOpen { coordinatorNavigation.leave() }
         currentConversationID = id
@@ -1670,8 +1556,7 @@ struct ContentView: View {
         if settingsRoute != nil { settingsClosedForConversationAction = true }
         settingsRoute = nil
         #endif
-        // A notification tap is an explicit navigation, including when Work
-        // is on screen or the old Coordinator chat is completing a lookup.
+        // A notification tap takes priority over an in-progress Coordinator lookup.
         didResolveInitialConversation = true
         if coordinatorNavigation.isOpen { coordinatorNavigation.leave() }
         currentConversationID = id
@@ -1705,7 +1590,7 @@ struct ContentView: View {
             await refreshPendingRetryState()
         case .failure(let error):
             await refreshPendingRetryState()
-            // Voice hard failure (Workstream A): the missing-model case no longer
+            // Voice hard failure: the missing-model case no longer
             // reaches here — it self-heals upstream in `InAppAudioRecorder`. What
             // remains is a GENUINE hard failure (unsupported language, or a model
             // self-heal that couldn't complete and surfaced as
@@ -1786,36 +1671,6 @@ struct ContentView: View {
     /// this visible conversation", and conflating them turns every new-chat send
     /// into a rejected dispatch. The voice path has no dispatch and passes
     /// neither, so its mint takes a fresh identifier.
-    // MARK: - Work project routes
-
-    /// The router that can reveal Work from this shell: the phone's own, or
-    /// the wide shell's (iPad). Nil in a shell without a desk → the header
-    /// names the project but is not a control.
-    private var workRouter: PersonalWorkbenchRouter? {
-        #if os(iOS)
-        if let phoneWorkbenchRouter { return phoneWorkbenchRouter }
-        #endif
-        return personalWorkbenchModel?.router
-    }
-
-    private func showInWorkAction(for conversationID: UUID?) -> (() -> Void)? {
-        guard let conversationID, let router = workRouter, router.canShowInWork else { return nil }
-        return {
-            // The list sheet would otherwise sit over Work.
-            showingList = false
-            router.showConversationInWork(conversationID)
-        }
-    }
-
-    private func showWorkForRefusalAction(_ refusal: WorkProjectAccessError, conversationID: UUID?) -> (() -> Void)? {
-        guard let router = workRouter, router.canShowInWork,
-              let project = projectContext.liveProject(for: conversationID) else { return nil }
-        return {
-            showingList = false
-            router.showWorkForRefusal(project.id, refusal)
-        }
-    }
-
     private func sendTurn(
         _ text: String,
         modality: TurnModality = .voice,
@@ -1829,16 +1684,6 @@ struct ContentView: View {
         guard !coordinatorNavigation.isOpen else { return false }
         // The queue clear suspends. Do not start a chat after a new pick.
         if let retryGateway, expectedConversationID == nil, pickerSelectedRef != retryGateway.ref {
-            return false
-        }
-        // A project thread that cannot take a new turn refuses HERE, before
-        // any mint or upload — every iPhone and iPad send (composer, mic,
-        // hardware ⌘Return) funnels through this function, so the visible lock
-        // is not the only gate. The draft and staging stay; the typed reason
-        // lands as the notice the locked bar would have shown.
-        if let target = expectedConversationID ?? currentConversationID,
-           let refusal = projectContext.refusal(for: target) {
-            detailVM?.setSendNotice(ProjectActivityRefusalCopy(refusal).sentence)
             return false
         }
         // A sealed composer dispatch may target either one established
@@ -2016,22 +1861,6 @@ struct ContentView: View {
         , bundle: AppLocalization.bundle, locale: AppLocalization.locale)
     }
 
-    /// True when the desk ALREADY holds what this capture produced, so the
-    /// dialog must not claim the person is about to lose what they said.
-    ///
-    /// A `.published` Work entry means the words card is written and only a
-    /// leftover is still parked — the recording, when a death landed between the
-    /// stamp and the clear, or the screenshot, when the recording was retired
-    /// the moment the words landed. Either way the artifact is on the desk and
-    /// "it cannot be recovered" is false, in the direction that stops somebody
-    /// tidying up. Every other Work entry, and every Chat entry, is the only
-    /// copy of what was said, and gets the sentence that says so.
-    private var pendingRetryDiscardKeepsRecording: Bool {
-        guard let metadata = pendingRetryDiscard?.entry.metadata else { return false }
-        return metadata.resolvedDestination == .work
-            && metadata.publicationState == .published
-    }
-
     @MainActor
     private func runPendingRetry(target: PendingRetryChatTarget) async {
         retryErrorMessage = nil
@@ -2087,45 +1916,11 @@ struct ContentView: View {
     @MainActor
     private func attemptPendingRetry(_ claim: PendingRetryClaim, target: PendingRetryChatTarget) async -> Bool {
         let pending = claim.entry
-        let chatGateway: SettingsManager.RemoteAgentSnapshot?
-        if pending.metadata.resolvedDestination == .chat {
-            guard target == retryChatTarget, let gateway = await target.snapshot(),
-                  !gateway.authScheme.requiresToken || gateway.token?.isEmpty == false else {
-                presentRetryError(String(localized: "Couldn't send that message. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-                return false
-            }
-            chatGateway = gateway
-        } else {
-            chatGateway = nil
-        }
-
-        // A Work capture whose WORDS are already parked owes the desk a write
-        // and nothing else: recognition succeeded and only that write failed.
-        // Everything between here and the upload — the key verdict, the staged
-        // file, the provider round trip — would be spent buying an answer this
-        // record already carries, and a key removed since would refuse a retry
-        // that needs none. This one finishes with no network at all.
-        //
-        // It is also the whole of what a PICTURE-OWING entry needs. Such an
-        // entry — words on the desk, recording retired, screenshot still parked
-        // — is handed over with EMPTY bytes and its words, and this arm is the
-        // one that finishes it: the picture is published, the words card is
-        // found already standing, and the entry is cleared.
-        if pending.metadata.resolvedDestination == .work,
-           let parked = pending.metadata.transcript?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-           !parked.isEmpty {
-            return await finishWorkRetry(claim, transcript: parked)
-        }
-
-        // NO BYTES and no words. The queue offers an entry with no recording
-        // only when it still shelters a picture, so the debt is real and the
-        // speech hop is not: staging an empty file and asking a provider to read
-        // it buys a refusal for money. The desk lane publishes whatever is
-        // parked and hands the entry back if that leaves nothing to write, and
-        // the next claim retires an entry with neither artifact left.
-        if pending.metadata.resolvedDestination == .work, pending.audioData.isEmpty {
-            return await finishWorkRetry(claim, transcript: "")
+        guard !coordinatorNavigation.isOpen, target == retryChatTarget,
+              let chatGateway = await target.snapshot(),
+              !chatGateway.authScheme.requiresToken || chatGateway.token?.isEmpty == false else {
+            presentRetryError(String(localized: "Couldn't send that message. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
+            return false
         }
 
         // ATOMIC snapshot — (presetID, apiKey, provider, customModel,
@@ -2227,21 +2022,11 @@ struct ContentView: View {
                 return false
             }
 
-            // Work records take the desk lane and never reach a gateway from
-            // this surface, so they leave here rather than falling through to
-            // the converse path below. The release of the durable record is
-            // theirs to decide, not this method's: it happens only on an
-            // outcome that says a card now holds the words.
-            if pending.metadata.resolvedDestination == .work {
-                return await finishWorkRetry(claim, transcript: recoveredTranscript)
-            }
-
-            // A navigation, gateway edit or project lock while the provider
-            // worked leaves this recording available for a deliberate retry.
-            guard let chatGateway, let current = await target.snapshot(),
+            // A navigation or gateway edit during transcription leaves the
+            // recording available for a deliberate retry.
+            guard let current = await target.snapshot(),
                   chatGateway.hasSameDispatchDestination(as: current),
-                  retryChatTarget == target,
-                  projectContext.allowsNewTurns(for: target.conversationID) else {
+                  !coordinatorNavigation.isOpen, retryChatTarget == target else {
                 presentRetryError(String(localized: "Couldn't send that message. Try again.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))
                 return false
             }
@@ -2308,150 +2093,9 @@ struct ContentView: View {
                 sticky: !error.isRetryable
             )
         } catch {
-            if pending.metadata.resolvedDestination == .work {
-                presentRetryError(String(
-                    localized: "workboard.capture.retry.voice.message",
-                    defaultValue: "Couldn't add this recording to Work. Try again."
-                , bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-            } else {
-                presentRetryError(String(localized: "Couldn't send — try again in a minute.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))  // xcstrings
-            }
+            presentRetryError(String(localized: "Couldn't send — try again in a minute.", bundle: AppLocalization.bundle, locale: AppLocalization.locale))  // xcstrings
         }
         return false
-    }
-
-    /// Everything this surface does to the desk with a recovered Work capture,
-    /// and the only place it does it — reached both by a retry that had to buy
-    /// its words and by one whose words were already parked.
-    ///
-    /// The desk decision itself is not taken here. `recover` owns it, because
-    /// the question — which of a capture's three candidate ids already carries
-    /// its words, and whether a card an earlier build published is standing to
-    /// take them — is answered from the desk itself, which this surface has no
-    /// business reading. Duplicating that decision at each surface is how one of
-    /// them started resurrecting deleted cards while another dropped the words.
-    ///
-    /// THE WORDS ARE PARKED FIRST, before either publication. They were bought
-    /// from a provider a moment ago and they exist in one place: this call's
-    /// argument. A death between here and the desk write would cost them, and
-    /// the retry that follows would pay for the same recognition again — so the
-    /// entry takes them before anything else is attempted. Non-fatal by design:
-    /// the publish proceeds on a refusal, because the words are in hand and the
-    /// desk write is what the person is waiting for.
-    ///
-    /// It TOLERATES AN ENTRY WITH NO RECORDING. A capture whose words already
-    /// landed and whose screenshot is still parked is offered with empty bytes,
-    /// and everything below is exactly what it needs: the picture is published,
-    /// the recovery finds the words card already standing, and the entry is
-    /// cleared. There is no speech hop above it and no file to stage.
-    ///
-    /// The release of the durable record sits BELOW the recovery and inside the
-    /// same `do`, so a store that refused the write skips it and the recording
-    /// survives to be recovered again — and a non-terminal outcome keeps it too.
-    /// `true` only on the terminal outcome that retired the entry, so the caller
-    /// knows whether the reservation still has to go back.
-    @MainActor
-    private func finishWorkRetry(
-        _ claim: PendingRetryClaim,
-        transcript: String
-    ) async -> Bool {
-        let pending = claim.entry
-        // Nothing reaches the desk on behalf of a capture this surface no
-        // longer holds. The words may have been bought minutes ago — a
-        // transcription that outlived its horizon and was overtaken — and the
-        // surface that took it over is publishing them itself.
-        guard await PendingRetryStore.shared.confirmOwnership(claim) else {
-            presentRetryError(pendingRetryBusyMessage)
-            return false
-        }
-        // Under the reservation, and RESTATING the verdict rather than deciding
-        // it: this line learns nothing about the desk. A fresh capture reads
-        // `.phaseOneFailed` and stays it; the picture-owing entry whose words
-        // already landed reads `.published` and must not be talked back down to
-        // "these bytes are the only copy", which is the reading that exempts an
-        // entry from every clock.
-        //
-        // Skipped when there are no words: an entry offered with no bytes and
-        // nothing recognised has none to park, and an empty transcript written
-        // over the entry's own would erase words somebody already paid for.
-        if !transcript.isEmpty {
-            let wordsParked = await PendingRetryStore.shared.recordPublicationState(
-                claim,
-                transcript: transcript,
-                publicationState: pending.metadata.publicationState ?? .phaseOneFailed
-            )
-            if !wordsParked {
-                // FACT only — no transcript, no id. Not a refusal: the words are
-                // in memory and the desk write below is what the person is
-                // waiting for. What it costs is one more recognition if this
-                // process dies in the next few lines.
-                Self.log.error("Work retry words not parked")
-            }
-        }
-        do {
-            // A GigaAction capture can also carry a screenshot, and the retry
-            // record holds the only copy until it lands. Publish it FIRST,
-            // under an id derived from the capture's — the capture id itself
-            // names the recording, and a screenshot published there is answered
-            // by the recording and silently dropped. Both halves are
-            // idempotent, so a capture recovered twice still has one picture.
-            if let screenshot = pending.workImageData {
-                // NOTHING is disposed of on the strength of a call that
-                // returned: publication answers nil when the image pipeline
-                // could make nothing of these bytes, having enqueued nothing at
-                // all. Discarding there deletes the only copy of the picture
-                // and hands the person a recovery that quietly dropped it.
-                guard try await WorkVoiceScreenshotCoordinator.publish(
-                    screenshot,
-                    forCapture: pending.metadata.id,
-                    createdAt: pending.metadata.createdAt
-                ) != nil else {
-                    presentRetryError(
-                        AppError.workScreenshotWriteFailed.localizedDescription
-                    )
-                    return false
-                }
-                // The parked copy goes the moment the queue has TAKEN the
-                // picture, under the reservation this surface already holds.
-                // Left behind it is the only thing on disk still claiming this
-                // entry shelters an irreplaceable image, and the expiry sweep
-                // reads exactly that — so a recovery that throws below would
-                // leave the capture exempt from the clock for ever.
-                await PendingRetryStore.shared.discardWorkImage(claim)
-            }
-            let outcome = try await WorkVoiceCaptureCoordinator.recover(
-                claim,
-                transcript: transcript,
-                // The picture this recording belongs to, read from the durable
-                // record and never reconstructed from the bytes above. Those
-                // bytes are gone by this line — the publication took them and
-                // the discard retired the parked copy — and an entry armed
-                // after the queue already held the picture never carried any.
-                attachedTo: pending.metadata.workAttachedToMaterialID
-            )
-            guard outcome.isTerminal else {
-                presentRetryError(String(
-                    localized: "workboard.capture.retry.voice.message",
-                    defaultValue: "Couldn't add this recording to Work. Try again."
-                , bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-                return false
-            }
-            // The card is on the desk either way, so a clear this reservation
-            // can no longer make is not a failure to report — it means the
-            // surface that overtook this one will retire the entry itself. The
-            // count refresh inside is what the card needs regardless.
-            _ = await finishPendingRetry(claim)
-            if outcome.savedInAllMaterials {
-                presentRetryError(WorkVoiceCaptureCoordinator.savedInAllMaterialsMessage, informational: true)
-            }
-            return true
-        } catch {
-            presentRetryError(String(
-                localized: "workboard.capture.retry.voice.message",
-                defaultValue: "Couldn't add this recording to Work. Try again."
-            , bundle: AppLocalization.bundle, locale: AppLocalization.locale))
-            return false
-        }
     }
 
     /// Retire the queue entry a completed capture no longer needs — exactly the
@@ -2564,13 +2208,8 @@ struct ContentView: View {
     /// only instruction on screen and leave a card that explains nothing. It
     /// clears on the next refresh, alongside the retryability flag it belongs to.
     @MainActor
-    private func presentRetryError(
-        _ message: String, sticky: Bool = false, informational: Bool = false
-    ) {
-        withAnimation {
-            retryShowsStandaloneNotice = informational
-            retryErrorMessage = message
-        }
+    private func presentRetryError(_ message: String, sticky: Bool = false) {
+        withAnimation { retryErrorMessage = message }
         guard !sticky else { return }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 3_500_000_000)

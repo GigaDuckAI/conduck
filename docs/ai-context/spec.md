@@ -53,7 +53,7 @@ It also never registers for remote notifications and holds no push token; every 
 
 ### The gateway is the user's always-on server, and the device is a thin client
 
-Always-on execution — hosting, serving files to an agent, background jobs and long-running work — belongs on the gateway. Conduck keeps its conversation and Work library locally. The device can sleep, suspend or be killed by the OS, so it cannot host an always-on service.
+Always-on execution — hosting, serving files to an agent, background jobs and long-running work — belongs on the gateway. Conduck keeps conversation history on the user's device. The device can sleep, suspend or be killed by the OS, so it cannot host an always-on service.
 
 **Why:** the split follows from what each side can actually guarantee. Putting always-on execution on a phone means discovering, repeatedly and in production, that the phone was not running.
 
@@ -147,7 +147,7 @@ Automatic delivery follows the content-sync choice. The Watch holds no file-serv
 
 ### A live reply is a local preview until the answer is complete
 
-Live text in Chats and Work follows the local device default or an individual gateway override. The Mac menu bar, unattended captures and shares wait for completion. Watch text, Watch speech and CarPlay speech require separate consent. A complete-only gateway overrides all three. CarPlay never displays answer text.
+Live text in chat follows the local device default or an individual gateway override. The Mac menu bar, unattended captures and shares wait for completion. Watch text, Watch speech and CarPlay speech require separate consent. A complete-only gateway overrides all three. CarPlay never displays answer text.
 
 System transfers survive suspension but can buffer every byte. Live replies therefore use a foreground connection. Leaving the voice surface silences provisional speech. The original request can still land while the OS permits. After process death, local message and attempt identifiers permit recovery without disturbing another send.
 
@@ -303,9 +303,9 @@ The two readings get different sentences and different fates. Provable absence s
 
 **Why the distinction is worth the second read:** the alternative tells a user with a perfectly good key that they never set one up, on a device where the remedy shown does nothing, and throws away what they just said in the process.
 
-**A capture refused after the user has spoken is kept wherever the surface has somewhere to keep it.** In the app and on the wrist that is a preserved recording or a queued entry with a visible retry. On CarPlay it depends on the lane. A chat capture has no such place and none is invented: that refusal loses it, and earns its keep by being true and leaving the driver able to say it again. A Work capture is preserved through the pending-retry lane the headless Shortcut uses — its bytes are queued before the original is deleted, so every refusal below that point costs the words and keeps the recording, and the car says so. Where preservation is claimed it must be real — the promise that a recording is saved is made only by the surfaces that can see the bytes landed, never by the code that merely attempted to write them.
+**A recording is available for retry only if the device has saved it.** The app and Watch can offer a retry when a recording is queued. CarPlay has no retry queue for a refused capture. The driver needs to speak again. A surface may say it saved a recording only after confirming the write.
 
-**The wrist queue decides what is permanent by asking whether the error is retryable**, not by matching particular failures, because an entry deleted on a recoverable error takes the user's words with it. A chat entry is still bounded by age and by count, and the expiry notice claims no cause, since a queued capture can reach the iPhone every time and still be refused there.
+**Watch keeps a queued recording for retryable errors.** Basing this on the retry policy keeps a recoverable failure from costing the user their words. The queue is bounded by age and count. The expiry notice gives no cause because even a capture that reaches the phone every time can be refused there.
 
 **Every sentence names the device that actually failed.** The same words render on the wrist, on the paired phone's lock screen and in the car, so a bare "this device" is never enough where two devices are involved.
 
@@ -441,23 +441,13 @@ The hard part is not sending it, it is knowing when not to. "No gateway is confi
 
 **Residual, accepted:** a forget performed on iPad or Mac does not reach the wrist, because the paired iPhone is the only courier and it never witnessed the intent.
 
-### Projects and gateways have no plan limits
+### Gateways have no plan limits
 
-A device can use every configured gateway with valid credentials or explicit keyless authentication. Legacy plan selections are ignored. Project archives record user intent and survive upgrades. Restoring a project never requires archiving another.
+A device can use every configured gateway with valid credentials or explicit keyless authentication. Legacy plan selections are ignored. Coordinator applies a separate technical limit to the set of connections it can consider for a single request.
 
-### Work captures stay inert until an explicit project handoff
+### Private captures stay private across upgrades
 
-A capture reaches the Work desk and stops there, filed into a project or loose on Home beside the projects. Nothing on the desk sends anything to a gateway by itself. The only route from the desk to an AI is a project brief, and it goes out only after the user has reviewed the context, task and materials it carries and confirmed the destination gateway. **Do not propose** implicit dispatch of any kind, such as a capture that sends itself because its project already has a conversation: it hands a private thought to an AI on a route the user never watched.
-
-A material may sit in more than one project: moving it replaces only the location it left, adding it leaves the others in place, and every appearance shares one payload and one set of edits, while a brief already sent keeps its snapshot. Deleting a project keeps its conversations and asks whether the materials reviewed into it are kept or deleted everywhere; a kept material loses that one location and returns to Home if nothing else holds it. A file the agent hands back joins the project with its provenance recorded, a gateway's reference to a file is never mistaken for a local copy, and a result enters the next brief only by explicit inclusion, so an unavailable file must be retrieved or excluded first. Editing a material never rewrites context already sent.
-
-Two doors are shaped by the rule. An audio file becomes a playable card only through the desk's attachment button or a drop into Work, and every other door refuses it with the reason, so the desk never becomes a third place audio is kept. The wrist reaches Work only through the chooser Ask opens, never an implicit trigger, and a Work entry in its relay queue is exempt from the age and count that bound the queue — refused at capacity, never evicted — because until the phone confirms the desk has it, the wrist holds the only copy.
-
-### The desk's bytes are proved rather than trusted, and the Watch never holds them
-
-The desk mirrors into the person's own private iCloud when content sync is enabled, bytes included. A payload within `Constants.workboardSyncCeilingBytes` goes through the mirrored store; anything larger stays in a device-local vault and is reattached elsewhere rather than synced. Neither store is trusted on the strength of the write alone: the vault reads its bytes back at the length written, and the mirrored store checks the size and content hash its row recorded, so a refused reattach restores the prior payload when that is lossless. A card names the bytes it was published with, so a peer's upload serves it only once publication completes; a publication that dies before its card leaves a payload row nothing may sweep, because an orphan and an arrival still in flight are indistinguishable, and it goes only with the card's bytes or with the card. A capture whose identifier already names a card of another kind is republished under one escape identifier derived from it, so every process and replay repairs the same card. The payload store mirrors through a CloudKit container of its own, because one container cannot mirror two stores, and the Watch's entitlements name only the first.
-
-Every lane passes a picture through one normalisation point, which keeps a metadata-stripped copy no larger than `Constants.workboardImageMaxPixel` rather than the picture as captured. The rule keys on what the card is, not on what the bytes contain: a picture that already conforms is kept as it is, one the system does not recognise as an image lands as a file card with its bytes untouched, and animations, undecodable pictures and cards published before this rule keep their bytes, replays included.
+A shortcut, retry or Watch relay can outlive the destination the user picked. A request to save a private note gives no permission to send it to a gateway or routing model. Reject a retired destination even when a default chat is available.
 
 ---
 
@@ -480,19 +470,19 @@ The properties that hold across every surface:
 
 ## Where the surfaces differ
 
-Assuming the surfaces behave alike is the most common way to get this wrong. The README lists what each one can trigger; what follows is only what that list cannot tell you.
+A request can start on different devices. Each handles interruption and recovery according to its own lifecycle.
 
-**macOS has no background sessions.** A turn stranded by quitting mid-send has no delegate left to mark it failed — which is why quitting with a turn in flight asks for confirmation there and on no other surface. Both platforms sweep for stranded turns at launch and again after a delay — the second pass exists because a quick relaunch finds the turn not yet old enough to sweep — but the Mac has no live-task registry to exclude in-flight work, which iOS does. **The menu bar owns a Work door of its own**: a global hotkey that captures to the desk, or, in text mode, opens the compose surface Work-only — no Ask affordance, its text held apart from the chat draft, because one surface must never mean one composition when Chat's Return reaches a gateway.
+**macOS has no background sessions.** A turn stranded by quitting mid-send has no delegate left to mark it failed — which is why quitting with a turn in flight asks for confirmation there and on no other surface. Both platforms sweep for stranded turns at launch and again after a delay — the second pass exists because a quick relaunch finds the turn not yet old enough to sweep — but the Mac has no live-task registry to exclude in-flight work, which iOS does.
 
-**The Watch is not a remote control for the phone.** It records locally, and where the clip goes depends on the provider: it reaches the phone only when transcription is on-device or a custom endpoint, a cloud speech provider uploads straight from the wrist, and the gateway hop always goes wrist-to-gateway. **A Work voice capture always relays**, whichever provider is chosen, because the phone writes its card. The wrist has text entry but no configuration UI — setup is taught on the phone.
+**The Watch owns delivery to the selected gateway.** It records locally. It relays audio to the paired phone for on-device transcription or custom speech endpoints. With a supported cloud speech provider it can upload directly from the wrist. The phone handles setup and can suggest a Coordinator destination. The Watch also accepts text.
 
 **A CarPlay voice session ends on silence, and the two silence windows are long on purpose.** A session's first listen waits `Constants.carPlayInitialSilenceTimeout` for speech; every listen re-armed after a spoken reply waits `Constants.carPlayFollowUpSilenceTimeout`, the longer of the two. The follow-up window is the expensive one: a driver mid-conversation may need to think or attend to the road, and killing a live conversation is worse than holding the route that long. **A muted session is never signed off for not talking.** Mute cancels the guard and parks the session, holding the route for as long as the driver leaves it parked.
 
-**CarPlay may show a conversation's title and date, and none of its text.** Apple's rules for the voice-based-conversation entitlement forbid message content on a car screen: browsing to pick up a thread is allowed, showing its contents is not. It is also why the picker marks a thread's gateway by colour, not words. **The Work row obeys it by recording only**: one note, no follow-up listen, no Mute, no desk content on the screen — and whether a memo reaching no other person belongs under that entitlement is raised in the App Review notes rather than waited on. CarPlay never activates in a community build — the code ships, but the entitlement is granted per developer team and cannot.
+**CarPlay may show a conversation's title and date.** The voice-based conversation entitlement allows browsing to resume a thread but prohibits displaying message content. The picker marks a thread's gateway by colour. CarPlay requires an entitlement granted to the developer team, so the community build cannot activate it.
 
 **The share extensions decode nothing** — they copy bytes and exit, and nothing that decodes a payload may be added to them. The system gives an extension a small fraction of the app's memory, and decoding a single modern photo exceeds it; the copy also has to happen inside the system's own callback, because the file it hands over stops existing when that callback returns. The one thing an extension computes is the small document for a shared web page, assembled from text the browser extracted inside the page itself and treated as untrusted input — re-validated and re-clamped before anything is written. Everything else happens in the main app when it drains the shared inbox, which is why a shared item's reply arrives later rather than at once.
 
-**The share extension activates for almost everything**, rather than filtering to types the app understands. That is a product boundary: Conduck forwards to the user's own gateway and cannot know what it will do with a payload. In a Chat capture, anything unrecognised is routed to that gateway's file server; if the bound gateway has none — the hosted lane never does — the whole item fails visibly, with a notification.
+**The share extension accepts a wide range of file types.** Only the user's gateway knows what it can process. A file that Conduck cannot handle inline needs that gateway’s file server. If no file server is configured, the app reports the failure and declines the whole share.
 
 ---
 
@@ -500,7 +490,7 @@ Assuming the surfaces behave alike is the most common way to get this wrong. The
 
 **Conversations** live in local databases optionally mirrored into private iCloud; Apple encrypts the mirror and we cannot read it. App Group storage lets headless Shortcuts access the same files from another process. The paired Watch receives file descriptions while content sync is enabled; explicit captures can still cross the phone relay when it is disabled.
 
-**Content sync defaults on and the choice syncs.** Off retains local data and existing cloud copies. Re-enabling reconciles edits and deletions. Settings, keys, and explicit transfers remain independent; Usage clearing stays account-wide. Completion requires both mirrors and cooperating processes to stop. An unreadable sync preference may suspend mirroring, but must not prevent access to existing local data. Offline devices, older builds, and fresh installs awaiting settings cannot be remotely prevented from syncing. Disabling is not cloud deletion or control over device backups.
+**Content sync defaults on and the choice syncs.** Switching it off retains local data and existing cloud copies. The switch can report completion only once every cooperating process has stopped mirroring the conversation store. An unreadable preference may suspend mirroring while local conversations remain available. Offline devices, older builds and fresh installs awaiting settings may keep syncing until they receive and honour the choice. Re-enabling reconciles edits and deletions. Settings, keys, device backups and explicit transfers remain independent. Usage clearing stays account-wide.
 
 **What the user has already read** follows conversation sync. The account cutover alone uses the key-value store.
 
@@ -512,12 +502,12 @@ A platform trap: a synchronizable keychain item is a *different* item from a non
 
 **Identity** is a locally generated identifier in the keychain. There are no accounts.
 
-**Audio** never enters a conversation, never syncs with one, and is never a Work voice note: that note is its words. An audio file attached in Work is a desk material whose bytes ride the desk's lane.
+**Voice recordings** stay out of conversation history and its iCloud mirror.
 
-It is *not* memory-only: transcription and background upload need a file on disk, so a recording goes to scratch storage and is deleted when the operation ends, success or failure, with a launch sweeper for what a crash stranded. Two paths deliberately hold one longer, inside the app's container:
+Transcription and background upload need a file on disk. The app removes scratch files when the operation ends and sweeps stranded files at launch. Some recordings stay in the app’s container for recovery.
 
-- **A transcription that failed** keeps its recording so the user can retry rather than repeat themselves. Each waiting capture is queued under its own identifier, its record written before its bytes and its removal tombstoned first, so an interrupted arm or discard finishes rather than half-existing; that record outranks the index, and one that cannot yet be read defers rather than guessing. A surface reserves the capture it is finishing the moment it queues it — by name where it made the recording — renews while it works, and confirms it still holds before handing the words on, so two never finish the same one; an unrenewed reservation lapses, a held capture is exempt from the clock, and finishing or discarding releases or deletes only that surface's capture; recording again hands the previous one back, never deleting the only copy. A chat capture the queue could not keep is still transcribed and delivered: nothing saved is nothing to contend over. `PendingRetryMetadata.isExpired` reclaims a retryable transcription, never a Work recording whose words are unwritten, so a confirmed discard is the only way out — it reserves before asking and returns the capture on cancel — and names what is lost: the recording, for good. Every lane saves the recording *before* the speech hop — a process killed mid-transcription leaves no error path to run.
-- **A relayed Watch recording** is written to the Watch's container *before* the first delivery attempt, so process death cannot strand a clip already spoken. Bounded by `AppleRelayPendingQueue` and deleted the moment the phone claims it — a Work clip only once the phone confirms it has the recording — with an orphan sweep both ways at startup.
+- **Transcription retries** use a separate queue entry per recording. A durable record precedes its bytes and a deletion marker precedes removal, so another process can recover after a crash. A reservation prevents two surfaces from finishing the same capture. It expires unless renewed, and the sender checks ownership before handing off the words. An unreadable record defers processing. A capture can still proceed to transcription if saving fails, but the queue cannot recover it.
+- **Watch relay** writes a local copy before the first delivery attempt. The queue limits retention by age and count. Claiming a recording removes its queued entry, and startup cleanup reconciles records and files.
 
 Two smaller rules about audio on disk, easily undone:
 
@@ -560,7 +550,7 @@ Each of these has been "fixed" or nearly fixed by someone who did not know why i
 
 **There is no Sync Now control**: the platform offers no way to force a fetch or export. Account warnings cover actionable outages: signed out, restricted or out of space. Intentional OFF is not an outage; an unfinished sync-preference change is surfaced separately until the local transition is complete.
 
-**Choosing a different gateway inside a CarPlay session does not change the app's default.** It sets an override that lives and dies with that connection, and names a gateway, never the desk: a Work mode reset by every reconnect hands a private thought to an AI on one tap. Calling the settings screen's setter would silently re-point the phone, iPad and Mac.
+**Choosing a different gateway inside a CarPlay session leaves the app's default intact.** The override lasts for the connection. Writing it through the settings screen's setter would silently change the destination on iPhone, iPad and Mac.
 
 **A turn whose earlier images can no longer be resolved must say so rather than quietly becoming text.** Either it points the agent at the file on the gateway's disk, or it tells the agent plainly that it can no longer see those images. Silently dropping them produces an agent confidently answering about a picture it was never shown, which is worse than an honest gap.
 

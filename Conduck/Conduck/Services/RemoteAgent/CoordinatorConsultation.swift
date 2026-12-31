@@ -139,13 +139,28 @@ nonisolated struct CoordinatorVoiceWire: Codable, Sendable {
 @MainActor
 enum CoordinatorConsultation {
     #if os(watchOS)
+    /// On a cold Shortcut launch the session can still be activating.
+    /// Wait for that handshake before sending the single routing request.
+    static func awaitSessionActivation(
+        isActivated: () -> Bool,
+        activate: () -> Void,
+        pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(50)) },
+        maximumAttempts: Int = 40
+    ) async throws {
+        guard !isActivated() else { return }
+        activate()
+        for _ in 0..<maximumAttempts {
+            if isActivated() { return }
+            try await pause()
+        }
+        guard isActivated() else { throw CoordinatorVoiceProblem.connection }
+    }
+
     static func advice(_ query: CoordinatorVoiceQuery) async throws -> CoordinatorVoiceAdvice {
-        do {
-            try await WatchWorkTextRelay.awaitSessionActivation(
-                isActivated: { WCSession.default.activationState == .activated },
-                activate: { WatchSessionManager.shared.activate() }
-            )
-        } catch { throw CoordinatorVoiceProblem.connection }
+        try await awaitSessionActivation(
+            isActivated: { WCSession.default.activationState == .activated },
+            activate: { WatchSessionManager.shared.activate() }
+        )
         guard WCSession.default.isReachable else { throw CoordinatorVoiceProblem.connection }
         try Task.checkCancellation()
         let packet = CoordinatorVoiceWire(id: UUID(), query: query)

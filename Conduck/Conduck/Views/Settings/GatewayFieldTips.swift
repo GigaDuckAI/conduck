@@ -136,12 +136,12 @@ enum GatewayFieldTips {
         #if os(macOS)
         let message = LocalizedStringResource(
             "settings.personalAI.tip.streamReplies.message.mac",
-            defaultValue: "Read replies as they arrive in Chats and Work. This switch sets the default for this Mac. Choose By gateway to change it for individual servers. Quitting Conduck or putting your Mac to sleep can interrupt a live reply.",
+            defaultValue: "Read replies as they arrive in Chats. This switch sets the default for this Mac. Choose By gateway to change it for individual servers. Quitting Conduck or putting your Mac to sleep can interrupt a live reply.",
             locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         #else
         let message = LocalizedStringResource(
             "settings.personalAI.tip.streamReplies.message.ios",
-            defaultValue: "Read replies as they arrive in Chats and Work. This switch sets the default for this device. Choose By gateway to change it for individual servers. Switching apps or locking the screen can interrupt a live reply.",
+            defaultValue: "Read replies as they arrive in Chats. This switch sets the default for this device. Choose By gateway to change it for individual servers. Switching apps or locking the screen can interrupt a live reply.",
             locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)
         #endif
         return GatewayFieldTip(

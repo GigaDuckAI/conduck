@@ -4,26 +4,18 @@ import SwiftUI
 import WatchKit
 
 /// Root Watch surface for Conduck — a LAUNCHPAD (avatar + Ask + Conversations +
-/// the watch-disabled state) and the NAV HOST for the capture-in-
-/// thread model. The two quick-capture triggers differ by DESTINATION as well
-/// as by gateway.
-///
-/// Ask offers Coordinator when available, every configured gateway, and
-/// Add to Work. Coordinator opens the persistent Main chat and uses the
-/// system editor. The gateway and Work routes start their own recordings.
-///
-/// The headless ControlWidget / Action-Button intent resolves the DEFAULT
-/// gateway and continues-or-news per the session-continuation policy. It never
-/// reaches Work: a trigger with no screen in front of the person must not route
-/// a private thought to the desk, nor a desk note to a gateway.
+/// the watch-disabled state) and navigation host. Ask offers Coordinator
+/// when available, followed by every configured gateway. Coordinator opens
+/// the persistent Main chat and uses the system editor. Picking a gateway
+/// starts a recording bound to a new conversation there. The headless
+/// intent resolves the default gateway and session separately.
 struct WatchNoteView: View {
     /// Shared singleton so the two background hops (STT + converse) drive one
     /// state machine, and the conversation thread shares one TTS synthesizer.
     @State private var recordingService = WatchRecordingService.shared
     @State private var conversationViewModel = WatchConversationViewModel()
     @State private var path = NavigationPath()
-    /// Drives the destination chooser the in-app "Ask" button opens on EVERY
-    /// press: Main chat when enabled, then direct gateways and Add to Work.
+    /// Snapshot the chooser on each press. An empty roster shows setup help.
     @State private var showDestinationChooser = false
     /// Snapshot of configured refs backing the Ask chooser, captured ONCE at
     /// tap time in `beginInAppAsk()`. `configuredBackendRefs()` performs a
@@ -91,8 +83,6 @@ struct WatchNoteView: View {
                         messageID: messageID,
                         attachmentID: attachmentID
                     )
-                case .workCapture(let nonce):
-                    WatchWorkCaptureView(requestID: nonce, recordingService: recordingService)
                 }
             }
         }
@@ -355,17 +345,20 @@ struct WatchNoteView: View {
         path.append(route)
     }
 
-    /// In-app "Ask" entry point. Opens the destination chooser on EVERY press —
-    /// Coordinator when available, gateways in roster order, then Add to Work. The desk
-    /// is always offered beside the gateways and no press silently assumes one.
-    /// A gateway row starts a NEW conversation bound to that gateway; the Work
-    /// row starts a private capture that reaches no gateway. Headless triggers
-    /// never come here.
+    /// Never start the microphone without a choice. If the Watch has no
+    /// configured gateway, point back to the phone without opening an empty sheet.
     private func beginInAppAsk() {
         // Refuse before the chooser, so the user is never asked to pick a
         // destination for a capture that cannot start.
         guard !refuseAskIfBusy() else { return }
         askGatewayRefs = settingsReader.configuredBackendRefs()
+        guard !askGatewayRefs.isEmpty else {
+            recordingService.state = .error(message: String(
+                localized: "Set up your personal AI on iPhone first.",
+                bundle: AppLocalization.bundle, locale: AppLocalization.locale
+            ))
+            return
+        }
         showDestinationChooser = true
     }
 
@@ -396,35 +389,6 @@ struct WatchNoteView: View {
         // spinner). The view starts the same request id and gets
         // `.alreadyRunning`.
         recordingService.startCapture(boundTo: target, requestID: nonce)
-    }
-
-    /// In-app "Add to Work" entry point — a private voice capture that lands on
-    /// the Work desk and touches no gateway, no conversation and no reply.
-    ///
-    /// Reached ONLY from the destination chooser's Add to Work row: A PER-PRESS
-    /// PICK, NEVER A MODE. There is no last-destination preference to leave
-    /// switched on, and `startWorkCapture` stamps `.work` and clears the Ask
-    /// hint and every conversation pin — so nothing from an earlier gateway
-    /// press can ride along into the desk.
-    ///
-    /// Starts at the PUSH SITE for the same reason `pushNewCapture` does — the
-    /// checks and the start are synchronous with no `await` between them, so
-    /// nothing can occupy the machine in the gap. The pushed view starts
-    /// nothing: it reads the service and renders it — including a capacity
-    /// refusal, which is why the start's return value is deliberately ignored.
-    private func beginWorkCapture() {
-        guard !refuseAskIfBusy() else { return }
-        // Same re-check as the gateway rows, for the same reason: the chooser
-        // outlives the draw that read the switch.
-        guard settingsReader.isWatchEnabled() else {
-            WatchLog.note(.capture, "ask.disabled")
-            return
-        }
-        let nonce = UUID()
-        let route = WatchRoute.workCapture(nonce: nonce)
-        WatchLog.info(.nav, "nav.push", ["route": route.logLabel])
-        path.append(route)
-        recordingService.startWorkCapture(requestID: nonce)
     }
 
     /// Refuse an in-app Ask while another turn owns the state machine, matching
@@ -530,16 +494,6 @@ struct WatchNoteView: View {
                         Group {
                             if recordingService.isCapturing {
                                 Text("Recording…")  // xcstrings
-                            } else if recordingService.captureDestination == .work {
-                                // The Work screen's back button is enabled the
-                                // moment the mic is off, so the launchpad is
-                                // reachable mid-save. Calling a private save
-                                // "answering your last question" is the one
-                                // sentence this lane must never show.
-                                Text(String(localized: LocalizedStringResource(
-                                    "watch.work.capture.saving",
-                                    defaultValue: "Saving to Work…"
-                                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
                             } else if case .uploading = recordingService.state {
                                 Text(ThinkingIndicator.label(phase: .transcribing, backendName: ""))
                             } else {
@@ -585,8 +539,7 @@ struct WatchNoteView: View {
         // environment into presented content — so an Action-Button press while
         // this chooser was open (accepted, because the machine was idle when it
         // opened) would leave every destination row dead with only Cancel
-        // alive. `pushNewCapture` and `beginWorkCapture` each refuse a busy
-        // pick, which is the authoritative check either way.
+        // alive. Both the Coordinator and direct capture recheck at tap time.
         .confirmationDialog(
             String(localized: LocalizedStringResource(
                 "watch.ask.destination.title",
@@ -611,21 +564,7 @@ struct WatchNoteView: View {
                     // that, so a long custom name is not chosen by its first
                     // fifteen characters.
                     .accessibilityLabel(spokenName(forRef: ref))
-                case .work:
-                    Button(String(localized: LocalizedStringResource(
-                        "watch.ask.destination.work",
-                        defaultValue: "Add to Work"
-                    , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle))) {
-                        beginWorkCapture()
-                    }
                 }
-            }
-        } message: {
-            if WatchAskDestinationRows.showsNoAILine(configured: askGatewayRefs) {
-                Text(String(localized: LocalizedStringResource(
-                    "watch.ask.destination.noAI",
-                    defaultValue: "No personal AI available."
-                , locale: AppLocalization.locale, bundle: AppLocalization.resourceBundle)))
             }
         }
         // The switch is read at DRAW time, and this sheet outlives the draw:
@@ -727,15 +666,6 @@ enum WatchRoute: Hashable {
     /// QuickLook). IDs ONLY — never a filename or content in the route value
     /// the viewer loads the decoded text from the store by id.
     case attachmentText(conversationID: UUID, messageID: UUID, attachmentID: UUID)
-    /// A private voice capture bound for the Work desk. Carries NO capture
-    /// target: a Work capture has no conversation and no gateway, which is the
-    /// structural reason it can never be confused with `.capture` — the two are
-    /// distinct route cases holding distinct payloads, so no equality or hash
-    /// collapse can route one into the other's destination. The `nonce` plays
-    /// the same role it does there: a unique route identity per tap, so a
-    /// second Add to Work pick always remounts a fresh screen instead of
-    /// re-presenting the previous capture's terminal line.
-    case workCapture(nonce: UUID)
 
     /// Stable case label for nav breadcrumbs — the case KIND only, never the
     /// associated UUID / capture target.
@@ -746,34 +676,20 @@ enum WatchRoute: Hashable {
         case .capture: return "capture"
         case .thread: return "thread"
         case .attachmentText: return "attachmentText"
-        case .workCapture: return "workCapture"
         }
     }
 }
 
-/// The rows the Ask destination chooser offers, as a pure value so the truth
-/// table is testable without a watch face: Coordinator if offered, then every
-/// gateway in roster order, then Add to Work — always present, always last. Ask is the AI
-/// button, so the AI rows lead; Work last is a stable RELATIONSHIP to them
-/// rather than a fixed position.
+/// When enabled, Coordinator leads the configured gateways in roster order.
 nonisolated enum WatchAskDestinationRows {
     enum Row: Hashable {
         case coordinator
         case gateway(String)
-        case work
     }
 
     static func rows(configured: [String], coordinator: Bool = false) -> [Row] {
         let prefix: [Row] = coordinator && !configured.isEmpty ? [.coordinator] : []
-        return prefix + configured.map(Row.gateway) + [.work]
-    }
-
-    /// An empty roster is explained in ONE line rather than hidden behind a
-    /// thread that cannot send. "Available", not "set up": an empty roster is
-    /// also what a locked keychain or an un-hydrated wrist reads (I3), and the
-    /// wrist is a working private recorder either way.
-    static func showsNoAILine(configured: [String]) -> Bool {
-        configured.isEmpty
+        return prefix + configured.map(Row.gateway)
     }
 }
 

@@ -87,64 +87,6 @@
           }
         }
       }
-    },
-    "Add a thought to Work on my watch in ${applicationName}" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add a thought to Work on my watch in ${applicationName}"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añade una idea a Trabajo en mi reloj con ${applicationName}"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 ${applicationName} 在我的手表上将想法添加到工作台"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "${applicationName}でウォッチからワークスペースにアイデアを追加する"
-          }
-        }
-      }
-    },
-    "Prepare work on my watch in ${applicationName}" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prepare work on my watch in ${applicationName}"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prepara una nota de Trabajo en mi reloj con ${applicationName}"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 ${applicationName} 在我的手表上添加工作台笔记"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "${applicationName}でウォッチからワークスペースにメモを用意する"
-          }
-        }
-      }
     }
   },
   "version" : "1.0"

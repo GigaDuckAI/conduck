@@ -5,9 +5,7 @@
 //  Conduck
 //
 //  Onboarding gate via conditional rendering.
-//  Sits in front of ContentView (still the Hello-world stub pending
-//  the conversation-thread REPLACE) and shows OnboardingContainerView
-//  until the user completes (or a prior install already did).
+//  Keep the conversation and review session out of the first-run wizard.
 //
 //  Why conditional rendering (not .fullScreenCover): an @State binding
 //  initialized to `true` from init() does not reliably drive a
@@ -24,6 +22,7 @@ import SwiftUI
 
 struct RootView: View {
     @State private var showOnboarding: Bool
+    @State private var reviewAnchor = SharePresentationAnchor()
 
     init() {
         let defaults = SettingsDependencies.processDefault.defaults
@@ -55,18 +54,9 @@ struct RootView: View {
                     showOnboarding = false
                 })
             } else {
-                PersonalWorkbenchView {
-                    ContentView()
-                }
-                // A launch the Work voice intent asked for lands here, not on
-                // Chats. The intent performs before any of this exists, so both
-                // of its notifications are delivered to nobody and the shell
-                // would otherwise open on its default destination with the
-                // request still pending — the composer refuses to claim one it
-                // cannot present. This reveals Work; the composer consumes.
-                .onAppear {
-                    WorkVoiceCaptureLaunchRoute.shared.revealWorkIfPending()
-                }
+                ContentView()
+                    .sharePresentationAnchor(reviewAnchor)
+                    .requestAppReviewAfterActiveDays(anchor: reviewAnchor)
             }
         }
         // One-time backfill so EXISTING conversations get a denormalized
@@ -77,7 +67,6 @@ struct RootView: View {
             #if DEBUG
             if QAMode.isActive {
                 await QAMode.seedConversationsIfNeeded()
-                await QAMode.seedWorkDeskIfNeeded()
             }
             #endif
             await ConversationStore.shared.backfillTitleSnippetsIfNeeded()

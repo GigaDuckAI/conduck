@@ -9,11 +9,6 @@
 // value (display name, badge color "#RRGGBB", monogram) is RESOLVED here and
 // frozen into the flat `ShareTargetsSnapshot` contract.
 //
-// WORK TARGETS: none. Add to Work is an ACTION on the sheet's floor beside Send,
-// never an entry in the destination list, and Work is ONE desk, so there is no
-// card to pick between: `recentWorkItems` is published EMPTY. The field itself
-// stays in the contract because its three source copies must stay byte-identical.
-//
 // DEFAULT POINTER: the snapshot also carries `defaultGatewayRef`, the gateway the
 // appex opens with highlighted. It is read RAW (`storedDefaultRemoteAgentRefRaw`)
 // and published only when it is in the configured set. This writer runs on hot
@@ -140,8 +135,6 @@ actor ShareTargetsSnapshotWriter {
     ///     colorHex / monogram / configured=true, all pre-resolved here.
     ///   - recentConversations: the most-recent conversations (cap 12) → the flat
     ///     RecentConversation (id / label / backendRef / lastActivityAt).
-    ///   - recentWorkItems: always empty — Work is one desk, so the appex has
-    ///     nothing to pick between and the store is never read for it.
     ///   - defaultGatewayRef: the raw stored default pointer, published only when
     ///     it is in the configured set (see `publishedDefaultRef`).
     private func buildSnapshot() async -> ShareTargetsSnapshot {
@@ -177,17 +170,12 @@ actor ShareTargetsSnapshotWriter {
 
         let recents = (try? await store.fetchRecentForPicker(limit: 12)) ?? []
         let recentConversations = Self.filterRecents(recents, configuredRefStrings: configuredRefStrings)
-        // Work is ONE desk, so there is no set of recent cards to pick between
-        // and nothing to publish. The field stays in the snapshot because its
-        // three mirrored copies must remain byte-identical.
-        let recentWorkItems: [ShareTargetsSnapshot.RecentWorkItem] = []
 
         return ShareTargetsSnapshot(
             schemaVersion: 2,
             generatedAt: Date(),
             gateways: gateways,
             recentConversations: recentConversations,
-            recentWorkItems: recentWorkItems,
             defaultGatewayRef: Self.publishedDefaultRef(
                 stored: storedDefault,
                 configured: configuredRefs
