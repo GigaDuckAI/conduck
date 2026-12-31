@@ -25,17 +25,23 @@ Give your project a voice **without writing an Apple app**. It can run on a lapt
 
 ## Choose what answers
 
-In 2.1, open **Settings → Personal AI** and choose **Guided Setup** or **Add connection**.
+Open **Settings → Personal AI** and choose **Guided Setup** or **Add connection**.
 
 - **Connect a server.** Use an OpenAI-compatible server address or a [setup code](https://github.com/GigaDuckAI/conduck-connect).
 - **Use OpenRouter.** Sign in or enter your key and pick a hosted model.
 - **Bring your own code.** [Build an adapter](https://conduck.com/setup/adapter/build/) for a script, a service or an agent harness. Your code controls access and can answer without a language model.
 
-[Coordinator](docs/coordinator.md) can suggest which connection should answer. Your routing model sees the message, roles and short excerpts from recent tasks before you review its suggestion.
+## Switch tasks in one chat
+
+Ask your coding agent “Did the tests pass?” Then check your printer with “Is the camera mount ready?” Ask “Which test failed?” to pick up the coding task again.
+
+[Coordinator](docs/coordinator.md) suggests one connection for each message. Each task keeps its own history. You can review the suggestion or use the reply arrow to return directly to an earlier task.
+
+Coordinator is optional. Your routing provider sees the message, roles, any routing clue and short excerpts from recent tasks before you review a suggestion. Direct chats skip routing.
 
 **No Conduck account, relay or tracking.** Your device [connects directly to the services you choose](https://conduck.com/trust/).
 
-**Conduck 2.1 is free for individuals.** Your providers may charge for usage. [Organizations need a separate agreement](https://conduck.com/terms/) for the App Store version.
+**Conduck 2.2 is free for individuals.** Your providers may charge for usage. [Organizations need a separate agreement](https://conduck.com/terms/) for the App Store version.
 
 Requires iOS, iPadOS, macOS or watchOS 26.5 or later. Macs need Apple silicon.
 

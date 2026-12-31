@@ -8,6 +8,16 @@ for the version available on your device.
 Versions 1.3 and 1.4 shipped on macOS while iOS moved directly
 from 1.2 to 1.5.
 
+## [2.2-29] — simpler navigation for voice and chat
+
+[Changes since build 28](https://github.com/GigaDuckAI/conduck/compare/v2.1.1-28...v2.2-29)
+
+**Before updating, copy anything you need from Work to another app.** Conduck 2.2 retires Work. You can’t open its projects, notes or saved materials in this version. Existing conversations remain in Chats.
+
+- Open directly into Chats on iPhone, iPad and Mac. Connect to one service or use [Coordinator](docs/coordinator.md) to switch tasks in the same conversation.
+- Share directly to a connection or chat. On Mac, use Screenshot & Ask to send a screen region with your question.
+- Work capture actions are gone from Apple Watch, CarPlay, Shortcuts, the share sheet and the Mac menu bar. A GigaAction shortcut that targeted Work stops without sending to a connection. Create a new shortcut if you want to send to Chat.
+
 ## [2.1.1-28] — clearer setup for your AI and tools
 
 [Changes since build 27](https://github.com/GigaDuckAI/conduck/compare/v2.1-27...v2.1.1-28)
