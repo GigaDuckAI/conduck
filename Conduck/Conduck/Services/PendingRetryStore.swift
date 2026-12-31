@@ -9,6 +9,8 @@
 //
 // A missing destination means the original chat-only layout. A private note
 // from an older app is never a chat retry, even after an interrupted write.
+// Its deletion marker carries the ordinary retry deadline. The next locked
+// read past that deadline reclaims only its retry files.
 //
 // ON-DISK SHAPE (App Groups container, shared with Watch + Widget targets):
 //
@@ -371,10 +373,15 @@ nonisolated enum PendingRetryFiles {
         identifier(in: name, prefix: tombstonePrefix, suffix: tombstoneSuffix)
     }
 
-    /// A legacy filename can identify private audio even when the index
-    /// is missing or stale.
+    /// Legacy files are recognized only for isolation and expiry.
+    private static let retiredImagePrefix = "pending_retry_work_image_"
+
+    static func retiredImage(_ id: UUID) -> String {
+        "\(retiredImagePrefix)\(id.uuidString).bin"
+    }
+
     static func retiredImageID(_ name: String) -> UUID? {
-        identifier(in: name, prefix: "pending_retry_work_image_", suffix: ".bin")
+        identifier(in: name, prefix: retiredImagePrefix, suffix: ".bin")
     }
 
     /// The capture an audio filename names, and the destination it declares.
@@ -601,12 +608,14 @@ actor PendingRetryStore {
         }
         let defaults = defaults
         try withExclusiveLock(in: container) {
-            let existing = queueLocked(from: defaults, in: container)
+            let existing = try queueLocked(from: defaults, in: container)
 
-            // A tombstone over this id would have the next read delete what is
-            // about to be written. Only a clear interrupted mid-way leaves one,
-            // and re-arming the same capture is a legitimate answer to that.
-            remove(container.appendingPathComponent(PendingRetryFiles.tombstone(metadata.id)))
+            // A remaining marker means deferred or incomplete deletion.
+            // Re-arming must never make that recording visible to chat.
+            let marker = container.appendingPathComponent(PendingRetryFiles.tombstone(metadata.id))
+            guard !FileManager.default.fileExists(atPath: marker.path) else {
+                throw AppError.settingsLoadFailed
+            }
 
             // The sidecar carries the whole record, so an arm that dies before
             // the index row commits loses nothing about the capture. A live
@@ -659,7 +668,7 @@ actor PendingRetryStore {
         let defaults = defaults
         let claim = try? withExclusiveLock(in: container) { () -> PendingRetryClaim? in
             let now = Date()
-            let entries = liveQueueLocked(from: defaults, in: container)
+            let entries = try liveQueueLocked(from: defaults, in: container)
             var chosen: (metadata: PendingRetryMetadata, url: URL)?
             var doomed: [PendingRetryMetadata] = []
 
@@ -710,7 +719,7 @@ actor PendingRetryStore {
         let defaults = defaults
         let claim = try? withExclusiveLock(in: container) { () -> PendingRetryClaim? in
             let now = Date()
-            let entries = liveQueueLocked(from: defaults, in: container)
+            let entries = try liveQueueLocked(from: defaults, in: container)
             guard let metadata = entries.first(where: { $0.id == id }) else { return nil }
             guard !isReserved(id, in: container, at: now) else { return nil }
             guard let url = readableAudioURL(for: metadata, in: container) else {
@@ -772,7 +781,7 @@ actor PendingRetryStore {
             // Deliberately the reconciled queue rather than the expiry-swept
             // one: a question about ownership may finish an interrupted
             // deletion, but it may not itself retire a capture on the clock.
-            let entries = queueLocked(from: defaults, in: container)
+            let entries = try queueLocked(from: defaults, in: container)
             guard entries.contains(where: { $0.id == claim.id }) else { return false }
             return liveLease(for: claim, in: container) != nil
         }) ?? false
@@ -788,7 +797,7 @@ actor PendingRetryStore {
         guard let container = containerURL else { return 0 }
         let defaults = defaults
         return (try? withExclusiveLock(in: container) {
-            liveQueueLocked(from: defaults, in: container).count
+            try liveQueueLocked(from: defaults, in: container).count
         }) ?? 0
     }
 
@@ -810,7 +819,7 @@ actor PendingRetryStore {
         let defaults = defaults
         return (try? withExclusiveLock(in: container) { () -> Int in
             let now = Date()
-            return liveQueueLocked(from: defaults, in: container)
+            return try liveQueueLocked(from: defaults, in: container)
                 .filter { !isReserved($0.id, in: container, at: now) }
                 .count
         }) ?? 0
@@ -854,7 +863,7 @@ actor PendingRetryStore {
         guard let container = containerURL else { return false }
         let defaults = defaults
         let retired = (try? withExclusiveLock(in: container) { () -> Bool in
-            let entries = queueLocked(from: defaults, in: container)
+            let entries = try queueLocked(from: defaults, in: container)
             guard holdsLease(claim, in: container) else { return false }
             guard let removed = entries.first(where: { $0.id == claim.id }) else { return false }
             return !finishLocked([removed], from: entries, defaults: defaults, in: container).isEmpty
@@ -878,7 +887,7 @@ actor PendingRetryStore {
         guard let container = containerURL else { return false }
         let defaults = defaults
         return (try? withExclusiveLock(in: container) { () -> Bool in
-            let entries = queueLocked(from: defaults, in: container)
+            let entries = try queueLocked(from: defaults, in: container)
             guard let lease = liveLease(for: claim, in: container) else { return false }
             return restateLocked(
                 id: claim.id, in: entries, defaults: defaults, container: container, lease: lease
@@ -901,7 +910,7 @@ actor PendingRetryStore {
         guard let container = containerURL else { return [] }
         let defaults = defaults
         return (try? withExclusiveLock(in: container) { () -> [PendingRetryEntry] in
-            let entries = liveQueueLocked(from: defaults, in: container)
+            let entries = try liveQueueLocked(from: defaults, in: container)
             var loaded: [PendingRetryEntry] = []
             var doomed: [PendingRetryMetadata] = []
             for metadata in entries {
@@ -927,7 +936,7 @@ actor PendingRetryStore {
         guard let container = containerURL else { return false }
         let defaults = defaults
         return (try? withExclusiveLock(in: container) {
-            !liveQueueLocked(from: defaults, in: container).isEmpty
+            try liveQueueLocked(from: defaults, in: container).isEmpty == false
         }) ?? false
     }
 
@@ -948,7 +957,7 @@ actor PendingRetryStore {
         guard let container = containerURL else { return nil }
         let defaults = defaults
         return try? withExclusiveLock(in: container) {
-            liveQueueLocked(from: defaults, in: container).first?.lastErrorCode
+            try liveQueueLocked(from: defaults, in: container).first?.lastErrorCode
         }
     }
 
@@ -961,7 +970,7 @@ actor PendingRetryStore {
         guard let container = containerURL else { return nil }
         let defaults = defaults
         return try? withExclusiveLock(in: container) { () -> PendingRetryDiagnosticSnapshot? in
-            let entries = liveQueueLocked(from: defaults, in: container)
+            let entries = try liveQueueLocked(from: defaults, in: container)
             let now = Date()
             let captures = entries.map { metadata in
                 let sidecarExists = FileManager.default.fileExists(
@@ -983,6 +992,7 @@ actor PendingRetryStore {
             let files = inventory(in: container)
             let unreadableUnindexedCount = files.sidecars.filter { id in
                 !indexedIDs.contains(id) && files.audio[id] != nil
+                    && !files.tombstones.contains(id) && files.retired[id] == nil
                     && readSidecar(for: id, in: container) == nil
             }.count
             let snapshot = PendingRetryDiagnosticSnapshot(
@@ -1001,17 +1011,15 @@ actor PendingRetryStore {
         let defaults = defaults
         _ = try? withExclusiveLock(in: container) {
             removeRetryFiles(
-                retaining: liveQueueLocked(from: defaults, in: container),
+                retaining: try liveQueueLocked(from: defaults, in: container),
                 preserveDeferredRecords: true,
                 in: container
             )
         }
     }
 
-    /// Discard every pending capture (Settings → "Clear pending recording").
-    /// Deletes the recordings, legacy payloads, the records and the queue
-    /// itself — including the pre-id-scoped recording, which this is the only
-    /// operation allowed to delete.
+    #if CONDUCK_TESTING
+    /// Clear the entire isolated queue, including pre-id-scoped test fixtures.
     func clear() async {
         guard let container = containerURL else { return }
         let defaults = defaults
@@ -1023,6 +1031,7 @@ actor PendingRetryStore {
             remove(container.appendingPathComponent(PendingRetryFiles.legacyAudioName))
         }
     }
+    #endif
 
     /// Say that the queue a surface renders has changed, when it actually did.
     ///
@@ -1044,7 +1053,7 @@ actor PendingRetryStore {
     private func queueLocked(
         from defaults: any DefaultsStore,
         in container: URL
-    ) -> [PendingRetryMetadata] {
+    ) throws -> [PendingRetryMetadata] {
         // Refresh the App-Group domain after acquiring the cross-process lock;
         // another intent host may have committed since this process's
         // UserDefaults cache was last read.
@@ -1053,28 +1062,61 @@ actor PendingRetryStore {
         let queueData = defaults.data(forKey: PendingRetryDefaultsKeys.queue)
         let pointerData = defaults.data(forKey: PendingRetryDefaultsKeys.legacySlot)
         let decoded = PendingRetryQueue.decoding(queue: queueData, legacy: pointerData)
-        // A private destination on either the index or a filename excludes
-        // the entire capture, even if an interrupted write left only one.
+        let legacy = pointerData.flatMap {
+            try? JSONDecoder().decode(PendingRetryMetadata.self, from: $0)
+        }
         var files = inventory(in: container)
-        var excluded = files.retired
-        excluded.formUnion(decoded.entries.lazy.filter { $0.resolvedDestination != .chat }.map(\.id))
-        for id in excluded { files.forget(id) }
-        var entries = decoded.entries.filter { !excluded.contains($0.id) }
         let firstReconcile = defaults.integer(forKey: PendingRetryDefaultsKeys.shape) < Self.currentShape
-        var changed = false
+
+        // 1 — A private destination on any part of a capture excludes the
+        // entire ID. Mark it before rewriting the index. The marker survives
+        // an interrupted cleanup even if the remaining audio has a chat name.
+        let now = Date()
+        var retired = files.retired
+        for row in decoded.entries where row.resolvedDestination == .retired {
+            retired[row.id] = row.createdAt
+        }
+        if let legacy, legacy.resolvedDestination == .retired {
+            retired[legacy.id] = legacy.createdAt
+        }
+        var records: [UUID: PendingRetryMetadata] = [:]
+        for id in files.sidecars {
+            guard let row = readSidecar(for: id, in: container)?.metadata else { continue }
+            if row.resolvedDestination == .retired {
+                retired[id] = row.createdAt
+            } else if row.id == id {
+                records[id] = row
+            }
+        }
+        for (id, created) in retired where !files.tombstones.contains(id) {
+            let deadline = min(created, now).addingTimeInterval(PendingRetryMetadata.transcriptionRetryTTL)
+            // The index may be the only indication that an otherwise
+            // anonymous recording is private. Never rewrite it until the
+            // suppression marker is durable, even when disk space is low.
+            guard writeTombstone(id, in: container, notBefore: deadline) else {
+                throw AppError.settingsLoadFailed
+            }
+            files.tombstones.insert(id)
+        }
+        let excluded = Set(retired.keys).union(files.tombstones)
+        var entries = decoded.entries.filter { !excluded.contains($0.id) }
+        var changed = entries.count != decoded.entries.count
         var foldedLegacySlot = decoded.migratedLegacy
         var retireLegacyPointer = decoded.migratedLegacy
         var retireLegacyRecording = false
-
-        // 1 — Finish every interrupted clear. A tombstone is a deletion this
-        // store already committed to; nothing under one is ever adopted.
-        for id in files.tombstones.sorted(by: { $0.uuidString < $1.uuidString }) {
-            if let index = entries.firstIndex(where: { $0.id == id }) {
-                entries.remove(at: index)
-                changed = true
+        for id in excluded {
+            if files.tombstones.contains(id), deletionIsDue(id, in: container, at: now) {
+                // In the single-slot layout only its explicit, matching
+                // pointer may authorize reclaiming the fixed-name file.
+                let ownsLegacy = legacy?.id == id && legacy?.resolvedDestination == .retired
+                if !ownsLegacy || remove(container.appendingPathComponent(PendingRetryFiles.legacyAudioName)) {
+                    if ownsLegacy {
+                        defaults.removeObject(forKey: PendingRetryDefaultsKeys.legacySlot)
+                        _ = defaults.synchronize()
+                    }
+                    finishDeletion(id, in: container)
+                }
             }
-            removeFiles(forID: id, in: container)
-            remove(container.appendingPathComponent(PendingRetryFiles.tombstone(id)))
             files.forget(id)
         }
 
@@ -1083,9 +1125,6 @@ actor PendingRetryStore {
         // Chat capture's completion deletes this recording. It is COPIED under
         // the slot's id before the entry is trusted, and the original goes only
         // after the queue naming the copy commits.
-        let legacy = pointerData.flatMap {
-            try? JSONDecoder().decode(PendingRetryMetadata.self, from: $0)
-        }
         let legacyAllowed = legacy.map { $0.resolvedDestination == .chat && !excluded.contains($0.id) }
             ?? (pointerData == nil)
         if !legacyAllowed {
@@ -1161,9 +1200,7 @@ actor PendingRetryStore {
         // record is the newer half. An UNREADABLE record changes nothing: its
         // row is left exactly as it stands and the next read tries again.
         for (position, metadata) in entries.enumerated() {
-            guard files.sidecars.contains(metadata.id),
-                  let recorded = readSidecar(for: metadata.id, in: container)?.metadata,
-                  recorded != metadata else { continue }
+            guard let recorded = records[metadata.id], recorded != metadata else { continue }
             entries[position] = recorded
             changed = true
         }
@@ -1176,15 +1213,10 @@ actor PendingRetryStore {
                 continue
             }
             // A protected or damaged record must wait until it can be read.
-            guard let sidecar = readSidecar(for: id, in: container),
-                  sidecar.metadata.id == id, sidecar.metadata.resolvedDestination == .chat else { continue }
-            entries.append(sidecar.metadata)
+            guard let recorded = records[id] else { continue }
+            entries.append(recorded)
             changed = true
         }
-
-        // The sidecar can supersede an obsolete chat index row. Never return
-        // a private capture to a retry surface or restate its metadata.
-        entries.removeAll { $0.resolvedDestination != .chat }
 
         // 6 — A recording with neither a record nor an index row. Under the
         // current layout that is residue a clear did not finish deleting;
@@ -1265,8 +1297,8 @@ actor PendingRetryStore {
     private func liveQueueLocked(
         from defaults: any DefaultsStore,
         in container: URL
-    ) -> [PendingRetryMetadata] {
-        let entries = queueLocked(from: defaults, in: container)
+    ) throws -> [PendingRetryMetadata] {
+        let entries = try queueLocked(from: defaults, in: container)
         let now = Date()
         let expired = PendingRetryQueue.partitioningExpired(entries, at: now).expired
             .filter { !isReserved($0.id, in: container, at: now) }
@@ -1300,10 +1332,7 @@ actor PendingRetryStore {
         // The index row goes before the payloads, so a death in between leaves
         // the tombstone in charge and the next read finishes the deletion.
         try? persist(entries.filter { !tombstoned.contains($0.id) }, to: defaults)
-        for id in tombstoned {
-            removeFiles(forID: id, in: container)
-            remove(container.appendingPathComponent(PendingRetryFiles.tombstone(id)))
-        }
+        for id in tombstoned { finishDeletion(id, in: container) }
         return tombstoned
     }
 
@@ -1419,8 +1448,16 @@ actor PendingRetryStore {
         var sidecars: Set<UUID> = []
         var tombstones: Set<UUID> = []
         var audio: [UUID: AudioFile] = [:]
-        var retired: Set<UUID> = []
         var hasLegacyRecording = false
+
+        /// For a file without metadata, use the most recent private payload's
+        /// modification date. A missing timestamp starts one final retry TTL.
+        var retired: [UUID: Date] = [:]
+
+        mutating func recordRetired(_ id: UUID, file: URL) {
+            let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            retired[id] = max(retired[id] ?? .distantPast, modified ?? Date())
+        }
 
         mutating func forget(_ id: UUID) {
             sidecars.remove(id)
@@ -1446,10 +1483,10 @@ actor PendingRetryStore {
             } else if let id = PendingRetryFiles.tombstoneID(name) {
                 found.tombstones.insert(id)
             } else if let id = PendingRetryFiles.retiredImageID(name) {
-                found.retired.insert(id)
+                found.recordRetired(id, file: url)
             } else if let audio = PendingRetryFiles.audioID(name) {
                 if audio.destination == .retired {
-                    found.retired.insert(audio.id)
+                    found.recordRetired(audio.id, file: url)
                     continue
                 }
                 // The destination-scoped name wins over the transitional one:
@@ -1599,28 +1636,50 @@ actor PendingRetryStore {
         )
     }
 
-    /// Declare a deletion. Its CONTENT is never read — the file's existence is
-    /// the whole signal — so it carries the id only to be legible to a person
-    /// looking at the container.
-    private func writeTombstone(_ id: UUID, in container: URL) -> Bool {
-        (try? Data(id.uuidString.utf8).write(
+    /// Ordinary clears retain the original UUID marker and apply immediately.
+    /// For an obsolete private recording, store just the deadline. The file's
+    /// existence alone prevents adoption, even if its contents are locked.
+    private func writeTombstone(_ id: UUID, in container: URL, notBefore: Date? = nil) -> Bool {
+        let marker = notBefore.map { String($0.timeIntervalSinceReferenceDate) } ?? id.uuidString
+        return (try? Data(marker.utf8).write(
             to: container.appendingPathComponent(PendingRetryFiles.tombstone(id)),
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         )) != nil
     }
 
-    /// Delete every payload of ONE capture. Reached only under a tombstone, or
-    /// for residue no entry and no record names.
-    private func removeFiles(forID id: UUID, in container: URL) {
-        for destination in PendingRetryDestination.allCases {
-            remove(container.appendingPathComponent(PendingRetryFiles.audio(id, destination)))
-        }
-        remove(container.appendingPathComponent(PendingRetryFiles.transitionalAudio(id)))
-        remove(container.appendingPathComponent(PendingRetryFiles.sidecar(id)))
+    private func deletionIsDue(_ id: UUID, in container: URL, at now: Date) -> Bool {
+        let url = container.appendingPathComponent(PendingRetryFiles.tombstone(id))
+        guard let marker = try? String(contentsOf: url, encoding: .utf8) else { return false }
+        guard let deadline = Double(marker), deadline.isFinite else { return true }
+        return now.timeIntervalSinceReferenceDate >= deadline
     }
 
-    private func remove(_ url: URL) {
-        try? FileManager.default.removeItem(at: url)
+    /// Keep a tombstone until every remaining file for its ID is gone. This
+    /// includes any unlabelled audio that must never resurface as a chat.
+    private func finishDeletion(_ id: UUID, in container: URL) {
+        if removeFiles(forID: id, in: container) {
+            remove(container.appendingPathComponent(PendingRetryFiles.tombstone(id)))
+        }
+    }
+
+    @discardableResult
+    private func removeFiles(forID id: UUID, in container: URL) -> Bool {
+        let names = [
+            PendingRetryFiles.transitionalAudio(id), PendingRetryFiles.audio(id, .chat),
+            PendingRetryFiles.audio(id, .retired), PendingRetryFiles.retiredImage(id),
+            PendingRetryFiles.sidecar(id)
+        ]
+        return names.allSatisfy { remove(container.appendingPathComponent($0)) }
+    }
+
+    /// Retry payloads are ordinary files. Never recursively remove a directory
+    /// that happens to have a matching name.
+    @discardableResult
+    private func remove(_ url: URL) -> Bool {
+        url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return false }
+            return Darwin.unlink(path) == 0 || errno == ENOENT
+        }
     }
 
     /// `actor` serialization ends at the process boundary. App Intents and the
@@ -1672,10 +1731,12 @@ actor PendingRetryStore {
             // A damaged Chat record still has a finite lifetime. Both files
             // must be old since renewing a lease rewrites the record.
             let names = Set(children.map(\.lastPathComponent))
-            // A launch sweep owns only chat retries. Legacy captures are
-            // inert until an explicit discard of all recordings.
+            // Reconciliation handles due tombstones under the same lock.
+            // Never undo a deferred or failed deletion during orphan cleanup.
             for name in names {
-                if let audio = PendingRetryFiles.audioID(name), audio.destination == .retired {
+                if let id = PendingRetryFiles.tombstoneID(name) {
+                    retainedIDs.insert(id)
+                } else if let audio = PendingRetryFiles.audioID(name), audio.destination == .retired {
                     retainedIDs.insert(audio.id)
                 } else if let id = PendingRetryFiles.retiredImageID(name) {
                     retainedIDs.insert(id)
@@ -1705,11 +1766,12 @@ actor PendingRetryStore {
             }
             retained.insert(PendingRetryFiles.transitionalAudio(id))
             retained.insert(PendingRetryFiles.sidecar(id))
+            retained.insert(PendingRetryFiles.retiredImage(id))
+            retained.insert(PendingRetryFiles.tombstone(id))
         }
 
         for child in children {
             let name = child.lastPathComponent
-            if preserveDeferredRecords, PendingRetryFiles.retiredImageID(name) != nil { continue }
             guard PendingRetryFiles.isRetryFile(name), !retained.contains(name) else { continue }
             remove(child)
         }

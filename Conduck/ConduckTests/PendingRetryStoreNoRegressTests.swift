@@ -113,6 +113,90 @@ final class PendingRetryStoreNoRegressTests: XCTestCase {
         XCTAssertNil(next)
     }
 
+    func testExpiredPrivateCaptureSweepsOnlyItsOwnRetryFiles() async throws {
+        let old = UUID()
+        let recorded = Self.legacyCapture(old, created: Self.expired)
+        let chat = Self.metadata(id: UUID())
+        try await queue.save(audioData: Self.recordingBytes, metadata: chat)
+        let chatJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(chat))
+        defaults.set(try JSONSerialization.data(withJSONObject: [recorded, chatJSON]),
+                     forKey: PendingRetryDefaultsKeys.queue)
+        let payloads = [PendingRetryFiles.audio(old, .retired), PendingRetryFiles.retiredImage(old),
+                        PendingRetryFiles.transitionalAudio(old)]
+        for file in payloads {
+            try Data("private".utf8).write(to: container.appendingPathComponent(file))
+        }
+        try JSONSerialization.data(withJSONObject: ["metadata": recorded])
+            .write(to: container.appendingPathComponent(PendingRetryFiles.sidecar(old)))
+        let unrelated = container.appendingPathComponent("material_\(old.uuidString).bin")
+        try Data("untouched".utf8).write(to: unrelated)
+
+        await queue.cleanupExpired()
+
+        for file in payloads + [PendingRetryFiles.sidecar(old), PendingRetryFiles.tombstone(old)] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: container.appendingPathComponent(file).path))
+        }
+        let index = try XCTUnwrap(defaults.data(forKey: PendingRetryDefaultsKeys.queue))
+        XCTAssertEqual(try JSONDecoder().decode([PendingRetryMetadata].self, from: index).map(\.id), [chat.id])
+        XCTAssertEqual(try Data(contentsOf: unrelated), Data("untouched".utf8))
+        let offered = await queue.claimNext()
+        XCTAssertEqual(offered?.id, chat.id)
+        XCTAssertEqual(offered?.entry.audioData, Self.recordingBytes)
+    }
+
+    func testOrphanedPrivateAudioAndImageExpireByFileAge() async throws {
+        let first = UUID()
+        let second = UUID()
+        let stale = [PendingRetryFiles.audio(first, .retired), PendingRetryFiles.sidecar(first),
+                     PendingRetryFiles.retiredImage(second)]
+        for file in stale {
+            let url = container.appendingPathComponent(file)
+            try Data("partial".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Self.expired], ofItemAtPath: url.path)
+        }
+
+        await queue.cleanupExpired()
+
+        for file in stale {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: container.appendingPathComponent(file).path))
+        }
+        let claim = await queue.claimNext()
+        XCTAssertNil(claim)
+    }
+
+    /// The queue index may already have been rewritten without this ID when
+    /// a deletion is interrupted. Even a remaining chat-named file cannot
+    /// re-enter the queue while cleanup is blocked.
+    func testFailedPurgeKeepsSuppressionUntilAllPayloadsAreGone() async throws {
+        let id = UUID()
+        let retired = Self.legacyCapture(id, created: Self.expired)
+        defaults.set(try JSONSerialization.data(withJSONObject: [retired]), forKey: PendingRetryDefaultsKeys.queue)
+        let audio = container.appendingPathComponent(PendingRetryFiles.audio(id, .chat))
+        try Data("private".utf8).write(to: audio)
+        let obstruction = container.appendingPathComponent(PendingRetryFiles.transitionalAudio(id))
+        try FileManager.default.createDirectory(at: obstruction, withIntermediateDirectories: false)
+        let marker = container.appendingPathComponent(PendingRetryFiles.tombstone(id))
+
+        await queue.cleanupExpired()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audio.path))
+        let restarted = PendingRetryStore(containerURL: container, defaults: defaults)
+        let claim = await restarted.claimNext()
+        XCTAssertNil(claim)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: obstruction.path))
+        try FileManager.default.removeItem(at: obstruction)
+
+        await restarted.cleanupExpired()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audio.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        let reoffered = await restarted.claimNext()
+        XCTAssertNil(reoffered)
+    }
+
+    private static var expired: Date {
+        Date().addingTimeInterval(-PendingRetryMetadata.transcriptionRetryTTL - 60)
+    }
+
     // MARK: - What a person is waiting on
 
     func testWaitingCountSkipsACaptureItsOwnLaneIsHolding() async throws {
@@ -172,10 +256,10 @@ final class PendingRetryStoreNoRegressTests: XCTestCase {
         )
     }
 
-    private static func legacyCapture(_ id: UUID) -> [String: Any] {
+    private static func legacyCapture(_ id: UUID, created: Date = Date()) -> [String: Any] {
         [
             "id": id.uuidString,
-            "createdAt": Date().timeIntervalSinceReferenceDate,
+            "createdAt": created.timeIntervalSinceReferenceDate,
             "audioFileURL": "file:///dev/null",
             "attemptCount": 1,
             "destination": "work",
