@@ -7,7 +7,8 @@
 1. [Connect your AIs](https://conduck.com/setup/) on iPhone, iPad or Mac. Open **Settings → Personal AI → Coordinator**.
 2. Give 2 to 24 connections distinct roles. For example, “Handles studio invoices and orders. No personal mail.” A role describes what an agent can already do. It grants no permissions.
 3. Choose a **Routing model** on this device. It suggests where to send messages, leaving your default connection and answering models unchanged.
-4. Use **Test Coordinator** to try sample requests, then turn on Coordinator. Each nonblank example makes one routing request and may incur a charge. Tests use no chat history and start no conversations.
+4. Turn on **Use Coordinator**. If you see **Sending mode**, leave it on **Review first** while you try it out.
+5. Choose **Test Coordinator** to try sample requests. Each nonblank example makes one routing request and may incur a charge. Tests use no chat history and start no conversations.
 
 ### Choose a routing model
 
